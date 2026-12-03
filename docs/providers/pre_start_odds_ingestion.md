@@ -57,48 +57,49 @@ An ordinary positive moment can also enrich opening odds if enabled in `opening_
 
 The [current line selector](../../modules/odds_ingestion/oddspapi_line_selection.py) is shared by the adapter, the main-line cache extractor and main-line exchange selection. Each bookmaker's line is decided independently for the canonical market and period.
 
-1. Require a finite line, an unambiguous complete set of mapped choices and finite decimal odds above 1. Apply the configured activity filter.
-2. Prefer a line whose choices are all flagged `mainLine` by the provider. If none qualifies, rank the eligible alternatives.
+1. Require a finite line, an unambiguous complete set of mapped choices and finite decimal odds above `line_placeholder_max_price` (1.02). Lower prices are placeholders: bet365 publishes 1.01 on suspension and betfair-ex shows 1.01–1.03 without liquidity. Apply the configured activity filter.
+2. Prefer a line whose choices are all active. A line with a suspended choice is chosen only when no active line remains. Then prefer a line whose choices are all flagged `mainLine` by the provider. If none qualifies, rank the eligible alternatives.
 3. Minimize the price gap `max(prices) - min(prices)` at source precision. Break ties by normalized liquidity. For each choice, compute `limit × min(1, price − 1)`. The line score is the median of those values multiplied by their minimum-to-maximum ratio. Missing or invalid limits make liquidity unavailable. Measured zero ranks above unavailable liquidity.
 4. Break any remaining tie by numeric line and source market ID. The selected line reaches persistence with `mainLine=true` on its choices.
 
-When historical adaptation has a cached line selection, its outcome IDs remain authoritative even if the retained current payload flags an alternative as a main line. During ordinary ingestion, saving a family with one selected line demotes superseded quote flags while keeping their stored prices and snapshots. The recovery works on existing quote instruments and does not select a replacement line. See the [offline OddsPapi line audit and repair](../maintenance/oddspapi_line_backfill.md).
+When historical adaptation has a cached line selection, its outcome IDs remain authoritative even if the retained current payload flags an alternative as a main line. During ordinary ingestion, saving a family with one selected line demotes superseded quote flags while keeping their stored prices and snapshots. The recovery saves the historical batch through the same path first, so a cached line without stored quotes is created as the main line and the superseded line is demoted; it then replaces the history of every returned quote. See the [offline OddsPapi line audit and repair](../maintenance/oddspapi_line_backfill.md).
 
 ## OddsPapi configuration
 
-Environment switches are read in [Config](../../infrastructure/settings/config.py). Versioned market filters, opening and forced moments, exchange outcome limits and historical thresholds live in [OddsPapi settings](../../modules/jobs/pre_start_check_job/providers/oddspapi/settings.py).
+The environment ([Config](../../infrastructure/settings/config.py)) holds only credentials, connection, capacity and what differs between deployments. Ingestion policy lives in [OddsPapi settings](../../modules/jobs/pre_start_check_job/providers/oddspapi/settings.py) and changes with a code edit, not an environment change.
 
 | Environment setting | Code default | Effect |
 |---|---|---|
 | `ENABLE_ODDSPAPI_PRE_START_ODDS` | `false` | Enables the OddsPapi provider phase. |
 | `ENABLE_ODDSPAPI_PRE_START_HISTORICAL` | `true` | Selects the pre-start request mode. Set to `false` for T−5 current capture and set the recovery start date to enable the daily follow-up. |
 | `ODDSPAPI_HISTORY_RECOVERY_FROM_UTC` | unset | Earliest eligible kickoff for recovery, as a timezone-aware ISO 8601 instant. |
-| `ODDSPAPI_PRE_START_ALLOWED_MOMENTS` | `[5]` | Additional OddsPapi request gate. Restricted capture requires 5 explicitly. With historical access enabled, `[]` lifts this extra gate and 0 must be in the shared moments to admit the kickoff lane. |
-| `ODDSPAPI_PRE_START_CLOSING_ONLY` | `false` | Limits ordinary positive historical-enabled acquisition to the configured closing minute. Forced hybrid and live historical lanes retain their routes. |
 | `ODDSPAPI_PRE_START_BOOKMAKERS` | `ODDSPAPI_DEFAULT_BOOKMAKERS` | Regular bookmaker slugs. An empty list falls back to the default list, whose code default is `pinnacle`. |
 | `ODDSPAPI_PRE_START_EXCHANGE_BOOKMAKERS` | unset | Exchange bookmaker slugs included in current `/odds` acquisition. Keep these disjoint from regular slugs. |
 | `ENABLE_ODDSPAPI_EXCHANGE_HISTORICAL_REQUESTS` | `false` | Enables eligible historical exchange requests, one request per selected outcome. |
-| `ODDSPAPI_PRE_START_PERSIST_MAIN_LINE_ONLY` | `true` | Restricts normal ingestion to main lines. Recovery always uses cached main lines. |
-| `ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES` | `true` | Requires eligible active markets/quotes. Set to `false` to admit inactive provider observations as well. |
-| `ODDSPAPI_PRE_START_FILTER_POST_KICKOFF_TICKS` | `true` | Caps opening/current selection in the live historical lane at kickoff. The significant-change detector and the recovery cutoff have their own boundaries. |
-| `ODDSPAPI_MAINLINE_CACHE_FALLBACK_BOOKMAKERS` | `pinnacle,bet365,betfair-ex` | Donor order for ordinary historical selection when a bookmaker lacks its own cache. Recovery selects only configured bookmakers with cache for that fixture. |
-| `ODDSPAPI_MAINLINE_CACHE_RETENTION_DAYS` | `2` | Retention when `mainline_cache_cleanup_enabled` is enabled in provider settings. Cleanup is disabled by default. |
 | `ODDSPAPI_PRE_START_WORKERS` / `ODDSPAPI_PRE_START_MAX_EVENTS_PER_RUN` | `4` / `0` | Pre-start concurrency and event cap. Effective concurrency also depends on eligible keys, work items and acquisition mode. Zero events cap means unlimited. |
-| `ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS` / `ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST` | `true` / `true` | Controls normal live detection and historical moment persistence. The forced hybrid route selects the detector at its configured moment. Recovery activates both explicitly. |
 | `ENABLE_ODDSPAPI_SAVE_ODDS_RESPONSES` / `ENABLE_ODDSPAPI_SAVE_EXCHANGE_HISTORICAL_RESPONSES` | `true` / `false` | Saves raw current responses or outcome-scoped historical exchange responses. Debug mode can also save regular historical responses. |
+
+| Provider setting | Value | Effect |
+|---|---|---|
+| `allowed_moments` | `(5,)` | Temporary OddsPapi request gate. Restricted capture requires 5 explicitly. With historical access enabled, `()` lifts this extra gate and 0 must be in the shared moments to admit the kickoff lane. |
+| `closing_only` | `False` | Limits ordinary positive historical-enabled acquisition to the configured closing minute. Forced hybrid and live historical lanes retain their routes. |
+| `persist_main_line_only` | `True` | Restricts normal ingestion to main lines. Recovery always uses cached main lines. |
+| `require_active_quotes` | `False` | One switch for quote `active` and market `marketActive`. `False` admits suspended observations, because bet365 flags active markets as `marketActive=false`. Line selection still ranks active lines first. |
+| `line_placeholder_max_price` | `1.02` | A line with any choice at or below this price is never selected as the main line. |
+| `filter_post_kickoff_ticks` | `True` | Caps opening/current selection in the live historical lane at kickoff. The significant-change detector and the recovery cutoff have their own boundaries. |
+| `mainline_cache_fallback_bookmakers` | `pinnacle, bet365, betfair-ex` | Donor order for ordinary historical selection when a bookmaker lacks its own cache. Recovery selects only configured bookmakers with cache for that fixture. |
+| `significant_change_enabled` / `historical_as_of_persist` | `True` / `True` | Controls normal live detection and historical moment persistence. The forced hybrid route selects the detector at its configured moment. Recovery activates both explicitly. |
+| `mainline_cache_cleanup_enabled` / `mainline_cache_retention_days` | `False` / `2` | Optional cleanup of stale cache rows. Retention applies only when cleanup is enabled. |
 
 OddsPapi's request allowlist is separate from the scheduler cadence (`POLL_INTERVAL_MINUTES`, default 5) and the shared rounded moments (`PRE_START_ODDS_MOMENTS`). The closing schedule uses `PRE_START_T_MINUS_ONE_INTERVAL_MINUTES` (default 1). `PRE_START_ODDS_MOMENT_TOLERANCE_MINUTES` is a trajectory read setting. It does not widen the capture window.
 
-In provider settings, empty `allowed_market_keys`, `allowed_market_groups` and `allowed_market_periods` leave all enabled, mapped markets eligible for normal ingestion. Exchange historical requests have a separate `exchange_market_keys` list, `exchange_main_line_only=true` and `exchange_include_player_props=false`. Those settings are code policy. The sample environment keeps main-line-only persistence, significant detection and historical moment persistence opt-in for users copying it, even though those three code defaults are true.
+Empty `allowed_market_keys`, `allowed_market_groups` and `allowed_market_periods` leave all enabled, mapped markets eligible for normal ingestion. Exchange historical requests have a separate `exchange_market_keys` list, `exchange_main_line_only=True` and `exchange_include_player_props=False`. Historical exchange defaults cap selection at 8 outcomes per event and 40 requests per run.
 
-The local and production profiles use restricted T−5 with `pinnacle,bet365` and `betfair-ex`. Exchange historical requests are disabled in both. The recovery date is configured per profile. Historical exchange defaults cap selection at 8 outcomes per event and 40 requests per run.
-
-For a restricted deployment, set the following alongside your bookmaker and credential configuration. Replace the example UTC instant with the first kickoff to consider.
+The local and production profiles use restricted T−5 with `pinnacle,bet365` and `betfair-ex`. Exchange historical requests are disabled in both. The recovery date is configured per profile. For a restricted deployment, set the following alongside your bookmaker and credential configuration. Replace the example UTC instant with the first kickoff to consider.
 
 ```dotenv
 ENABLE_ODDSPAPI_PRE_START_ODDS=true
 ENABLE_ODDSPAPI_PRE_START_HISTORICAL=false
-ODDSPAPI_PRE_START_ALLOWED_MOMENTS=[5]
 ODDSPAPI_HISTORY_RECOVERY_FROM_UTC=2026-11-20T12:00:00Z
 ```
 
@@ -125,7 +126,7 @@ The pre-start summary logs `api_key_assignments` and `api_key_diagnostics` as pr
 
 The historical reader reuses each ordered series for canonical prices, fixed moments and significant changes. A historical opening comes from the earliest eligible tick when **kickoff minus that tick is at least 60 minutes**. The kickoff in memory comes from `Event.starts_at` and is normalized to UTC, as are the provider's `createdAt` timestamps. The latest eligible tick supplies the historical current candidate. The observation cutoff controls which ticks are eligible independently of the opening age. See [significant-change selection](odds-significant-change-snapshots.md).
 
-Recovery replaces, per existing quote instrument returned by the historical payload, everything stored for it. When the instrument has at least one tick at or before kickoff, its snapshots are deleted and rewritten in the same transaction: the fixed `PRE_START_ODDS_MOMENTS` targets through kickoff, the significant ticks and the last observation at or before kickoff. The provider's opening replaces the stored opening when it is at or before kickoff, and the last observation becomes the current quote. Instruments without such a tick, or not present in the payload, keep their stored data. Recovery never creates quotes. For an exchange, replacement affects the side and level carried by the historical observation.
+Recovery replaces, per existing quote instrument returned by the historical payload, everything stored for it. When the instrument has at least one tick at or before kickoff, its snapshots are deleted and rewritten in the same transaction: the fixed `PRE_START_ODDS_MOMENTS` targets through kickoff, the significant ticks and the last observation at or before kickoff. The provider's opening replaces the stored opening when it is at or before kickoff, and the last observation becomes the current quote. Instruments without such a tick, or not present in the payload, keep their stored data. Cached lines without stored quotes are created first through the regular save, which also moves the main-line flag onto them. For an exchange, replacement affects the side and level carried by the historical observation.
 
 ## Canonical writes and reads
 

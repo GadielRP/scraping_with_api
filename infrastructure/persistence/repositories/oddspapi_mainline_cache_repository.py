@@ -64,9 +64,14 @@ class OddspapiMainlineCacheRepository:
         fixture_id: str,
         source_sport_id: str | None,
         mainline_outcomes: list[dict],
+        *,
+        captured_at=None,
     ) -> int:
-        """Upsert mainline outcomes into oddspapi_mainline_outcome_cache."""
-        captured_at = utc_now()
+        """Replace one event's cached mainline outcomes per bookmaker.
+
+        ``captured_at`` defaults to now; backfills pass the original capture time.
+        """
+        captured_at = captured_at or utc_now()
         rows: list[dict] = []
         seen: set[tuple[str, str, str]] = set()
         for outcome in mainline_outcomes or []:

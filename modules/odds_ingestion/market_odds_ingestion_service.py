@@ -557,9 +557,17 @@ class MarketOddsIngestionService:
                     resolution.canonical_event_id, bookmaker_batches, source="oddspapi",
                 )
             else:
+                # The regular save creates quotes for cached lines missing in the
+                # database and moves main_line onto them; the recovery then
+                # replaces every returned quote's history up to the cutoff.
+                created = MarketRepository.save_canonical_bookmaker_batches(
+                    resolution.canonical_event_id, bookmaker_batches, source="oddspapi",
+                )
                 save_result = MarketRepository._recover_oddspapi_quotes(
                     resolution.canonical_event_id, bookmaker_batches, recovery_cutoff,
                 )
+                save_result.markets_saved += created.markets_saved
+                save_result.choices_saved += created.choices_saved
             markets_saved = save_result.markets_saved
             choices_saved = save_result.choices_saved
             snapshots_saved = save_result.snapshots_saved

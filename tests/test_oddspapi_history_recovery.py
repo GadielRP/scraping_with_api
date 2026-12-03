@@ -82,3 +82,70 @@ def test_recovery_replaces_returned_quotes_and_keeps_the_rest(tmp_path, monkeypa
         ]
         assert snapshots[0].source_collected_at == opening_at
         assert snapshots[0].source_limit == 125
+
+
+def _handicap_market(line, market_id, prices, *, history=False):
+    choices = []
+    for index, (name, price) in enumerate(zip(("1", "2"), prices)):
+        choice = {"name": name, "decimalValue": price, "currentOdds": price, "mainLine": True,
+                  "sourceMarketId": market_id, "sourceOutcomeId": f"{market_id}{index}"}
+        if history:
+            choice.update(changedAt="2026-06-20T11:58:00Z", momentQuotes=[
+                {"price": price + 0.1, "createdAt": "2026-06-20T10:00:00Z"},
+                {"price": price, "createdAt": "2026-06-20T11:58:00Z"},
+                {"price": 1.01, "createdAt": "2026-06-20T12:05:00Z"},
+            ])
+        choices.append(choice)
+    return {"marketName": "Asian Handicap Full Time", "marketGroup": "Asian Handicap",
+            "marketPeriod": "Full Time", "canonicalMarketKey": "asian_handicap_full_time",
+            "lineValue": line, "isLive": False, "choices": choices}
+
+
+def test_recovery_creates_missing_cached_line_and_demotes_the_old_one(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    from infrastructure.persistence.repositories.bookie_repository import BookieResolution
+    from modules.odds_ingestion.market_odds_ingestion_service import MarketOddsIngestionService
+    from modules.oddspapi import OddspapiEventResolution
+
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 'recovery-create.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(market_repository, "db_manager", manager)
+    monkeypatch.setattr(database, "db_manager", manager)
+    with manager.get_session() as session:
+        event = Event(slug="recovery-create", starts_at=KICKOFF, sport="Football", competition="League",
+                      home_team="Home", away_team="Away")
+        bookie = Bookie(name="Bet365", slug="bet365")
+        session.add_all([event, bookie])
+        session.flush()
+        event_id, bookie_id = event.id, bookie.bookie_id
+    # Stored before option C: the suspended 1.01/1.01 line 0 was the main line.
+    MarketRepository.save_canonical_bookmaker_batches(
+        event_id, [{"bookie_id": bookie_id, "markets": [_handicap_market("0", "1072", (1.01, 1.01))]}],
+        source="oddspapi",
+    )
+
+    service = "modules.odds_ingestion.market_odds_ingestion_service"
+    adapted = {"fixtureId": "fixture-1", "bookmakers": [{"slug": "bet365", "name": "Bet365", "markets": [
+        _handicap_market("0.25", "1074", (2.05, 1.8), history=True)]}]}
+    with patch(f"{service}.OddspapiEventResolver.resolve_from_odds_response",
+               return_value=OddspapiEventResolution(oddspapi_fixture_id="fixture-1", canonical_event_id=event_id,
+                                                    resolved=True, created_mappings=[])), \
+            patch(f"{service}.MarketMappingRepository.build_index",
+                  return_value=type("Index", (), {"market_mappings": {("oddspapi", "10", "1074"): object()}})()), \
+            patch(f"{service}.OddspapiMarketAdapter.from_odds_response", return_value=adapted), \
+            patch(f"{service}.BookieRepository.resolve_bookie_from_source",
+                  return_value=BookieResolution(bookie=type("B", (), {"bookie_id": bookie_id})(),
+                                                resolved=True, reused=True)), \
+            patch(f"{service}.DualProcessOddsRepository.event_has_dual_process_odds", return_value=False):
+        result = MarketOddsIngestionService.save_from_oddspapi_response({}, recovery_cutoff=KICKOFF)
+
+    assert not result.skipped
+    with manager.get_session() as session:
+        quotes = {q.source_market_id: q for q in session.query(MarketChoiceQuote)}
+        assert {q.main_line for mid, q in quotes.items() if mid == "1072"} == {False}
+        created = [q for q in session.query(MarketChoiceQuote) if q.source_market_id == "1074"]
+        assert len(created) == 2 and all(q.main_line for q in created)
+        prices = sorted(float(s.odds_value) for s in session.query(MarketChoiceSnapshot)
+                        .filter(MarketChoiceSnapshot.quote_id == created[0].quote_id))
+        assert prices == sorted([2.05, 2.15]) or prices == sorted([1.8, 1.9])

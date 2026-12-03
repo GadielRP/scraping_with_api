@@ -83,3 +83,73 @@ def test_selects_past_cached_events_and_reports_untouched_quotes(tmp_path, monke
     assert [(line["event_id"], line["fixture_id"], line["quote_id"], line["snapshots"]) for line in lines] == [
         (selected, "fx-past", untouched_id, 1),
     ]
+
+
+def test_cache_from_debug_rebuilds_cache_before_recovery(tmp_path, monkeypatch):
+    from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as cache_module
+
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 'debug-cache.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(database, "db_manager", manager)
+    monkeypatch.setattr(cache_module, "db_manager", manager)
+    past = utc_now() - timedelta(days=2)
+    with manager.get_session() as session:
+        with_debug = seed(session, "debug", past, past - timedelta(hours=1))
+        without_debug = seed(session, "plain", past, past - timedelta(hours=1))
+
+    debug_dir = tmp_path / "debug" / "football" / "league" / f"{with_debug}_Home_Away"
+    debug_dir.mkdir(parents=True)
+    (debug_dir / f"{with_debug}_fx-debug_t_5_odds_pinnacle.json").write_text(
+        json.dumps({"fixtureId": "fx-debug", "sportId": 10, "bookmakerOdds": {}}), encoding="utf-8")
+    monkeypatch.setattr(script.MarketMappingRepository, "build_index", lambda **_: None)
+    monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
+        {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
+    received = []
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows: received.append(list(rows)))
+
+    script.main(["--cache-from-debug", str(tmp_path / "debug"), "--commit"])
+
+    with manager.get_session() as session:
+        cache = {row.event_id: row for row in session.query(OddspapiMainlineOutcomeCache)}
+    assert cache[with_debug].source_market_id == "1074"
+    assert cache[with_debug].captured_at.replace(tzinfo=None) < past.replace(tzinfo=None)
+    assert cache[without_debug].source_market_id == "101"
+    assert sorted(row[0] for row in received[0]) == sorted([with_debug, without_debug])
+
+
+def test_saved_cache_file_rebuilds_cache_without_debug(tmp_path, monkeypatch):
+    from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as cache_module
+
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 'cache-file.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(database, "db_manager", manager)
+    monkeypatch.setattr(cache_module, "db_manager", manager)
+    past = utc_now() - timedelta(days=2)
+    with manager.get_session() as session:
+        event_id = seed(session, "debug", past, past - timedelta(hours=1))
+
+    debug_dir = tmp_path / "debug"
+    debug_dir.mkdir()
+    (debug_dir / f"{event_id}_fx-debug_t_5_odds_pinnacle.json").write_text(
+        json.dumps({"fixtureId": "fx-debug", "sportId": 10, "bookmakerOdds": {}}), encoding="utf-8")
+    monkeypatch.setattr(script.MarketMappingRepository, "build_index", lambda **_: None)
+    monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
+        {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
+    received = []
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows: received.append(list(rows)))
+    cache_file = tmp_path / "cache.json"
+
+    # Local dry run: writes the file, touches neither the database nor the API.
+    script.main(["--cache-from-debug", str(debug_dir), "--save-cache", str(cache_file)])
+    with manager.get_session() as session:
+        assert [row.source_market_id for row in session.query(OddspapiMainlineOutcomeCache)] == ["101"]
+    assert received == []
+
+    # Server: no debug responses, the file rebuilds the cache before the recovery.
+    monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", None)
+    script.main(["--cache-from-file", str(cache_file), "--commit"])
+    with manager.get_session() as session:
+        cache = session.query(OddspapiMainlineOutcomeCache).one()
+    assert (cache.source_market_id, cache.source_outcome_id) == ("1074", "1075")
+    assert cache.captured_at.replace(tzinfo=None) < past.replace(tzinfo=None)
+    assert [row[0] for row in received[0]] == [event_id]

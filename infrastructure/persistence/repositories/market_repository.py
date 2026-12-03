@@ -186,7 +186,8 @@ class MarketRepository:
 
         Each returned instrument with at least one tick at or before the cutoff gets
         its snapshots replaced and its initial/current overwritten. Instruments the
-        response does not carry are left untouched; quotes are never created here.
+        response does not carry are left untouched. Quotes are not created here:
+        the regular save that precedes this call creates missing cached lines.
         """
         source = "oddspapi"
         incoming = {
