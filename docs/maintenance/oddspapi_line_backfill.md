@@ -27,8 +27,8 @@ La selección no depende de `oddspapi_mainline_outcome_cache` ni de casas donant
 funciona aunque la caché no exista o contenga una selección antigua diferente.
 No hace HTTP ni reingesta precios. El parámetro `--[no-]require-active-quotes`
 controla el filtro de mercados inactivos; por defecto usa la configuración local.
-Como en producción, los choices individuales deben estar activos para seleccionar
-una línea, incluso con `--no-require-active-quotes`.
+Como en producción, una línea con algún choice suspendido solo se elige si no
+hay ninguna línea activa, y nunca una línea con algún precio de relleno (≤ 1.02).
 
 Antes de buscar una selección, las familias cuyo tipo canónico tiene
 `enabled_for_ingestion=false` en la base se planifican con modo

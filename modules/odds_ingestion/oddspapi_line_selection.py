@@ -72,15 +72,19 @@ class _Candidate:
     mainline: bool
     price_gap: Decimal
     liquidity: LineLiquidity | None
+    suspended: bool = False
 
     @property
     def rank(self) -> tuple:
-        # A measured zero ranks above unknown liquidity. Remaining exact ties
-        # use numeric line and source ID solely for deterministic selection.
+        # A bettable line always beats a suspended one; a suspended line is kept
+        # only when no active alternative exists. A measured zero ranks above
+        # unknown liquidity. Remaining exact ties use numeric line and source ID
+        # solely for deterministic selection.
         effective = (
             None if self.liquidity is None else self.liquidity.effective_base_limit
         )
         return (
+            self.suspended,
             not self.mainline,
             self.price_gap,
             effective is None,
@@ -94,6 +98,7 @@ class _Candidate:
             "sourceMarketId": self.market_id,
             "line": str(self.line),
             "providerMainLine": self.mainline,
+            "suspended": self.suspended,
             "priceGap": str(self.price_gap),
             "lineBaseLimit": (
                 None if self.liquidity is None else str(self.liquidity.base_limit)
@@ -129,6 +134,14 @@ def _candidate(
         return None, "inactive_market"
     if len(expected) < 2:
         return None, "unknown_complete_choice_set"
+    # Imported here: the provider package imports odds_ingestion at load time.
+    from modules.jobs.pre_start_check_job.providers.oddspapi.settings import (
+        ODDSPAPI_PRE_START_SETTINGS,
+    )
+
+    placeholder_max_price = Decimal(
+        str(ODDSPAPI_PRE_START_SETTINGS.line_placeholder_max_price)
+    )
     choices: dict[str, tuple[Decimal, dict]] = {}
     for outcome_id, outcome in _entries(market.get("outcomes", {})):
         outcome_resolution = MarketMappingRepository.resolve_outcome(
@@ -151,6 +164,8 @@ def _candidate(
             return None, "inactive_choice"
         if price is None or price <= 1:
             return None, "invalid_choice_price"
+        if price <= placeholder_max_price:
+            return None, "placeholder_price"
         choices[name] = (price, player)
     if set(choices) != expected:
         return None, "incomplete_choices"
@@ -163,6 +178,7 @@ def _candidate(
         liquidity=line_liquidity([
             (price, player.get("limit")) for price, player in choices.values()
         ]),
+        suspended=any(player.get("active") is False for _, player in choices.values()),
     ), None
 
 

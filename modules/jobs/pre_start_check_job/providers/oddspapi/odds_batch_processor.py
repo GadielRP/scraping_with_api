@@ -337,7 +337,7 @@ class OddspapiPreStartOddsBatchProcessor:
                 result.skip_reason = "missing_oddspapi_mapping"
             elif OddspapiPreStartOddsBatchProcessor._is_live_candidate(candidate):
                 result.skip_reason = "missing_mainline_cache"
-            elif getattr(Config, "ODDSPAPI_PRE_START_CLOSING_ONLY", False):
+            elif ODDSPAPI_PRE_START_SETTINGS.closing_only:
                 result.skip_reason = "oddspapi_closing_only"
             elif respects_stored_availability and candidate.has_odds is False:
                 result.skip_reason = "oddspapi_odds_unavailable"
@@ -653,7 +653,7 @@ class OddspapiPreStartOddsBatchProcessor:
             if historical_event_ids
             else set()
         )
-        closing_only = Config.ODDSPAPI_PRE_START_CLOSING_ONLY and not current_only
+        closing_only = ODDSPAPI_PRE_START_SETTINGS.closing_only and not current_only
         requestable_candidates = [
             candidate
             for candidate in mapped_candidates
@@ -978,18 +978,10 @@ class OddspapiPreStartOddsBatchProcessor:
                             [minute for minute in Config.PRE_START_ODDS_MOMENTS
                              if not recovery
                              or candidate.starts_at - timedelta(minutes=minute) <= boundary]
-                            if recovery or getattr(
-                                Config,
-                                "ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST",
-                                False,
-                            )
+                            if recovery or ODDSPAPI_PRE_START_SETTINGS.historical_as_of_persist
                             else None
                         ),
-                        attach_as_of=recovery or getattr(
-                            Config,
-                            "ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST",
-                            False,
-                        ),
+                        attach_as_of=recovery or ODDSPAPI_PRE_START_SETTINGS.historical_as_of_persist,
                         force_significant_changes=recovery or force_significant_changes,
                         available_through_utc=boundary,
                     )

@@ -121,8 +121,11 @@ def test_no_api_keys_does_not_build_an_executor(monkeypatch):
 
 @pytest.mark.parametrize("persist", [False, True])
 def test_change_flag_does_not_override_persist_controls(monkeypatch, persist):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", True)
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST", persist)
+    monkeypatch.setattr(batch_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        batch_module.ODDSPAPI_PRE_START_SETTINGS,
+        significant_change_enabled=True,
+        historical_as_of_persist=persist,
+    ))
     calls = _capture_acquire_calls(monkeypatch)
     candidate = replace(_candidate(), minutes_until_start=0)
     _process(candidate)
@@ -212,11 +215,14 @@ def test_historical_acquisition_keeps_mainline_cache_through_ingestion(
 
 
 def test_forced_key_moment_bypasses_closing_only_gate(monkeypatch):
-    monkeypatch.setattr(Config, "ODDSPAPI_PRE_START_CLOSING_ONLY", True)
     monkeypatch.setattr(
         batch_module,
         "ODDSPAPI_PRE_START_SETTINGS",
-        replace(batch_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_forced_moments=(5,)),
+        replace(
+            batch_module.ODDSPAPI_PRE_START_SETTINGS,
+            significant_change_forced_moments=(5,),
+            closing_only=True,
+        ),
     )
     calls = _capture_acquire_calls(monkeypatch)
     candidate = replace(

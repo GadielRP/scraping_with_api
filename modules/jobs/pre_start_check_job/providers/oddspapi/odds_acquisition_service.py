@@ -468,8 +468,9 @@ class OddspapiPreStartOddsAcquisitionService:
             as_of_moments or [],
         )
         kickoff_utc = OddspapiHistoricalOddsAsOf.start_time_as_utc(starts_at)
-        enable_significant_changes = force_significant_changes or bool(
-            getattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", False)
+        enable_significant_changes = (
+            force_significant_changes
+            or ODDSPAPI_PRE_START_SETTINGS.significant_change_enabled
         )
         min_change_magnitude_pct = (
             ODDSPAPI_PRE_START_SETTINGS.significant_change_min_magnitude_pct

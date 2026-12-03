@@ -48,7 +48,7 @@ independientemente del toggle de cuotas SofaScore.
 ## Minutos, filtros y resultados
 
 - Se mantienen `PRE_START_ODDS_MOMENTS`, `PILLAR_PIPELINE_EXECUTION_MOMENTS`,
-  `ODDSPAPI_PRE_START_ALLOWED_MOMENTS` y `ODDSPORTAL_OPENING_CAPTURE_MINUTES`.
+  `allowed_moments` de los settings de OddsPapi y `ODDSPORTAL_OPENING_CAPTURE_MINUTES`.
   Habilitar un toggle no elimina estos filtros ni los de competición/deporte.
   El log muestra los toggles efectivos y advierte si el minuto no permite evaluar.
 - Los proveedores se ejecutan antes de los pilares. OddsPortal termina antes

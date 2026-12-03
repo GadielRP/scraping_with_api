@@ -74,7 +74,7 @@ def recover_prematch_odds(rows, critical_pending=None):
             exchange_max_outcomes_per_event=policy.exchange_max_outcomes_per_event,
             exchange_max_requests_per_run=remaining or 0,
             enable_exchange_historical=remaining != 0,
-            persist_main_line_only=True, require_active_quotes=Config.ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES,
+            persist_main_line_only=True, require_active_quotes=policy.require_active_quotes,
             available_through_utc=kickoff, recovery=True,
         )
         if remaining is not None:

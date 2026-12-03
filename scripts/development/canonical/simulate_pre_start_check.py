@@ -59,6 +59,7 @@ from modules.jobs.pre_start_check_job.oddsportal_worker import (
     start_oddsportal_scrape_for_events,
 )
 from modules.jobs.pre_start_check_job.runtime import PreStartRuntime
+from modules.jobs.pre_start_check_job.providers.oddspapi.settings import ODDSPAPI_PRE_START_SETTINGS
 from modules.sports.catalog import is_supported_sport_name
 from modules.oddspapi.historical_odds_as_of import OddspapiHistoricalOddsAsOf
 from modules.competition.tracked_competitions import is_tracked_competition
@@ -487,7 +488,7 @@ def _run_pre_start_check_simulation(
         )
     if ENABLE_ODDS_INGESTION_SIMULATION and ENABLE_ODDSPAPI_ODDS_SIMULATION:
         logger.info(
-            "Oddspapi allowed moments: %s", Config.ODDSPAPI_PRE_START_ALLOWED_MOMENTS
+            "Oddspapi allowed moments: %s", ODDSPAPI_PRE_START_SETTINGS.allowed_moments
         )
     if ENABLE_ODDS_INGESTION_SIMULATION and ENABLE_ODDSPORTAL_ODDS_SIMULATION:
         logger.info(

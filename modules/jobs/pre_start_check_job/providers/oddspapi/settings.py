@@ -1,52 +1,123 @@
-"""Versioned Oddspapi pre-start policy owned by the provider package.
+"""Política versionada de la ingesta pre-start de OddsPapi.
 
-Edit this file when changing product/policy defaults for Oddspapi pre-start
-ingestion. Deployment concerns stay in environment-backed Config:
+Aquí vive todo lo que decide QUÉ se pide y QUÉ se guarda: momentos, selección
+de mercados y líneas, filtrado de ticks históricos, exchange y caché de líneas
+principales. Se cambia editando este archivo, no el entorno.
 
-- API keys / base URL / timeouts / endpoint cooldowns
-- feature activation (ENABLE_ODDSPAPI_*)
-- worker count / max events per run
-- bookmaker allowlists chosen per environment
-- operational toggles that operators flip without a code deploy
+En el entorno (Config / .env) solo quedan los secretos, la conexión, la
+capacidad y lo que cambia entre entornos:
+
+- claves, URL base, timeouts, reintentos, retardos y cooldowns por endpoint
+- interruptores de funciones con coste (ENABLE_ODDSPAPI_PRE_START_ODDS,
+  ENABLE_ODDSPAPI_PRE_START_HISTORICAL, ENABLE_ODDSPAPI_EXCHANGE_HISTORICAL_REQUESTS)
+- workers y máximo de eventos por ejecución
+- listas de bookmakers
+- inicio de la recuperación (ODDSPAPI_HISTORY_RECOVERY_FROM_UTC)
+- guardado de respuestas para depuración (ENABLE_ODDSPAPI_SAVE_*)
+- PRE_START_ODDS_*, compartido con los demás proveedores
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from math import isfinite
 from typing import Sequence
 
 
 @dataclass(frozen=True)
 class OddspapiPreStartSettings:
-    """Complete versioned policy for Oddspapi pre-start odds acquisition."""
+    """Política completa de adquisición pre-start de OddsPapi."""
 
-    # Dual-endpoint acquisition no longer needs an endpoint env switch; this is
-    # retained only as the default label/fallback for legacy callers.
+    # ------------------------------------------------------------------
+    # 1. Endpoints y momentos
+    # ------------------------------------------------------------------
+    # Etiqueta/fallback del endpoint para llamadas antiguas; la adquisición
+    # usa /odds y /historical-odds sin necesidad de este valor.
     default_endpoint: str = "odds"
 
-    # Minutes-until-start key moments where /historical-odds is fetched by the
-    # classic non-live opening-enrichment flow. An empty tuple intentionally
-    # disables that second request. Also used as the exchange historical
-    # moment list.
+    # TEMPORAL: momentos (minutos antes del kickoff) en los que se piden cuotas
+    # a OddsPapi. Solo afecta a OddsPapi; PRE_START_ODDS_MOMENTS sigue siendo la
+    # lista compartida. Vacío = sin restricción.
+    allowed_moments: tuple[int, ...] = (5,)
+
+    # True: /odds solo en el minuto de cierre (T-1); los momentos anteriores se
+    # saltan salvo que estén en significant_change_forced_moments.
+    closing_only: bool = False
+
+    # Momentos donde el flujo clásico (no live) pide /historical-odds para la
+    # apertura. Vacío desactiva esa segunda petición. También es la lista de
+    # momentos del histórico de exchange.
     opening_historical_moments: tuple[int, ...] = ()
 
-    # Optional non-live key moments that deliberately use the significant
-    # change historical as-of strategy. Empty preserves the normal live-only
-    # activation of that strategy.
+    # Momentos no live que usan la estrategia de cambios significativos
+    # (/odds para la caché + /historical-odds en la misma llamada).
     significant_change_forced_moments: tuple[int, ...] = (5,)
 
-    # Historical opening quotes must span at least this many minutes to count.
+    # ------------------------------------------------------------------
+    # 2. Selección de mercados y líneas
+    # ------------------------------------------------------------------
+    # Solo se guarda la línea principal de cada mercado. En /historical-odds
+    # (que no trae mainLine) se decide con la caché de líneas principales.
+    persist_main_line_only: bool = True
+
+    # Un único interruptor para `active` (cuota/tick) y `marketActive` (mercado).
+    # False: se admiten observaciones suspendidas en el adaptador de /odds, la
+    # selección de líneas, la caché de líneas principales, el lector histórico
+    # y el selector de exchange. Se dejó en False porque bet365 marca
+    # marketActive=false en mercados con cuotas activas (commits d05e81f,
+    # bac8f7e, 4d4e12e). Aun así, al elegir la línea principal una línea
+    # activa siempre gana a una suspendida; la suspendida solo se elige si no
+    # hay ninguna activa.
+    require_active_quotes: bool = False
+
+    # Una línea con alguna cuota a este precio o menor no se elige como
+    # principal: es relleno (bet365 publica 1.01 al suspender; betfair-ex
+    # muestra 1.01-1.03 en mercados sin liquidez). Con 1.02 se aceptan algunos
+    # rellenos de betfair-ex a 1.03 a cambio de no descartar favoritos reales.
+    line_placeholder_max_price: float = 1.02
+
+    # Orden de bookmakers "donantes" cuando uno no tiene filas propias en la
+    # caché de líneas principales. La caché propia siempre gana.
+    mainline_cache_fallback_bookmakers: tuple[str, ...] = (
+        "pinnacle",
+        "bet365",
+        "betfair-ex",
+    )
+
+    # Listas de permitidos opcionales; vacío = sin filtro extra.
+    allowed_market_keys: tuple[str, ...] = ()
+    allowed_market_groups: tuple[str, ...] = ()
+    allowed_market_periods: tuple[str, ...] = ()
+
+    # ------------------------------------------------------------------
+    # 3. Ticks de /historical-odds
+    # ------------------------------------------------------------------
+    # Los ticks posteriores al kickoff no pueden ser apertura ni cuota actual.
+    filter_post_kickoff_ticks: bool = True
+
+    # La apertura solo cuenta si su primer tick está al menos a estos minutos
+    # del kickoff.
     initial_odds_min_span_minutes: float = 60.0
 
-    # magnitud necesaria
+    # Persistir los momentos fijos (PRE_START_ODDS_MOMENTS) reconstruidos desde
+    # /historical-odds.
+    historical_as_of_persist: bool = True
+
+    # Detector de cambios significativos. Activarlo también aplica la limpieza
+    # de ticks (precio <= significant_change_min_price, no finitos, post-kickoff).
+    significant_change_enabled: bool = True
+    # Cambio relativo mínimo frente al ancla (último cambio confirmado).
     significant_change_min_magnitude_pct: float = 10.0
-    # historial necesario en horas
+    # Historia mínima (horas antes del kickoff) para buscar cambios.
     significant_change_min_history_hours: float = 20.0
+    # Una vuelta atrás dentro de esta ventana descarta el cambio (parpadeo).
     significant_change_flash_reversal_minutes: float = 3.0
+    # Precios iguales o menores se descartan (relleno de cuota suspendida).
     significant_change_min_price: float = 1.01
 
-    # Exchange historical request planning.
+    # ------------------------------------------------------------------
+    # 4. Exchange (histórico por outcome)
+    # ------------------------------------------------------------------
     exchange_market_keys: tuple[str, ...] = (
         "1x2_full_time",
         "over_under_full_time",
@@ -60,42 +131,18 @@ class OddspapiPreStartSettings:
         "home_away_first_to_fifth_inning",
         "1x2_first_to_fifth_inning",
     )
-
     exchange_main_line_only: bool = True
     exchange_include_player_props: bool = False
     exchange_max_outcomes_per_event: int = 8
     exchange_max_requests_per_run: int = 40
 
-    # Persistence/normalization policy.
-    # When False, player active=false ticks and marketActive=false markets are
-    # still eligible (adapter, mainline cache extract, historical reader,
-    # exchange selector). Driven by Config.ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES.
-    require_active_quotes: bool = True
-    persist_main_line_only: bool = True
-    # When enabled, the pre-start phase removes stale rows from the
-    # oddspapi_mainline_outcome_cache table using the retention period in
-    # Config.ODDSPAPI_MAINLINE_CACHE_RETENTION_DAYS.
+    # ------------------------------------------------------------------
+    # 5. Caché de líneas principales
+    # ------------------------------------------------------------------
+    # True: la fase pre-start borra filas con más de
+    # mainline_cache_retention_days días. Con False la retención no se aplica.
     mainline_cache_cleanup_enabled: bool = False
-
-    # Donor order when a bookmaker has no cached mainLine outcome ids of its
-    # own. Historical persist uses the first donor that has rows. Own-cache
-    # always wins. Empty after this walk skips that bookmaker.
-    mainline_cache_fallback_bookmakers: tuple[str, ...] = (
-        "pinnacle",
-        "bet365",
-        "betfair-ex",
-    )
-
-    # Operational toggles for reconstructing key-moment prices from live
-    # /historical-odds (ENABLE_ODDSPAPI_HISTORICAL_AS_OF_*) and restricting
-    # paid /odds to T-1 (ODDSPAPI_PRE_START_CLOSING_ONLY) live in Config.
-    # TEMPORARY: ODDSPAPI_PRE_START_ALLOWED_MOMENTS also lives in Config and
-    # currently limits Oddspapi pre-start fetches to T-5.
-
-    # Optional allowlists; empty means "no extra filter".
-    allowed_market_keys: tuple[str, ...] = ()
-    allowed_market_groups: tuple[str, ...] = ()
-    allowed_market_periods: tuple[str, ...] = ()
+    mainline_cache_retention_days: int = 2
 
     def __post_init__(self) -> None:
         for name in (
@@ -103,6 +150,7 @@ class OddspapiPreStartSettings:
             "significant_change_min_history_hours",
             "significant_change_flash_reversal_minutes",
             "significant_change_min_price",
+            "line_placeholder_max_price",
         ):
             value = getattr(self, name)
             if not isfinite(value):
@@ -115,6 +163,8 @@ class OddspapiPreStartSettings:
             raise ValueError("significant_change_flash_reversal_minutes must be non-negative")
         if self.significant_change_min_price < 1.01:
             raise ValueError("significant_change_min_price must be at least 1.01")
+        if self.line_placeholder_max_price < 1.01:
+            raise ValueError("line_placeholder_max_price must be at least 1.01")
         if self.initial_odds_min_span_minutes < 0:
             raise ValueError("initial_odds_min_span_minutes must be non-negative")
         for moment in self.significant_change_forced_moments:
@@ -126,6 +176,7 @@ class OddspapiPreStartSettings:
             raise ValueError("exchange_max_outcomes_per_event must be non-negative")
         if self.exchange_max_requests_per_run < 0:
             raise ValueError("exchange_max_requests_per_run must be non-negative")
+
     def resolved_opening_historical_moments(
         self,
         moments: Sequence[int] | None = None,

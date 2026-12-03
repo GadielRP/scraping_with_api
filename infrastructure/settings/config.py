@@ -260,7 +260,7 @@ class Config:
     )
     # When false, the dedicated critical-lane T-1 job is not registered in the
     # scheduler. PRE_START_ODDS_MOMENTS can still contain the closing minute so
-    # that ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST reconstructs it at T-0.
+    # that OddsPapi settings.historical_as_of_persist reconstructs it at T-0.
     ENABLE_PRE_START_T_MINUS_ONE_JOB = _parse_env_bool(
         "ENABLE_PRE_START_T_MINUS_ONE_JOB",
         False,
@@ -386,55 +386,11 @@ class Config:
         'ENABLE_ODDSPAPI_EXCHANGE_HISTORICAL_REQUESTS',
         False,
     )
-    ODDSPAPI_PRE_START_PERSIST_MAIN_LINE_ONLY = _parse_env_bool(
-        'ODDSPAPI_PRE_START_PERSIST_MAIN_LINE_ONLY',
-        True,
-    )
-    # When false, inactive OddsPapi quotes AND markets (player active=false or
-    # marketActive=false) may still be selected for current/historical persist
-    # and mainline cache extraction. When true, both are skipped.
-    ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES = _parse_env_bool(
-        'ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES',
-        True,
-    )
-    # When true, /historical-odds ticks after the event kickoff cannot become
-    # the canonical pre-match opening/current quote.
-    ODDSPAPI_PRE_START_FILTER_POST_KICKOFF_TICKS = _parse_env_bool(
-        'ODDSPAPI_PRE_START_FILTER_POST_KICKOFF_TICKS',
-        True,
-    )
-    # Bookmakers used as mainLine outcome-id donors when a book has no own
-    # cache rows. First match wins. Own-cache always wins over this list.
-    ODDSPAPI_MAINLINE_CACHE_FALLBACK_BOOKMAKERS = _parse_env_list(
-        'ODDSPAPI_MAINLINE_CACHE_FALLBACK_BOOKMAKERS',
-        ['pinnacle', 'bet365', 'betfair-ex'],
-    )
+    # OddsPapi ingestion policy (moments, line selection, tick filtering,
+    # exchange, mainline cache) lives in
+    # modules/jobs/pre_start_check_job/providers/oddspapi/settings.py.
     ODDSPAPI_PRE_START_MAX_EVENTS_PER_RUN = int(
         os.getenv('ODDSPAPI_PRE_START_MAX_EVENTS_PER_RUN', '0')
-    )
-    # When true, Oddspapi /odds is requested only at the closing minute (T-1).
-    # Live (minutes <= 0) still uses /historical-odds. Earlier moments skip.
-    ODDSPAPI_PRE_START_CLOSING_ONLY = _parse_env_bool(
-        'ODDSPAPI_PRE_START_CLOSING_ONLY',
-        False,
-    )
-    # TEMPORARY: Oddspapi-only moment gate so /odds runs at T-5 only.
-    # Do not change PRE_START_ODDS_MOMENTS; SofaScore/alerts/pillars still
-    # use that shared list. Revert by setting this to [] or 120,30,5,0,-5,
-    # then delete the allowlist helper in the Oddspapi odds phase.
-    ODDSPAPI_PRE_START_ALLOWED_MOMENTS = _parse_env_int_list(
-        'ODDSPAPI_PRE_START_ALLOWED_MOMENTS',
-        [5],
-    )
-    # Reconstruct T-120/T-30/T-5/T-1 from the same live /historical-odds
-    # read that produces opening/latest. Persist writes to DB.
-    ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS = _parse_env_bool(
-        'ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS',
-        True,
-    )
-    ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST = _parse_env_bool(
-        'ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST',
-        True,
     )
     # When true, saves /odds raw responses to debug/oddspapi_odds_responses
     # for all non-live runs without requiring global_debug_mode and without
@@ -448,9 +404,6 @@ class Config:
     ENABLE_ODDSPAPI_SAVE_EXCHANGE_HISTORICAL_RESPONSES = _parse_env_bool(
         'ENABLE_ODDSPAPI_SAVE_EXCHANGE_HISTORICAL_RESPONSES',
         False,
-    )
-    ODDSPAPI_MAINLINE_CACHE_RETENTION_DAYS = int(
-        os.getenv('ODDSPAPI_MAINLINE_CACHE_RETENTION_DAYS', '2')
     )
     
     # Notification Configuration

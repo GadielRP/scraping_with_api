@@ -122,9 +122,7 @@ def _cleanup_mainline_cache() -> int:
         logger.info("Oddspapi mainline cache cleanup disabled by provider settings")
         return 0
 
-    retention_days = int(
-        getattr(Config, "ODDSPAPI_MAINLINE_CACHE_RETENTION_DAYS", 2) or 0
-    )
+    retention_days = int(ODDSPAPI_PRE_START_SETTINGS.mainline_cache_retention_days or 0)
     if retention_days <= 0:
         return 0
 
@@ -156,9 +154,9 @@ def run_oddspapi_pre_start_odds(
         tracked_competition_ids,
         provider="Oddspapi",
     )
-    # TEMPORARY: skip Oddspapi fetches outside ODDSPAPI_PRE_START_ALLOWED_MOMENTS
+    # TEMPORARY: skip Oddspapi fetches outside settings.allowed_moments
     # (currently T-5). Local to this phase so the shared pre-start plan is unchanged.
-    allowed_moments = Config.ODDSPAPI_PRE_START_ALLOWED_MOMENTS
+    allowed_moments = list(ODDSPAPI_PRE_START_SETTINGS.allowed_moments)
     historical_enabled = Config.ENABLE_ODDSPAPI_PRE_START_HISTORICAL
     if not historical_enabled:
         if RESTRICTED_CAPTURE_MINUTE in (allowed_moments or ()):
@@ -273,28 +271,11 @@ def run_oddspapi_pre_start_odds(
             ODDSPAPI_PRE_START_SETTINGS.exchange_max_requests_per_run
         ),
         enable_exchange_historical=Config.ENABLE_ODDSPAPI_EXCHANGE_HISTORICAL_REQUESTS,
-        persist_main_line_only=getattr(
-            Config,
-            "ODDSPAPI_PRE_START_PERSIST_MAIN_LINE_ONLY",
-            ODDSPAPI_PRE_START_SETTINGS.persist_main_line_only,
-        ),
-        require_active_quotes=getattr(
-            Config,
-            "ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES",
-            ODDSPAPI_PRE_START_SETTINGS.require_active_quotes,
-        ),
-        filter_post_kickoff_ticks=getattr(
-            Config,
-            "ODDSPAPI_PRE_START_FILTER_POST_KICKOFF_TICKS",
-            True,
-        ),
+        persist_main_line_only=ODDSPAPI_PRE_START_SETTINGS.persist_main_line_only,
+        require_active_quotes=ODDSPAPI_PRE_START_SETTINGS.require_active_quotes,
+        filter_post_kickoff_ticks=ODDSPAPI_PRE_START_SETTINGS.filter_post_kickoff_ticks,
         mainline_fallback_bookmakers=list(
-            getattr(
-                Config,
-                "ODDSPAPI_MAINLINE_CACHE_FALLBACK_BOOKMAKERS",
-                None,
-            )
-            or ODDSPAPI_PRE_START_SETTINGS.mainline_cache_fallback_bookmakers
+            ODDSPAPI_PRE_START_SETTINGS.mainline_cache_fallback_bookmakers
         ),
         minimum_initial_span_minutes=(
             ODDSPAPI_PRE_START_SETTINGS.initial_odds_min_span_minutes

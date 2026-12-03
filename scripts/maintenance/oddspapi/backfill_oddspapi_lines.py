@@ -31,8 +31,8 @@ from infrastructure.persistence.models import (
 )
 from infrastructure.persistence.repositories.market_mapping_repository import MarketMappingRepository
 from infrastructure.persistence.repositories.reporting_refresh_repository import invalidate_reporting
-from infrastructure.settings import Config
 from modules.jobs.pre_start_check_job.providers.oddspapi.mainline_outcome_extractor import OddspapiMainlineOutcomeExtractor
+from modules.jobs.pre_start_check_job.providers.oddspapi.settings import ODDSPAPI_PRE_START_SETTINGS
 from modules.odds_ingestion.oddspapi_line_selection import select_current_lines
 from modules.oddspapi.format_utils import normalize_source_id
 
@@ -419,7 +419,7 @@ def main(argv=None):
         p.add_argument("--output", type=Path, required=True, help="Audit directory or plan manifest JSON")
         if name == "plan":
             p.add_argument("--require-active-quotes", action=argparse.BooleanOptionalAction,
-                default=Config.ODDSPAPI_PRE_START_REQUIRE_ACTIVE_QUOTES)
+                default=ODDSPAPI_PRE_START_SETTINGS.require_active_quotes)
     p = sub.add_parser("apply")
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--checkpoint", type=Path, required=True)

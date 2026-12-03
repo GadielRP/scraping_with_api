@@ -270,9 +270,16 @@ def test_adapter_and_cache_choose_identical_outcomes_without_mutating_payload(ma
     assert payload == original
 
 
-@pytest.mark.parametrize("activity_field", ["market_active", "active"])
+# Without the toggle, marketActive=false does not block the main line, while a
+# suspended choice still ranks behind the active alternative.
 @pytest.mark.parametrize(
-    "require_active_quotes, expected_market_id", [(False, "1"), (True, "2")]
+    "activity_field, require_active_quotes, expected_market_id",
+    [
+        ("market_active", False, "1"),
+        ("market_active", True, "2"),
+        ("active", False, "2"),
+        ("active", True, "2"),
+    ],
 )
 def test_activity_toggle_is_shared_by_adapter_cache_and_exchange_planner(
     activity_field,
@@ -439,3 +446,33 @@ def test_exchange_history_budget_is_spent_only_on_selected_line():
     assert {selection.source_market_id for selection in plan.selections} == {"2"}
     assert len(plan.selections) == 2
     assert plan.truncated == 0
+
+
+def _select_without_activity_filter(specs):
+    payload, index = _fixture(specs)
+    return select_current_lines(
+        payload["bookmakerOdds"]["bet365"]["markets"],
+        market_mapping_index=index,
+        source_sport_id="13",
+        require_active_quotes=False,
+    )
+
+
+def test_active_line_beats_suspended_placeholder_with_main_line():
+    # bet365 publishes 1.01/1.01 on a suspended line that keeps mainLine=true.
+    selection = _select_without_activity_filter([
+        {"active": False, "line": "0", "prices": [1.01, 1.01]},
+        {"line": "0.25", "prices": [2.05, 1.8]},
+    ])
+    assert selection.selected_market_ids == {"2"}
+
+
+def test_placeholder_price_line_is_never_selected():
+    selection = _select_without_activity_filter([{"line": "201.5", "prices": [1.02, 1.9]}])
+    assert selection.selected_market_ids == frozenset()
+    assert selection.diagnostics[0]["reason"] == "placeholder_price"
+
+
+def test_suspended_real_price_line_is_kept_without_active_alternative():
+    selection = _select_without_activity_filter([{"active": False, "line": "2.5", "prices": [1.85, 2.0]}])
+    assert selection.selected_market_ids == {"1"}

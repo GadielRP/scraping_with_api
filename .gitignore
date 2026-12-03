@@ -94,7 +94,7 @@ csv/
 *debug/
 debug*/
 !modules/jobs/pre_start_check_job/debug_exports/
-
+odds_data/
 debug_football/
 debug_laliga/
 /.test-tmp/

@@ -1,3 +1,4 @@
+from dataclasses import replace as dataclass_replace
 from decimal import Decimal
 import json
 import logging
@@ -25,6 +26,7 @@ from modules.jobs.pre_start_check_job import intraday_result_freshness
 from modules.jobs.pre_start_check_job import run_pre_start_check_job as pre_start_job_runner
 from modules.jobs.pre_start_check_job import oddsportal_worker
 from modules.jobs.pre_start_check_job.providers.oddspapi import odds_phase as oddspapi_odds_phase
+from modules.jobs.pre_start_check_job.providers.oddspapi import odds_batch_processor as oddspapi_batch_module
 from modules.jobs.pre_start_check_job.providers.oddspapi.event_selector import (
     OddspapiPreStartCandidate,
 )
@@ -47,6 +49,15 @@ from modules.sofascore.results_parser import (
     is_event_status_deletable,
     parse_event_result,
 )
+
+
+def _use_oddspapi_settings(monkeypatch, module, **changes):
+    """Override OddsPapi provider settings as seen by one module."""
+    monkeypatch.setattr(
+        module,
+        "ODDSPAPI_PRE_START_SETTINGS",
+        dataclass_replace(module.ODDSPAPI_PRE_START_SETTINGS, **changes),
+    )
 
 
 def _event_info(event_id=101):
@@ -994,10 +1005,7 @@ def test_oddspapi_false_state_skips_request_and_mapping_index(monkeypatch):
 
 
 def test_closing_only_skips_non_closing_pre_start_moments(monkeypatch):
-    monkeypatch.setattr(
-        "modules.jobs.pre_start_check_job.providers.oddspapi.odds_batch_processor.Config.ODDSPAPI_PRE_START_CLOSING_ONLY",
-        True,
-    )
+    _use_oddspapi_settings(monkeypatch, oddspapi_batch_module, closing_only=True)
     processor = OddspapiPreStartOddsBatchProcessor(
         fetcher=SimpleNamespace(
             fetch_odds=lambda *_args, **_kwargs: (_ for _ in ()).throw(
@@ -1197,11 +1205,7 @@ def test_oddspapi_missing_api_key_skips_mapping_query(monkeypatch):
     monkeypatch.setattr(oddspapi_odds_phase.Config, "ODDSPAPI_KEYS", [])
     monkeypatch.setattr(oddspapi_odds_phase.Config, "ODDSPAPI_PAID_KEY", "")
     monkeypatch.setattr(oddspapi_odds_phase.Config, "ODDSPAPI_FREE_KEYS", [])
-    monkeypatch.setattr(
-        oddspapi_odds_phase.Config,
-        "ODDSPAPI_PRE_START_ALLOWED_MOMENTS",
-        [],
-    )
+    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=())
     monkeypatch.setattr(
         oddspapi_odds_phase.EventSourceMappingRepository,
         "get_odds_source_states",
@@ -1220,8 +1224,7 @@ def test_oddspapi_missing_api_key_skips_mapping_query(monkeypatch):
 
 
 def test_oddspapi_404_is_persisted_once_for_provider(monkeypatch):
-    from infrastructure.settings import Config
-    monkeypatch.setattr(Config, "ODDSPAPI_PRE_START_CLOSING_ONLY", False)
+    _use_oddspapi_settings(monkeypatch, oddspapi_batch_module, closing_only=False)
     marked = []
     processor = OddspapiPreStartOddsBatchProcessor(
         fetcher=SimpleNamespace(
@@ -1420,11 +1423,7 @@ def test_oddspapi_entry_skips_untracked_competition(monkeypatch, caplog):
         "ENABLE_ODDSPAPI_PRE_START_ODDS",
         True,
     )
-    monkeypatch.setattr(
-        oddspapi_odds_phase.Config,
-        "ODDSPAPI_PRE_START_ALLOWED_MOMENTS",
-        [],
-    )
+    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=())
     monkeypatch.setattr(
         oddspapi_odds_phase,
         "select_oddspapi_pre_start_candidates",
@@ -1466,11 +1465,7 @@ def test_oddspapi_entry_splits_selected_candidate_by_competition(monkeypatch):
         "ENABLE_ODDSPAPI_PRE_START_ODDS",
         True,
     )
-    monkeypatch.setattr(
-        oddspapi_odds_phase.Config,
-        "ODDSPAPI_PRE_START_ALLOWED_MOMENTS",
-        [],
-    )
+    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=())
 
     summary = oddspapi_odds_phase.run_oddspapi_pre_start_odds(
         [event],
@@ -1483,7 +1478,7 @@ def test_oddspapi_entry_splits_selected_candidate_by_competition(monkeypatch):
 
 
 def test_oddspapi_entry_skips_moments_outside_allowlist(monkeypatch, caplog):
-    # TEMPORARY: covers ODDSPAPI_PRE_START_ALLOWED_MOMENTS T-5-only gate.
+    # TEMPORARY: covers the settings.allowed_moments T-5-only gate.
     seen = []
     opening = _event_info(101)
     opening["minutes_until_start"] = 120
@@ -1496,11 +1491,7 @@ def test_oddspapi_entry_skips_moments_outside_allowlist(monkeypatch, caplog):
         "ENABLE_ODDSPAPI_PRE_START_ODDS",
         True,
     )
-    monkeypatch.setattr(
-        oddspapi_odds_phase.Config,
-        "ODDSPAPI_PRE_START_ALLOWED_MOMENTS",
-        [5],
-    )
+    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=(5,))
     monkeypatch.setattr(
         oddspapi_odds_phase,
         "select_oddspapi_pre_start_candidates",

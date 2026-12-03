@@ -1,6 +1,6 @@
 # Snapshots de cambios significativos de OddsPapi
 
-`ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS` habilita el detector en la adquisición histórica ordinaria. La persistencia de momentos históricos en pre-start se controla con `ENABLE_ODDSPAPI_HISTORICAL_AS_OF_PERSIST`. T−5 fuerza el detector en el modo híbrido cuando el histórico de pre-start está habilitado. La recuperación diaria fuerza la detección y la reconstrucción de momentos. Las rutas y los flags están en la [guía de ingesta](pre_start_odds_ingestion.md).
+`significant_change_enabled` ([política del proveedor](../../modules/jobs/pre_start_check_job/providers/oddspapi/settings.py)) habilita el detector en la adquisición histórica ordinaria. La persistencia de momentos históricos en pre-start se controla con `historical_as_of_persist`. T−5 fuerza el detector en el modo híbrido cuando el histórico de pre-start está habilitado. La recuperación diaria fuerza la detección y la reconstrucción de momentos. Las rutas y los flags están en la [guía de ingesta](pre_start_odds_ingestion.md).
 
 ## Selección por serie
 

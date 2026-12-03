@@ -233,7 +233,8 @@ def _acquire_kwargs(**overrides):
 
 @pytest.mark.parametrize("attach", [False, True])
 def test_live_significant_changes_preserve_persistence_control(monkeypatch, attach):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", True)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=True))
     raw = _raw_as_of_historical_payload()
     ticks = [tick(1440, 2), tick(5, 2.5), tick(1, 3.1), tick(0, 9, active=False), tick(-1, 10)]
     raw["bookmakers"]["pinnacle"]["markets"]["101"]["outcomes"]["201"]["players"]["0"] = [q for _, q in ticks]
@@ -287,7 +288,8 @@ def test_forced_significant_change_routes_non_live_candidate_to_historical_lane(
 
 
 def test_forced_significant_change_overrides_global_flag(monkeypatch):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", False)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=False))
     fetcher = _RecordingFetcher()
     service = OddspapiPreStartOddsAcquisitionService(
         fetcher=fetcher,
@@ -315,7 +317,8 @@ def test_forced_significant_change_overrides_global_flag(monkeypatch):
 
 def test_forced_significant_change_preserves_current_exchange_bookmaker(monkeypatch):
     """The historical regular response must not discard /odds bookmakers."""
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", False)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=False))
     fetcher = _RecordingFetcher()
     service = OddspapiPreStartOddsAcquisitionService(
         fetcher=fetcher,
@@ -348,7 +351,8 @@ def test_forced_significant_change_preserves_current_exchange_bookmaker(monkeypa
 
 
 def test_forced_significant_change_selects_newest_current_provider_tick(monkeypatch):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", False)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=False))
     fetcher = _TimestampedCurrentFetcher()
     service = OddspapiPreStartOddsAcquisitionService(
         fetcher=fetcher,
@@ -374,7 +378,8 @@ def test_forced_significant_change_selects_newest_current_provider_tick(monkeypa
 
 
 def test_forced_historical_simulation_uses_bounded_regular_current(monkeypatch):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", False)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=False))
     fetcher = _RecordingFetcher()
     service = OddspapiPreStartOddsAcquisitionService(
         fetcher=fetcher,
@@ -465,7 +470,8 @@ def test_exchange_historical_raw_capture_is_explicitly_configured(
 
 @pytest.mark.parametrize("concurrent", [False, True])
 def test_live_propagates_custom_change_settings_to_regular_and_exchange(monkeypatch, concurrent):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", True)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=True))
     monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
         acquisition_module.ODDSPAPI_PRE_START_SETTINGS,
         significant_change_min_magnitude_pct=25,
@@ -499,7 +505,8 @@ def test_live_propagates_custom_change_settings_to_regular_and_exchange(monkeypa
 
 
 def test_flag_does_not_activate_changes_for_pre_start(monkeypatch):
-    monkeypatch.setattr(Config, "ENABLE_ODDSPAPI_SIGNIFICANT_CHANGE_SNAPSHOTS", True)
+    monkeypatch.setattr(acquisition_module, "ODDSPAPI_PRE_START_SETTINGS", replace(
+        acquisition_module.ODDSPAPI_PRE_START_SETTINGS, significant_change_enabled=True))
     fetcher = _RecordingFetcher()
     service = OddspapiPreStartOddsAcquisitionService(fetcher=fetcher, mainline_cache_repository=_FakeMainlineCache)
     service.acquire("fixture-1", **_acquire_kwargs(exchange_bookmakers=None))
