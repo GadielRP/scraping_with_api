@@ -756,14 +756,37 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.BRASILEIRAO,
         qualification_sources=QualificationSources(
+            early_resolution_tournaments=(competition_ids.COPA_DO_BRASIL,),
             tournament_berths=(
+                create_tournament_berth(
+                    competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                ),
+                create_tournament_berth(
+                    competition_ids.CONMEBOL_SUDAMERICANA,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                ),
                 create_cup_berth(
                     competition_ids.COPA_DO_BRASIL,
-                    before_table_slot=1,
+                    before_table_slot=5,
+                    finalists=(Finalist.WINNER, Finalist.RUNNER_UP),
                     destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
                     destination_phase=DestinationPhase.GROUP_STAGE,
                     sources=(
-                        "https://www.cbf.com.br/futebol-brasileiro/noticias/copa-brasil/definido-o-regulamento-da-copa-do-brasil-2026",
+                        "https://stcbfsiteprdimgbrs.blob.core.windows.net/img-site/cdn/REC_Brasileiro_Serie_A_2026_c984f8cf05.pdf#page=6",
+                    ),
+                ),
+                create_cup_berth(
+                    competition_ids.COPA_DO_BRASIL,
+                    before_table_slot=6,
+                    finalists=(Finalist.RUNNER_UP,),
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES_QUALIFICATION,
+                    destination_phase=DestinationPhase.QUALIFICATION_ROUND,
+                    destination_round=DestinationRound.SECOND_QUALIFYING_ROUND,
+                    sources=(
+                        "https://stcbfsiteprdimgbrs.blob.core.windows.net/img-site/cdn/REC_Brasileiro_Serie_A_2026_c984f8cf05.pdf#page=6",
                     ),
                 ),
             ),

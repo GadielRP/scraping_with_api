@@ -179,7 +179,7 @@ def format_annual_standings_table_for_telegram(
 
 def format_berth_allocation_for_telegram(allocation, title: str) -> str:
     """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
-    by_destination: Dict[tuple, List[str]] = {}
+    by_destination: Dict[str, List[str]] = {}
     for berth in allocation.berths:
         destination = berth.destination
         competition = destination.destination_competition_identity
@@ -189,14 +189,15 @@ def format_berth_allocation_for_telegram(allocation, title: str) -> str:
         stage = destination.destination_round or destination.destination_phase
         if stage:
             label += f" ({stage})"
+        source = html.escape(berth.source.competition_name or "torneo")
         holder = berth.participant
         if holder is None:
-            line = f"pendiente: {html.escape(str(berth.issue or berth.resolution))}"
+            line = f"pendiente · {source}: {html.escape(str(berth.issue or berth.resolution))}"
         else:
             name = html.escape(holder.source_participant_name or f"#{holder.source_participant_id}")
             line = f"#{berth.table_rank} {name}" if berth.table_rank is not None else name
             if berth.berth_type is BerthType.TOURNAMENT:
-                line += f" · {html.escape(berth.source.competition_name or 'torneo')}"
+                line += f" · {source}"
             if berth.resolution is BerthResolution.CONFIRMED:
                 line += " ✓"
             elif berth.issue:
