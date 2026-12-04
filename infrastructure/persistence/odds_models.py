@@ -353,6 +353,8 @@ class MarketChoiceQuote(Base):
         server_default=text("0"),
     )
     main_line = Column(Boolean)
+    # Line whose history is analysed; NULL = not evaluated (older data).
+    historical_reference = Column(Boolean)
     source_market_id = Column(Text)
     source_outcome_id = Column(Text)
     bookmaker_outcome_id = Column(Text)

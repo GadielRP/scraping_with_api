@@ -4,7 +4,9 @@ Reuses the nightly recovery flow (modules/jobs/oddspapi/prematch_odds_recovery.p
 /historical-odds up to kickoff replaces, for every existing quote it returns, the
 initial, the current, and all snapshots (the opening, fixed PRE_START_ODDS_MOMENTS,
 and significant changes). Cached lines without stored quotes are created as the
-main line. Quotes the response does not return keep their old data and are listed in
+main line. The Historical Reference Line of each family is re-evaluated from the
+same response and recovered alongside, without changing the current main line.
+Quotes the response does not return keep their old data and are listed in
 data/backfills/oddspapi_prematch_odds/<run>_untouched_quotes.jsonl.
 
 Deleted snapshots cannot be restored: take a backup first
@@ -20,10 +22,15 @@ The debug responses only exist locally. --save-cache FILE writes the rebuilt
 cache to a JSON file (also in a dry run); on the server, --cache-from-file FILE
 loads it instead of the debug responses before the same recovery runs there.
 
+--save-debug-response saves every /historical-odds response with the pre-start
+debug naming: debug/oddspapi/odds_responses/<sport>/<competition>/<event folder>/
+<event_id>_<fixture>_t_0_historical_<bookmakers>.json (an existing file is overwritten).
+
 Without --commit it only lists the selected fixtures (no requests, no writes).
 
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-11-20 --to 2026-11-20
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --event-id 123 --commit
+    python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --event-id 123 --commit --save-debug-response
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-11-01 --to 2026-11-20 --cache-from-debug --commit
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-09-01 --to 2026-11-30 --cache-from-debug --save-cache exports/cache_c.json
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-09-01 --to 2026-11-30 --cache-from-file cache_c.json --commit
@@ -211,6 +218,8 @@ def main(argv=None):
                               help="Rebuild the mainline cache from a --save-cache file")
     parser.add_argument("--save-cache", type=Path, metavar="FILE",
                         help="With --cache-from-debug, write the rebuilt cache to FILE for --cache-from-file")
+    parser.add_argument("--save-debug-response", action="store_true",
+                        help="Save each /historical-odds response under debug/oddspapi/odds_responses")
     args = parser.parse_args(argv)
     if args.save_cache and not args.cache_from_debug:
         parser.error("--save-cache requires --cache-from-debug")
@@ -244,8 +253,12 @@ def main(argv=None):
     if caches:
         print(f"{save_caches(caches)} mainline cache(s) rebuilt")
         rows, fixtures = select()
+    if args.save_debug_response:
+        # Debug mode saves every retained response only when the "save /odds
+        # responses only" policy is off; this run requests /historical-odds.
+        Config.ENABLE_ODDSPAPI_SAVE_ODDS_RESPONSES = False
     run_started_at = utc_now()
-    recover_prematch_odds(rows)
+    recover_prematch_odds(rows, debug_mode=args.save_debug_response)
     fixtures_by_event = {}
     for (event_id, fixture_id, _kickoff, _sport), _books in fixtures:
         fixtures_by_event.setdefault(event_id, []).append(fixture_id)

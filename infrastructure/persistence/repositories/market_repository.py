@@ -1096,8 +1096,10 @@ class MarketRepository:
         prepared_choices: list,
         source: str,
     ) -> None:
-        """Reconcile mainlines once per batch, including choices created this ingest.
+        """Reconcile line roles once per batch, including choices created this ingest.
 
+        Each role (``main_line`` and ``historical_reference``) keeps one line per
+        family and is reconciled on its own, so one never changes the other.
         The provider adapter owns selection. If a caller supplies several selected
         lines, preserve that ambiguity instead of inventing an order-based winner.
         All state is already loaded; this is linear work with no extra queries.
@@ -1111,23 +1113,27 @@ class MarketRepository:
             for market in market_index.values()
             for choice in market.choices
         }
-        selected_lines: dict[tuple, set] = {}
-        for market, choice, choice_data, *_ in prepared_choices:
-            market_by_choice[choice.choice_id] = market
-            current_line = MarketRepository._market_line_value(market)
-            if current_line is not None and choice_data.get("mainLine") is True:
-                selected_lines.setdefault(family(market), set()).add(current_line)
+        for flag, column in (
+            ("mainLine", "main_line"),
+            ("historicalReference", "historical_reference"),
+        ):
+            selected_lines: dict[tuple, set] = {}
+            for market, choice, choice_data, *_ in prepared_choices:
+                market_by_choice[choice.choice_id] = market
+                current_line = MarketRepository._market_line_value(market)
+                if current_line is not None and choice_data.get(flag) is True:
+                    selected_lines.setdefault(family(market), set()).add(current_line)
 
-        for (choice_id, quote_source, _, _), quote in quote_index.items():
-            market = market_by_choice.get(choice_id)
-            if quote_source != source or market is None or quote.main_line is not True:
-                continue
-            selected = selected_lines.get(family(market), set())
-            if (
-                len(selected) == 1
-                and MarketRepository._market_line_value(market) not in selected
-            ):
-                quote.main_line = False
+            for (choice_id, quote_source, _, _), quote in quote_index.items():
+                market = market_by_choice.get(choice_id)
+                if quote_source != source or market is None or getattr(quote, column) is not True:
+                    continue
+                selected = selected_lines.get(family(market), set())
+                if (
+                    len(selected) == 1
+                    and MarketRepository._market_line_value(market) not in selected
+                ):
+                    setattr(quote, column, False)
 
     @staticmethod
     def _upsert_choice_quotes(
@@ -1167,6 +1173,7 @@ class MarketRepository:
         quotes_by_identity = {}
         common_source_fields = dict(
             main_line=choice_data.get("mainLine"),
+            historical_reference=choice_data.get("historicalReference"),
             source_market_id=choice_data.get("sourceMarketId"),
             source_outcome_id=choice_data.get("sourceOutcomeId"),
             bookmaker_outcome_id=choice_data.get("bookmakerOutcomeId"),

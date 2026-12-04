@@ -6,6 +6,10 @@ reintroducir una alternativa descartada. Esta regla también se aplica cuando
 `persist_main_line_only=false` o se permiten quotes inactivos. Los mercados sin
 línea conservan su política anterior.
 
+La Historical Reference Line (`historical_reference=true`) se conserva: si no es
+la línea elegida, la corrección no borra sus quotes, solo les quita
+`main_line=true`. Ver [Historical Reference Line](../providers/pre_start_odds_ingestion.md#historical-reference-line).
+
 ## Auditoría y evidencia
 
 Ejecutar desde la raíz del repositorio, con la base elegida en `DATABASE_URL`:

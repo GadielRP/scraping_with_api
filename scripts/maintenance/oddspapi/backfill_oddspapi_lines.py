@@ -83,7 +83,8 @@ def _load_event(session, event_id, *, lock=False):
     )).all())
     cache = [_columns(c, exclude=("cache_id",)) for c in session.query(OddspapiMainlineOutcomeCache).filter_by(event_id=event_id)
              .order_by(OddspapiMainlineOutcomeCache.bookmaker_slug, OddspapiMainlineOutcomeCache.source_market_id,
-                       OddspapiMainlineOutcomeCache.source_outcome_id).all()]
+                       OddspapiMainlineOutcomeCache.source_outcome_id,
+                       OddspapiMainlineOutcomeCache.historical_reference).all()]
     families = {}
     markets = session.query(Market).join(CanonicalMarketType).filter(
         Market.event_id == event_id,
@@ -105,7 +106,7 @@ def _load_event(session, event_id, *, lock=False):
             "enabled_for_ingestion": market.canonical_market_type.enabled_for_ingestion,
             "markets": [], "cache": sorted(
                 [c for c in cache if c["bookmaker_slug"] == slug and c["canonical_market_key"] == market.canonical_market_type.canonical_market_key],
-                key=lambda c: (c["source_market_id"], c["source_outcome_id"]),
+                key=lambda c: (c["source_market_id"], c["source_outcome_id"], c["historical_reference"]),
             ),
         })
         item = _columns(market)
@@ -298,7 +299,13 @@ def _action(family, captures):
     for market in family["markets"]:
         line = Decimal(market["line_value"])
         quotes = _quotes(market)
-        if line != selected:
+        if line != selected and any(q.get("historical_reference") is True for q in quotes):
+            # The Historical Reference Line keeps its quotes; it only stops
+            # being a current main line.
+            for q in quotes:
+                if q["main_line"] is True:
+                    action["main_line"][str(q["quote_id"])] = False
+        elif line != selected:
             action["delete_quote_ids"].extend(q["quote_id"] for q in quotes)
             if all(q["source"] == "oddspapi" for c in market["choices"] for q in c["quotes"]):
                 action["delete_market_ids"].append(market["market_id"])

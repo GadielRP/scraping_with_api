@@ -107,6 +107,7 @@ class OddspapiMarketAdapter:
         source: str = "oddspapi",
         mainline_outcome_ids: set[str] | None = None,
         mainline_outcome_ids_by_bookmaker: Mapping[str, Collection[str]] | None = None,
+        historical_reference_outcome_ids_by_bookmaker: Mapping[str, Collection[str]] | None = None,
         mainline_fallback_bookmakers: Sequence[str] | None = None,
         use_mainline_cache: bool = False,
         persist_main_line_only: bool = False,
@@ -161,6 +162,13 @@ class OddspapiMarketAdapter:
                 continue
 
             cached_mainline_ids = set(global_mainline_ids)
+            # Only the bookmaker's own reference rows; no fallback donor.
+            reference_ids = {
+                str(outcome_id).strip()
+                for outcome_id in (
+                    (historical_reference_outcome_ids_by_bookmaker or {}).get(slug) or ()
+                )
+            }
             cache_source_slug = None
             if mainline_outcome_ids_by_bookmaker is not None:
                 cached_mainline_ids, cache_source_slug = resolve_mainline_outcome_ids(
@@ -330,13 +338,19 @@ class OddspapiMarketAdapter:
                             continue
 
                         main_line = player.get("mainLine")
+                        is_reference = normalized_outcome_id in reference_ids
                         if market_resolution.requires_line_value and has_cached_selection:
                             # The cached selection already ranked current lines.
                             # A provider flag in the retained /odds base must not
                             # reintroduce a line rejected during that selection.
-                            if normalized_outcome_id not in cached_mainline_ids:
+                            # A Historical Reference Line is kept with its own
+                            # role and never becomes the current main line.
+                            if normalized_outcome_id in cached_mainline_ids:
+                                main_line = True
+                            elif is_reference:
+                                main_line = False
+                            else:
                                 continue
-                            main_line = True
                         elif normalized_market_id in selection.selected_market_ids:
                             main_line = True
                         elif (
@@ -344,7 +358,7 @@ class OddspapiMarketAdapter:
                             and normalized_outcome_id in cached_mainline_ids
                         ):
                             main_line = True
-                        if persist_main_line_only and main_line is not True:
+                        if persist_main_line_only and main_line is not True and not is_reference:
                             continue
 
                         choice = {
@@ -360,6 +374,13 @@ class OddspapiMarketAdapter:
                             "mainLine": main_line,
                             "limit": player.get("limit"),
                         }
+                        # Only line families are evaluated; markets without a
+                        # line keep NULL (not applicable), never "not reference".
+                        if (
+                            historical_reference_outcome_ids_by_bookmaker is not None
+                            and market_resolution.requires_line_value
+                        ):
+                            choice["historicalReference"] = is_reference
                         moment_quotes = player.get("momentQuotes")
                         if isinstance(moment_quotes, list) and moment_quotes:
                             choice["momentQuotes"] = moment_quotes

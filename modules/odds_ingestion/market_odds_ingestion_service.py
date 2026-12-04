@@ -291,6 +291,7 @@ class MarketOddsIngestionService:
         mainline_fallback_bookmakers: Sequence[str] | None = None,
         debug_mode: bool = False,
         recovery_cutoff=None,
+        include_historical_reference: bool = False,
     ) -> MarketIngestionResult:
         source = MarketOddsIngestionService._normalize_source(source, "oddspapi_odds")
         if dry_run or recovery_cutoff is not None:
@@ -364,6 +365,17 @@ class MarketOddsIngestionService:
                     "Oddspapi mainline cache empty event_id=%s",
                     resolution.canonical_event_id,
                 )
+        # Historical Reference Lines are kept only by the pre-match historical
+        # reconciliation (forced T-5 and recovery), never by live polling.
+        reference_by_bookmaker = (
+            OddspapiMainlineCacheRepository.get_historical_reference_outcome_ids_by_bookmaker(
+                resolution.canonical_event_id
+            )
+            if include_historical_reference
+            and cache_by_bookmaker is not None
+            and resolution.canonical_event_id is not None
+            else None
+        )
 
         adapted = OddspapiMarketAdapter.from_odds_response(
             odds_response,
@@ -372,6 +384,7 @@ class MarketOddsIngestionService:
             source="oddspapi",
             mainline_outcome_ids=resolved_mainline_ids,
             mainline_outcome_ids_by_bookmaker=cache_by_bookmaker,
+            historical_reference_outcome_ids_by_bookmaker=reference_by_bookmaker,
             mainline_fallback_bookmakers=mainline_fallback_bookmakers,
             use_mainline_cache=bool(should_use_cache),
             persist_main_line_only=persist_main_line_only,

@@ -29,6 +29,7 @@ class QuoteExistingState:
     current_odds: Any = None
     current_updated_at: Optional[datetime] = None
     main_line: Optional[bool] = None
+    historical_reference: Optional[bool] = None
     source_market_id: Optional[str] = None
     source_outcome_id: Optional[str] = None
     bookmaker_outcome_id: Optional[str] = None
@@ -45,6 +46,7 @@ class QuoteCandidateState:
     current_price: Any = None
     current_captured_at: Optional[datetime] = None
     main_line: Optional[bool] = None
+    historical_reference: Optional[bool] = None
     source_market_id: Optional[str] = None
     source_outcome_id: Optional[str] = None
     bookmaker_outcome_id: Optional[str] = None
@@ -226,6 +228,11 @@ def decide_quote_merge(
 
     for field_name, existing_value, candidate_value in (
         ("main_line", existing.main_line, candidate.main_line),
+        (
+            "historical_reference",
+            existing.historical_reference,
+            candidate.historical_reference,
+        ),
         ("source_market_id", existing.source_market_id, candidate.source_market_id),
         ("source_outcome_id", existing.source_outcome_id, candidate.source_outcome_id),
         (
@@ -234,9 +241,9 @@ def decide_quote_merge(
             candidate.bookmaker_outcome_id,
         ),
     ):
-        # main_line is current selection state, unlike immutable source lineage.
-        # A previously demoted line may become selected again on the next poll.
-        if field_name == "main_line" and mode is QuoteMergeMode.LIVE:
+        # Line roles are current selection state, unlike immutable source
+        # lineage. A previously demoted line may become selected again.
+        if field_name in {"main_line", "historical_reference"} and mode is QuoteMergeMode.LIVE:
             if candidate_value is not None and candidate_value != existing_value:
                 metadata_updates[field_name] = candidate_value
                 applied.append(field_name)
@@ -296,6 +303,7 @@ def existing_state_from_quote(quote: Any | None) -> QuoteExistingState:
         current_odds=quote.current_odds,
         current_updated_at=quote.current_updated_at,
         main_line=quote.main_line,
+        historical_reference=quote.historical_reference,
         source_market_id=quote.source_market_id,
         source_outcome_id=quote.source_outcome_id,
         bookmaker_outcome_id=quote.bookmaker_outcome_id,

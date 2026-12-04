@@ -67,7 +67,7 @@ def test_selects_past_cached_events_and_reports_untouched_quotes(tmp_path, monke
 
     received = []
 
-    def fake_recover(batch):
+    def fake_recover(batch, **_):
         received.append(batch)
         with manager.get_session() as session:
             session.add(MarketChoiceSnapshot(quote_id=refreshed_id, odds_value=2.1, collected_at=utc_now()))
@@ -105,7 +105,7 @@ def test_cache_from_debug_rebuilds_cache_before_recovery(tmp_path, monkeypatch):
     monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
         {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
     received = []
-    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows: received.append(list(rows)))
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows, **_: received.append(list(rows)))
 
     script.main(["--cache-from-debug", str(tmp_path / "debug"), "--commit"])
 
@@ -136,7 +136,7 @@ def test_saved_cache_file_rebuilds_cache_without_debug(tmp_path, monkeypatch):
     monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
         {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
     received = []
-    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows: received.append(list(rows)))
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows, **_: received.append(list(rows)))
     cache_file = tmp_path / "cache.json"
 
     # Local dry run: writes the file, touches neither the database nor the API.
@@ -153,3 +153,20 @@ def test_saved_cache_file_rebuilds_cache_without_debug(tmp_path, monkeypatch):
     assert (cache.source_market_id, cache.source_outcome_id) == ("1074", "1075")
     assert cache.captured_at.replace(tzinfo=None) < past.replace(tzinfo=None)
     assert [row[0] for row in received[0]] == [event_id]
+
+
+def test_save_debug_response_runs_recovery_in_debug_mode(tmp_path, monkeypatch):
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 'debug.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(database, "db_manager", manager)
+    past = utc_now() - timedelta(days=2)
+    with manager.get_session() as session:
+        seed(session, "past", past, past - timedelta(hours=1))
+    monkeypatch.setattr(script.Config, "ENABLE_ODDSPAPI_SAVE_ODDS_RESPONSES", True)
+    received = []
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows, **kwargs: received.append(kwargs))
+
+    script.main(["--commit", "--save-debug-response"])
+
+    assert received == [{"debug_mode": True}]
+    assert script.Config.ENABLE_ODDSPAPI_SAVE_ODDS_RESPONSES is False

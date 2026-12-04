@@ -836,6 +836,8 @@ class OddspapiMainlineOutcomeCache(Base):
     source_outcome_id = Column(Text, nullable=False)
     canonical_market_key = Column(Text)
     is_exchange = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # True: Historical Reference Line row; False: current main line from /odds.
+    historical_reference = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     captured_at = Column(UTCDateTime(), default=utc_now, nullable=False)
 
     __table_args__ = (
@@ -844,6 +846,7 @@ class OddspapiMainlineOutcomeCache(Base):
             'bookmaker_slug',
             'source_market_id',
             'source_outcome_id',
+            'historical_reference',
             name='unique_oddspapi_mainline_outcome_cache',
         ),
         Index('idx_oddspapi_mainline_cache_event_id', 'event_id'),

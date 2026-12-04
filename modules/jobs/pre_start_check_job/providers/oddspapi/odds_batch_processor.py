@@ -1067,6 +1067,7 @@ class OddspapiPreStartOddsBatchProcessor:
                         persist_main_line_only=persist_main_line_only,
                         require_active_quotes=require_active_quotes,
                         use_mainline_cache=is_live or force_significant_changes,
+                        include_historical_reference=recovery or force_significant_changes,
                         mainline_fallback_bookmakers=mainline_fallback_bookmakers,
                         debug_mode=debug_mode,
                         **({"recovery_cutoff": boundary} if recovery else {}),

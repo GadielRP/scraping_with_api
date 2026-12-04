@@ -64,6 +64,23 @@ The [current line selector](../../modules/odds_ingestion/oddspapi_line_selection
 
 When historical adaptation has a cached line selection, its outcome IDs remain authoritative even if the retained current payload flags an alternative as a main line. During ordinary ingestion, saving a family with one selected line demotes superseded quote flags while keeping their stored prices and snapshots. The recovery saves the historical batch through the same path first, so a cached line without stored quotes is created as the main line and the superseded line is demoted; it then replaces the history of every returned quote. See the [offline OddsPapi line audit and repair](../maintenance/oddspapi_line_backfill.md).
 
+### Historical Reference Line
+
+A line family has two roles, which may fall on the same line:
+
+- **Current Main Line** (`main_line`): the line chosen above from `/odds` at T−5. Historical reconciliation never changes it.
+- **Historical Reference Line** (`historical_reference`): the line whose history is analysed for openings, fixed moments, significant changes and trajectories.
+
+bet365 can reopen its lines a few minutes before kickoff and add a new main line with no history. The [historical line selector](../../modules/odds_ingestion/oddspapi_historical_line_selection.py) runs on the raw `/historical-odds` payload, before filtering, in the forced T−5 route and in recovery. Live polling does not run it. For each bookmaker and line family with a current main line:
+
+1. A valid joint observation is an instant at or before `min(kickoff, observation limit)` when every choice of the line is active and priced above `line_placeholder_max_price`.
+2. A line can carry an opening when it has a valid joint observation at least `initial_odds_min_span_minutes` (60) before kickoff, which is the same threshold the opening uses.
+3. If the current main line qualifies, it is also the reference.
+4. Otherwise the reference is the qualifying line that `select_current_lines` ranks first from each line's last valid joint observation (price gap, then liquidity). Those prices only choose the line; gaps are never filled.
+5. If no line qualifies, there is no reference and the diagnostics record `no_line_with_sufficient_history`. This is not evidence of sufficient history.
+
+The reference rows are stored in `oddspapi_mainline_outcome_cache` with `historical_reference=true` and replaced per evaluated family. Current main-line readers ignore them. The historical filter keeps both lines, so recovery replaces both histories independently. Reference choices are written with `mainLine=false` and `historicalReference=true`, and one reference per family is kept. `historical_reference` has three values, as `main_line` does: `true` = this line is the family's reference; `false` = the family was evaluated and this line is not the reference (or no line had enough history); `NULL` = not evaluated or not applicable (markets without a line, exchange, other sources, quotes stored before this flag). The [trajectory query](../../infrastructure/persistence/repositories/odds_trajectory_query.py) reads each family from its reference and falls back to the current main line when no quote of the family is marked as reference. The full historical payload stays available for a future main-line movement analysis.
+
 ## OddsPapi configuration
 
 The environment ([Config](../../infrastructure/settings/config.py)) holds only credentials, connection, capacity and what differs between deployments. Ingestion policy lives in [OddsPapi settings](../../modules/jobs/pre_start_check_job/providers/oddspapi/settings.py) and changes with a code edit, not an environment change.
@@ -134,7 +151,7 @@ Both provider phases use `MarketOddsIngestionService` and `MarketRepository`. Ma
 
 | Normalized OddsPapi field | Persistence |
 |---|---|
-| `sourceMarketId`, `sourceOutcomeId`, `bookmakerOutcomeId`, `mainLine` | Quote lineage and main-line flag |
+| `sourceMarketId`, `sourceOutcomeId`, `bookmakerOutcomeId`, `mainLine`, `historicalReference` | Quote lineage and line roles (`main_line`, `historical_reference`) |
 | `initialDecimalValue` and `initialChangedAt` | `initial_odds` and `initial_captured_at` |
 | `decimalValue` and `changedAt` | Current quote and provider timestamp of its observation |
 | `exchangeQuotes` | Separate side/level instruments. An eligible opening belongs to the top back. Historical back prices cannot reconstruct the lay ladder. |

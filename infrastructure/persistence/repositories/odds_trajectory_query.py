@@ -3,6 +3,11 @@
 The requested event and eligible quote sets are resolved before snapshot
 history is joined. Target-minute projection belongs to the pillar formatter,
 so this query returns every persisted snapshot for the selected quote lineage.
+
+Each family (event, bookie, market type, source) is read from its Historical
+Reference Line, or from its current main line when no quote of the family is
+marked as reference (no line with enough history, or data older than the
+flag). ``main_line`` in the result means "the line analysed", as before.
 """
 
 from __future__ import annotations
@@ -21,7 +26,7 @@ def build_pre_start_trajectory_query() -> TextClause:
             FROM events e
             WHERE e.id IN :event_ids
         ),
-        event_quotes AS (
+        family_quotes AS (
             SELECT
                 requested.event_id,
                 requested.starts_at,
@@ -45,7 +50,12 @@ def build_pre_start_trajectory_query() -> TextClause:
                 mcq.source_market_id,
                 mcq.source_outcome_id,
                 mcq.bookmaker_outcome_id,
-                mcq.main_line,
+                mcq.main_line AS current_main_line,
+                mcq.historical_reference,
+                BOOL_OR(mcq.historical_reference IS TRUE) OVER (
+                    PARTITION BY requested.event_id, m.bookie_id,
+                                 m.market_type_id, mcq.source
+                ) AS family_has_reference,
                 mcq.exchange_side,
                 mcq.exchange_level
             FROM requested_events requested
@@ -58,7 +68,22 @@ def build_pre_start_trajectory_query() -> TextClause:
               ON mc.market_id = m.market_id
             JOIN market_choice_quotes mcq
               ON mcq.choice_id = mc.choice_id
-            WHERE mcq.main_line IS TRUE
+        ),
+        event_quotes AS (
+            SELECT
+                event_id, starts_at, market_id, market_type_id,
+                canonical_market_key, market_name, market_group, market_period,
+                market_family, market_display_order, requires_line_value,
+                enabled_for_trajectory, line_value, bookie_id, choice_id,
+                choice_name, quote_id, initial_odds, source, source_market_id,
+                source_outcome_id, bookmaker_outcome_id,
+                TRUE AS main_line,
+                exchange_side, exchange_level
+            FROM family_quotes
+            WHERE CASE
+                WHEN family_has_reference THEN historical_reference IS TRUE
+                ELSE current_main_line IS TRUE
+            END
         ),
         eligible_quotes AS (
             SELECT ranked.*

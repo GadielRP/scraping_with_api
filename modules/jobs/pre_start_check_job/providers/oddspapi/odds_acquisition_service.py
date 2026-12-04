@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 
 from infrastructure.persistence.repositories.market_mapping_repository import (
@@ -201,6 +201,47 @@ class OddspapiPreStartOddsAcquisitionService:
             result.historical_preselection_bypassed = True
             result.historical_preselection_bypass_reason = diag.get("bypass_reason")
         result.historical_selection_diagnostics.append(diag)
+
+    def _save_historical_reference(
+        self,
+        event_id: int,
+        fixture_id: str,
+        source_sport_id: str | int | None,
+        fetch_result: OddsFetchResult | None,
+    ) -> None:
+        """Persist the evaluated Historical Reference Lines before ingestion reads them."""
+        diag = getattr(fetch_result, "selection_diagnostics", None)
+        reference = diag.get("historical_reference") if isinstance(diag, dict) else None
+        saver = getattr(self.mainline_cache_repository, "save_historical_reference_outcomes", None)
+        if not reference or not reference.get("evaluated_families") or not callable(saver):
+            return
+        saver(
+            event_id,
+            fixture_id,
+            None if source_sport_id is None else str(source_sport_id),
+            reference["rows"],
+            [tuple(family) for family in reference["evaluated_families"]],
+        )
+        reasons: dict[str, int] = {}
+        for decision in reference.get("decisions") or ():
+            reasons[decision["reason"]] = reasons.get(decision["reason"], 0) + 1
+            if decision["reason"] == "alternative_line_selected":
+                logger.info(
+                    "Oddspapi historical reference event_id=%s bookmaker=%s market=%s "
+                    "current=%s reference=%s first_valid_at=%s",
+                    event_id,
+                    decision["bookmakerSlug"],
+                    decision["canonicalMarketKey"],
+                    decision["currentMarketIds"],
+                    decision["referenceMarketId"],
+                    decision["referenceFirstValidAt"],
+                )
+        logger.info(
+            "Oddspapi historical reference evaluated event_id=%s fixture_id=%s %s",
+            event_id,
+            fixture_id,
+            reasons,
+        )
 
     @staticmethod
     def _record_as_of_quotes(
@@ -505,6 +546,26 @@ class OddspapiPreStartOddsAcquisitionService:
             cached_mainline_by_bookie = (
                 getter(event_id) if callable(getter) else {}
             )
+            # Pre-match reconciliation only (forced T-5 and recovery; true live
+            # polling is not forced): the Historical Reference Line is
+            # evaluated on the raw /historical-odds payload.
+            reference_context = {}
+            keys_getter = getattr(
+                self.mainline_cache_repository,
+                "get_current_market_keys_by_bookmaker",
+                None,
+            )
+            if force_significant_changes and kickoff_utc is not None and callable(keys_getter):
+                boundary = available_through_utc or datetime.now(timezone.utc)
+                reference_context = dict(
+                    kickoff_utc=kickoff_utc,
+                    reference_boundary_utc=min(boundary, kickoff_utc),
+                    current_market_keys_by_bookmaker=keys_getter(event_id),
+                    reference_min_history_minutes=minimum_initial_span_minutes,
+                    reference_placeholder_max_price=(
+                        ODDSPAPI_PRE_START_SETTINGS.line_placeholder_max_price
+                    ),
+                )
             selection_context = HistoricalPayloadSelectionContext(
                 source_sport_id=source_sport_id,
                 market_mapping_index=market_mapping_index,
@@ -516,6 +577,7 @@ class OddspapiPreStartOddsAcquisitionService:
                 mainline_fallback_bookmakers=mainline_fallback_bookmakers,
                 use_mainline_cache=True,
                 persist_main_line_only=persist_main_line_only,
+                **reference_context,
             )
             historical_result = self._fetch(
                 fixture_id,
@@ -537,6 +599,7 @@ class OddspapiPreStartOddsAcquisitionService:
                 selection_context=selection_context,
             )
             self._record_selection_diagnostics(result, historical_result)
+            self._save_historical_reference(event_id, fixture_id, source_sport_id, historical_result)
             historical_missing = historical_result.endpoint_missing
             if payload:
                 if available_through_utc is not None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -19,6 +20,9 @@ from infrastructure.persistence.repositories.market_mapping_repository import (
 )
 from modules.oddspapi.format_utils import normalize_source_id
 from modules.oddspapi.mainline_cache_ids import resolve_mainline_outcome_ids
+from modules.odds_ingestion.oddspapi_historical_line_selection import (
+    select_historical_reference_lines,
+)
 from modules.odds_ingestion.oddspapi_market_filter import (
     OddspapiNormalizedMarketFilter,
 )
@@ -40,6 +44,13 @@ class HistoricalPayloadSelectionContext:
     mainline_fallback_bookmakers: Sequence[str] | None = None
     use_mainline_cache: bool = False
     persist_main_line_only: bool = False
+    # Historical Reference Line (pre-match only). Without kickoff_utc no
+    # reference is evaluated and selection keeps its current behaviour.
+    kickoff_utc: datetime | None = None
+    reference_boundary_utc: datetime | None = None
+    current_market_keys_by_bookmaker: Mapping[str, Collection[str]] | None = None
+    reference_min_history_minutes: float = 0.0
+    reference_placeholder_max_price: float = 1.02
 
 
 @dataclass
@@ -142,6 +153,33 @@ class HistoricalPayloadSelector:
             if str(slug).strip()
         )
 
+        # The reference is chosen from the raw payload, before filtering, and
+        # its outcomes are kept next to the bookmaker's own current main line.
+        reference_ids: dict[str, set[str]] = {}
+        reference_diagnostics = None
+        if (
+            context.kickoff_utc is not None
+            and context.use_mainline_cache
+            and context.persist_main_line_only
+        ):
+            reference = select_historical_reference_lines(
+                payload,
+                current_outcome_ids_by_bookmaker=context.mainline_outcome_ids_by_bookmaker or {},
+                current_market_keys_by_bookmaker=context.current_market_keys_by_bookmaker,
+                kickoff_utc=context.kickoff_utc,
+                boundary_utc=context.reference_boundary_utc or context.kickoff_utc,
+                min_history_minutes=context.reference_min_history_minutes,
+                placeholder_max_price=context.reference_placeholder_max_price,
+                market_mapping_index=context.market_mapping_index,
+                source_sport_id=sport_id,
+            )
+            reference_ids = reference.outcome_ids_by_bookmaker()
+            reference_diagnostics = {
+                "rows": list(reference.rows),
+                "evaluated_families": [list(family) for family in reference.evaluated_families],
+                "decisions": list(reference.diagnostics),
+            }
+
         raw_markets_seen = 0
         raw_outcomes_seen = 0
         selected_markets = 0
@@ -170,6 +208,8 @@ class HistoricalPayloadSelector:
                     context.mainline_outcome_ids_by_bookmaker,
                     fallback_priority,
                 )
+                if cache_source_slug == slug:
+                    cached_mainline_ids |= reference_ids.get(slug, set())
                 cache_sources_by_bookmaker[slug] = cache_source_slug
 
             selected_markets_dict: dict[str, dict] = {}
@@ -285,6 +325,8 @@ class HistoricalPayloadSelector:
             "bypass_reason": None,
             "cache_sources_by_bookmaker": cache_sources_by_bookmaker,
         }
+        if reference_diagnostics is not None:
+            diagnostics["historical_reference"] = reference_diagnostics
 
         return HistoricalPayloadSelectionResult(
             payload=filtered_payload,

@@ -100,7 +100,8 @@ def test_event_scope_precedes_complete_snapshot_history(monkeypatch):
     assert "WITH requested_events AS" in session.statement
     assert "WHERE e.id IN" in session.statement
     assert "FROM requested_events requested" in session.statement
-    assert "WHERE mcq.main_line IS TRUE" in session.statement
+    assert "WHEN family_has_reference THEN historical_reference IS TRUE" in session.statement
+    assert "ELSE current_main_line IS TRUE" in session.statement
     assert session.statement.index("JOIN markets m") < session.statement.index(
         "JOIN market_choice_snapshots snapshots"
     )

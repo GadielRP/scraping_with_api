@@ -91,7 +91,7 @@ class DebugResponseWriter:
 
         if preserve_existing and path.exists():
             logger.info(
-                "Preserved existing %s %s debug response event_id=%s path=%s",
+                "Preserved existing %s %s debug response event_id=%s path= %s",
                 provider,
                 response_type,
                 event_id,
@@ -123,7 +123,7 @@ class DebugResponseWriter:
             return None
 
         logger.info(
-            "Saved raw %s %s response event_id=%s source_event_id=%s path=%s",
+            "Saved raw %s %s response event_id=%s source_event_id=%s path= %s",
             provider,
             response_type,
             event_id,

@@ -9,6 +9,7 @@ from sqlalchemy import and_, or_
 from infrastructure.persistence.database import db_manager
 from infrastructure.persistence.models import Event, EventSourceMapping, OddspapiMainlineOutcomeCache, Result
 from infrastructure.persistence.repositories import MarketMappingRepository
+from infrastructure.persistence.repositories.event_repository import EventRepository
 from infrastructure.runtime.resource_budget import check_maintenance_capacity
 from infrastructure.settings import Config
 from modules.competition.tracked_competitions import tracked_competition_ids
@@ -44,9 +45,22 @@ def recover_prematch_odds_for_finished_fixtures(target_date, critical_pending=No
     recover_prematch_odds(rows, critical_pending)
 
 
-def recover_prematch_odds(rows, critical_pending=None):
+def _debug_folder_fields(event_id):
+    """Event fields the pre-start job gives its candidates, so debug responses land in the event folder."""
+    event = EventRepository.get_event_by_id(event_id)
+    try:
+        data = EventRepository._build_event_data_with_legacy_fallback(event) if event else {}
+    except ValueError:
+        data = {}
+    return dict(home_participant=data.get("home_team"), away_participant=data.get("away_team"),
+                sport=data.get("sport"), competition_slug=data.get("competition_slug"))
+
+
+def recover_prematch_odds(rows, critical_pending=None, *, debug_mode=False):
     """Replace pre-match odds with /historical-odds up to kickoff for rows of
-    (event_id, fixture_id, starts_at, source_sport_id, bookmaker_slug) ordered by event and fixture."""
+    (event_id, fixture_id, starts_at, source_sport_id, bookmaker_slug) ordered by event and fixture.
+
+    ``debug_mode`` lets the batch processor save the raw responses it retains."""
     if not rows:
         return
     regular = Config.ODDSPAPI_PRE_START_BOOKMAKERS or Config.ODDSPAPI_DEFAULT_BOOKMAKERS
@@ -68,14 +82,15 @@ def recover_prematch_odds(rows, critical_pending=None):
             logger.info("OddsPapi history skipped fixture=%s reason=no_cache", fixture_id)
             continue
         summary = processor.process(
-            [OddspapiPreStartCandidate(event_id, fixture_id, 0, source_sport_id=sport, starts_at=kickoff)],
+            [OddspapiPreStartCandidate(event_id, fixture_id, 0, source_sport_id=sport, starts_at=kickoff,
+                                       **(_debug_folder_fields(event_id) if debug_mode else {}))],
             bookmakers=books, exchange_bookmakers=exchanges, market_mapping_index=mappings,
             exchange_market_keys=policy.exchange_market_keys,
             exchange_max_outcomes_per_event=policy.exchange_max_outcomes_per_event,
             exchange_max_requests_per_run=remaining or 0,
             enable_exchange_historical=remaining != 0,
             persist_main_line_only=True, require_active_quotes=policy.require_active_quotes,
-            available_through_utc=kickoff, recovery=True,
+            available_through_utc=kickoff, recovery=True, debug_mode=debug_mode,
         )
         if remaining is not None:
             remaining -= summary.exchange_historical_requests_attempted
