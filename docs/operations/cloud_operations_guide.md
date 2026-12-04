@@ -795,3 +795,37 @@ scp -r root@143.244.179.129:/opt/sofascore/debug/oddspapi/odds_responses/. C:\Us
 # Pull debugging directories from pillar event context (/pillar_pipeline_objects)
 scp -r root@143.244.179.129:/opt/sofascore/debug/pillar_pipeline_objects/. C:\Users\gadie\Documents\projects\sofascore\debug\pillar_pipeline_objects
 ```
+
+### 18) Back up and restore your LOCAL database
+
+Take a backup before running maintenance scripts that write to the local copy.
+Run on your PC (PowerShell) from the project folder, with the local Postgres
+container (`sofascore-pg`, port 5435) running:
+
+```powershell
+# 1) Dump inside the container (custom format, compressed)
+docker exec sofascore-pg pg_dump -U sofascore -d sofascore_odds -F c -f /tmp/local_backup.dump
+
+# 2) Copy it to the project (use a descriptive name and the date)
+New-Item -ItemType Directory -Force -Path exports\db_backups | Out-Null
+docker cp sofascore-pg:/tmp/local_backup.dump exports\db_backups\sofascore_odds_local_YYYYMMDD.dump
+
+# 3) Remove the temporary file from the container
+docker exec sofascore-pg rm /tmp/local_backup.dump
+
+# 4) Check the file exists and has a reasonable size (a few hundred MB)
+Get-Item exports\db_backups\sofascore_odds_local_YYYYMMDD.dump | Select-Object Name, Length
+```
+
+Do not use `pg_dump ... > file.dump` in PowerShell: the `>` redirection corrupts binary files.
+
+Restore it (replaces local data in `sofascore_odds`):
+
+```powershell
+docker cp exports\db_backups\sofascore_odds_local_YYYYMMDD.dump sofascore-pg:/tmp/local_backup.dump
+docker exec sofascore-pg pg_restore -U sofascore -d sofascore_odds --clean --if-exists --no-owner --no-privileges /tmp/local_backup.dump
+docker exec sofascore-pg rm /tmp/local_backup.dump
+```
+
+After restoring, repeat steps 4.6–4.8 of section 16 (migrations, `sofascore_app`
+grants and views) if the backup is older than the current code.
