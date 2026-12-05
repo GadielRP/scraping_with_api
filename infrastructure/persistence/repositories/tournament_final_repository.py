@@ -90,6 +90,12 @@ def _read_match_outcome(row, evidence, as_of, *, historical_cutoff, read_at, dec
     event, season, home, away, current_result, _, known, has_observations = row
     evidence = replace(evidence, event_id=event.id, season_id=season.id,
                        starts_at=event.starts_at, home=_participant_identity(home), away=_participant_identity(away))
+    if decide_match and evidence.home and evidence.away and evidence.home != evidence.away:
+        # The current fixture fields are safe to use only once this row version existed.
+        known_at = event.updated_at or event.created_at
+        evaluation_time = min(as_of, as_utc(read_at))
+        if known_at is not None and as_utc(known_at) <= evaluation_time < as_utc(event.starts_at):
+            evidence = replace(evidence, finalists_known_at=known_at)
     if as_utc(event.starts_at) >= as_of:
         return replace(evidence, status=TournamentFinalStatus.FINAL_FUTURE)
     if known:
@@ -178,7 +184,8 @@ def read_tournament_finals(
     if not competitions:
         return ()
     historical_cutoff = as_of is not None
-    cutoff = as_utc(as_of or utc_now())
+    read_at = as_utc(read_at or utc_now())
+    cutoff = as_utc(as_of or read_at)
     rows = _tournament_matches(session, competitions, season_year, (TournamentRound.FINAL,), cutoff)
     evidence = []
     for identity in competitions:

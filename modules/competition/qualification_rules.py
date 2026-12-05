@@ -37,6 +37,7 @@ def build_qualification_rules(profile: CompetitionRules) -> QualificationRules |
     return QualificationRules(
         destination_season_offset=config.destination_season_offset,
         tournament_berths=config.tournament_berths,
+        early_resolution_tournaments=config.early_resolution_tournaments,
         table_berths=tuple(
             TableBerthRule(destination=rule.qualification_destination, places=places, rank_selection=rule.rank_selection)
             for rule in profile.objectives or ()

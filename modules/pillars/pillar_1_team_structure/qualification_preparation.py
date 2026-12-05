@@ -37,12 +37,15 @@ logger = logging.getLogger(__name__)
 
 
 def _usable_finals(finals, event_starts_at, cutoff):
-    """Discard decided finals played after the event began."""
+    """Keep pre-match finalist evidence within the evaluation window."""
+    bound = min(cutoff, as_utc(event_starts_at))
     return tuple(
-        item for item in finals
+        replace(item, finalists_known_at=None)
+        if item.finalists_known_at is not None and as_utc(item.finalists_known_at) > bound else item
+        for item in finals
         if item.status != TournamentFinalStatus.DECIDED or (
             item.starts_at is not None
-            and as_utc(item.starts_at) < min(cutoff, as_utc(event_starts_at))
+            and as_utc(item.starts_at) < bound
         )
     )
 
@@ -175,6 +178,10 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         excluded_participants=relegated,
         next_season_roster=roster,
         eligibility_unconfirmed=eligibility_unconfirmed,
+        table_membership_complete=(
+            config.shared_table is None and len(standings) == profile.number_of_teams
+            and _season_completion_ratio(streak) == 1.0
+        ),
     )
     allocation = replace(outcome, table=table)
     logger.info(

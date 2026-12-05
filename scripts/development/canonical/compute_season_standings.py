@@ -35,6 +35,7 @@ from modules.standings.telegram_report import (
 from infrastructure.network.telegram import send_telegram_message
 from modules.standings.season_aggregate import calculate_season_aggregate_standings
 from modules.standings.calculator import standings_calculator
+from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
 from modules.competition.rule_terms import RankingMetric
 from modules.pillars.context import EventIdentity, build_competition_context
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import resolve_p1_competition_context
@@ -96,7 +97,8 @@ def main():
                 session, sources.shared_table, season_year=season.year, kickoff_cutoff=all_results_bound,
             )
             policy_name = result.standings_policy
-            title += f" | {_policy_label(policy_name, result.season_completion_ratio)}"
+            completion_ratio = result.season_completion_ratio
+            title += f" | {_policy_label(policy_name, completion_ratio)}"
             report = format_annual_standings_table_for_telegram(result.standings, title)
             fair_play_standings = {row.name: asdict(row) for row in result.standings}
             standings_rules = sources.shared_table.standings
@@ -115,7 +117,8 @@ def main():
             )
             first_row = next(iter(fair_play_standings.values()), {})
             policy_name = first_row.get("standings_policy", "in_season")
-            title += f" | {_policy_label(policy_name, first_row.get('season_completion_ratio'))}"
+            completion_ratio = first_row.get("season_completion_ratio")
+            title += f" | {_policy_label(policy_name, completion_ratio)}"
             report = format_standings_table_for_telegram(result["standings"], title)
             standings_rules = profile.standings
     send_telegram_message(report, os.environ["PERSONAL_CHAT_ID"])
@@ -141,7 +144,11 @@ def main():
         print("No berth allocation for this competition and season.")
         return
     send_telegram_message(
-        format_berth_allocation_for_telegram(competition_context.berth_allocation, title),
+        format_berth_allocation_for_telegram(
+            competition_context.berth_allocation, title,
+            relegated=direct_relegation_table_rows(profile, streak.current_standings),
+            relegation_projected=completion_ratio != 1.0,
+        ),
         os.environ["PERSONAL_CHAT_ID"],
     )
 

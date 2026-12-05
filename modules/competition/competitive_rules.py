@@ -270,12 +270,15 @@ class QualificationSources:
     tournament_berths: tuple[TournamentBerthRule, ...] = ()
     destination_season_offset: int = 1
     shared_table: SeasonAggregateProfile | None = None
+    early_resolution_tournaments: tuple[CompetitionIdentity, ...] = ()
 
     def __post_init__(self) -> None:
         routes = [(rule.competition, rule.destination.destination_competition_identity, finalist)
                   for rule in self.tournament_berths for finalist in rule.finalists]
         if len(routes) != len(set(routes)):
             raise ValueError("a tournament finalist can grant only one berth per destination")
+        if set(self.early_resolution_tournaments) - {rule.competition for rule in self.tournament_berths}:
+            raise ValueError("early resolution requires a configured tournament berth")
 
 
 @dataclass(frozen=True, slots=True)

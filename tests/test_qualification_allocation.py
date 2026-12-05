@@ -16,7 +16,7 @@ from infrastructure.persistence.models import (
 from infrastructure.persistence.repositories.tournament_final_repository import read_tournament_finals
 from modules.competition import competition_ids as ids
 from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths
-from modules.competition.berth_allocation_engine.models import BerthResolution
+from modules.competition.berth_allocation_engine.models import BerthAllocation, BerthResolution
 from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.competition.competitive_rules import QualificationSources
@@ -25,6 +25,8 @@ from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.standings_rows import table_rows
 from modules.pillars.mining.serialization import to_json_value
 from modules.pillars.pillar_1_team_structure import qualification_preparation
+from modules.standings import telegram_report
+from modules.standings.telegram_report import format_berth_allocation_for_telegram
 from tests.pillars.pillar_1_team_structure.test_competition_rules import _configured_event
 
 NOW = datetime(2027, 5, 1, tzinfo=timezone.utc)
@@ -428,6 +430,88 @@ def test_an_absent_final_adds_no_evidence_beyond_the_issue():
     assert (berth.tournament_final_evidence, berth.issue) == (None, "final_absent")
 
 
+@pytest.mark.parametrize("annual,expected", [(False, "100.0%"), (True, "50.0%")])
+def test_debug_berth_report_shows_progress_of_the_allocation_table(monkeypatch, annual, expected):
+    messages = []
+    monkeypatch.setenv("PERSONAL_CHAT_ID", "test")
+    monkeypatch.setattr(telegram_report, "debug_standings_enabled", lambda: True)
+    monkeypatch.setattr(telegram_report, "send_telegram_message", lambda message, chat: messages.append(message))
+    profile = COMPETITION_PROFILES[ids.ARGENTINA_CLAUSURA if annual else ids.BRASILEIRAO]
+    table = tuple(SimpleNamespace(games_played=16) for _ in range(30)) if annual else None
+    telegram_report.send_berth_allocation_debug(
+        BerthAllocation(2027, (), table=table), "Liga", profile=profile,
+        current_standings={"Club": {"season_completion_ratio": 1.0}},
+    )
+
+    assert f"completion={expected}" in messages[0]
+
+
+def test_brasileirao_resolves_both_cup_berths_before_the_final():
+    profile = COMPETITION_PROFILES[ids.BRASILEIRAO]
+    libertadores = cup(2, ids.CONMEBOL_LIBERTADORES)
+    sudamericana = cup(101, ids.CONMEBOL_SUDAMERICANA)
+    final = TournamentFinalEvidence(
+        ids.COPA_DO_BRASIL, 2026, "final_future", home=identity(2), away=identity(16),
+        starts_at=NOW + timedelta(days=2), finalists_known_at=NOW,
+    )
+    inputs = {"profile_identity": ids.BRASILEIRAO, "standings": table(games=38)}
+    _, _, early = allocate(profile, libertadores, sudamericana, final, **inputs)
+
+    for winner in (final.home, final.away):
+        decided = replace(final, status="DECIDED", winner=winner)
+        _, _, actual = allocate(profile, libertadores, sudamericana, decided, **inputs)
+        assert [(b.participant, b.destination, b.resolution) for b in early.berths] == [
+            (b.participant, b.destination, b.resolution) for b in actual.berths
+        ]
+
+    cup_berths = [b for b in early.berths if b.source == ids.COPA_DO_BRASIL]
+    assert [b.table_rank for b in cup_berths] == [16, 7]
+    assert all(b.tournament_final_evidence == final for b in cup_berths)
+    assert cup_berths[1].issue is None
+    assert early.berths[-1].table_rank == 13
+
+    disabled = replace(profile, qualification_sources=replace(
+        profile.qualification_sources, early_resolution_tournaments=(),
+    ))
+    for pending_profile, evidence in ((disabled, final), (profile, replace(final, finalists_known_at=None))):
+        _, _, pending = allocate(pending_profile, libertadores, sudamericana, evidence, **inputs)
+        assert all(b.participant is None for b in pending.berths if b.source == ids.COPA_DO_BRASIL)
+
+
+def test_closed_brasileirao_table_settles_outside_champion_and_reports_relegation(monkeypatch):
+    profile = COMPETITION_PROFILES[ids.BRASILEIRAO]
+    standings = table(games=38)
+    finals = (
+        cup(2, ids.CONMEBOL_LIBERTADORES),
+        replace(cup(101, ids.CONMEBOL_SUDAMERICANA),
+                winner=ParticipantIdentity("sofascore", 101, "Boca Juniors")),
+        TournamentFinalEvidence(ids.COPA_DO_BRASIL, 2026, "final_future", home=identity(16),
+                                away=identity(2), finalists_known_at=NOW),
+    )
+    monkeypatch.setattr(qualification_preparation, "db_manager",
+                        SimpleNamespace(get_session=lambda: nullcontext(None)))
+    monkeypatch.setattr(qualification_preparation, "read_tournament_finals", lambda *_a, **_k: finals)
+    competition = replace(
+        _configured_event("laliga").competition,
+        source_unique_tournament_id=ids.BRASILEIRAO.source_unique_tournament_id,
+        source_tournament_id=ids.BRASILEIRAO.source_tournament_id,
+        competitive_rules=profile,
+    )
+    event = SimpleNamespace(event_id=1000, season_year=2026, starts_at=NOW)
+    streak = SimpleNamespace(current_standings=standings)
+    before = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    assert before.berths_by_source[ids.CONMEBOL_SUDAMERICANA].issue == "finalist_eligibility_unknown"
+
+    for row in standings.values():
+        row["season_completion_ratio"] = 1.0
+    after = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    assert after.berths_by_source[ids.CONMEBOL_SUDAMERICANA].resolution == BerthResolution.UNAWARDED
+    assert after.berths_by_source[ids.COPA_DO_BRASIL].resolution == BerthResolution.CONFIRMED
+    report = format_berth_allocation_for_telegram(after, "Brasileirão", relegated=table_rows(standings)[16:])
+    assert "sin plaza · CONMEBOL Sudamericana (Boca Juniors)" in report
+    assert report.endswith("<b>DESCENSO</b>\n#17 Club 17\n#18 Club 18\n#19 Club 19\n#20 Club 20\n")
+
+
 def read_final(session, competition, season_year, as_of):
     return read_tournament_finals(session, (competition,), season_year, as_of, read_at=NOW)[0]
 
@@ -480,6 +564,23 @@ def test_repository_accepts_a_tournament_family(session):
 
     assert evidence.event_id == 83369
     assert evidence.winner == identity(2)
+
+
+def test_repository_only_marks_finalists_known_after_the_fixture_update(session):
+    event = session.get(Event, 83369)
+    event.starts_at = NOW + timedelta(days=2)
+    event.created_at = NOW - timedelta(days=2)
+    event.updated_at = NOW - timedelta(days=1)
+    session.delete(session.get(Result, event.id))
+    session.flush()
+
+    for cutoff, expected in ((NOW - timedelta(days=2), None), (NOW + timedelta(days=3), event.updated_at)):
+        evidence = read_final(session, ids.COPA_DEL_REY, 2025, cutoff)
+        assert evidence.finalists_known_at == expected
+        assert evidence.winner is None
+
+    late = qualification_preparation._usable_finals((evidence,), event.created_at, NOW)
+    assert late[0].finalists_known_at is None
 
 
 @pytest.mark.parametrize("competition,sport,scores,expected_decision", [

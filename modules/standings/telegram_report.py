@@ -8,8 +8,12 @@ from typing import Dict, List, Sequence
 
 from infrastructure.network.telegram import send_telegram_message
 from infrastructure.settings import Config
+from modules.competition.berth_allocation_engine.models import BerthAllocation
+from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
+from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.rule_terms import BerthResolution, BerthType
 from modules.competition.season_aggregate import SeasonStanding
+from modules.standings.season_aggregate import select_aggregate_standings_policy
 from shared.temporal import in_timezone
 
 logger = logging.getLogger(__name__)
@@ -177,7 +181,9 @@ def format_annual_standings_table_for_telegram(
     return message
 
 
-def format_berth_allocation_for_telegram(allocation, title: str) -> str:
+def format_berth_allocation_for_telegram(
+    allocation, title: str, *, relegated=(), relegation_projected: bool = False,
+) -> str:
     """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
     by_destination: Dict[str, List[str]] = {}
     for berth in allocation.berths:
@@ -191,7 +197,12 @@ def format_berth_allocation_for_telegram(allocation, title: str) -> str:
             label += f" ({stage})"
         source = html.escape(berth.source.competition_name or "torneo")
         holder = berth.participant
-        if holder is None:
+        if berth.resolution is BerthResolution.UNAWARDED:
+            line = f"sin plaza · {source}"
+            final = berth.tournament_final_evidence
+            if final and final.winner and final.winner.source_participant_name:
+                line += f" ({html.escape(final.winner.source_participant_name)})"
+        elif holder is None:
             line = f"pendiente · {source}: {html.escape(str(berth.issue or berth.resolution))}"
         else:
             name = html.escape(holder.source_participant_name or f"#{holder.source_participant_id}")
@@ -204,10 +215,46 @@ def format_berth_allocation_for_telegram(allocation, title: str) -> str:
                 line += f" ({html.escape(str(berth.issue))})"
         by_destination.setdefault(label, []).append(line)
 
-    message = f"PLAZAS PARA {allocation.destination_season_year}: <b>{title}</b>\n✓ confirmada · sin marca: proyectada\n"
+    message = (
+        f"PLAZAS PARA {allocation.destination_season_year}: <b>{html.escape(title)}</b>\n"
+        "✓ confirmada · sin marca: proyectada\n"
+    )
     for label, lines in by_destination.items():
         message += f"\n<b>{label}</b>\n" + "\n".join(lines) + "\n"
+    if relegated:
+        heading = "DESCENSO (proyección)" if relegation_projected else "DESCENSO"
+        message += f"\n<b>{heading}</b>\n"
+        for row in relegated:
+            club = row.participant
+            name = html.escape(club.source_participant_name or f"#{club.source_participant_id}")
+            message += f"#{row.rank} {name}\n"
     return message
+
+
+def send_berth_allocation_debug(
+    allocation: BerthAllocation,
+    title: str,
+    *,
+    profile: CompetitionRules | None,
+    current_standings: Dict[str, Dict] | None,
+) -> None:
+    """Send the pre-start allocation to the personal debug chat."""
+    if not debug_standings_enabled():
+        return
+    first_row = next(iter((current_standings or {}).values()), {})
+    current_completion = first_row.get("season_completion_ratio")
+    completion = current_completion
+    if allocation.table is not None and profile is not None and profile.qualification_sources is not None:
+        shared = profile.qualification_sources.shared_table
+        if shared is not None:
+            completion, _ = select_aggregate_standings_policy(shared, (row.games_played for row in allocation.table))
+    completion_label = "n/a" if completion is None else f"{completion:.1%}"
+    message = format_berth_allocation_for_telegram(
+        allocation, f"{title} | completion={completion_label}",
+        relegated=direct_relegation_table_rows(profile, current_standings) if profile is not None else (),
+        relegation_projected=current_completion != 1.0,
+    )
+    send_telegram_message(message, os.environ["PERSONAL_CHAT_ID"])
 
 
 def send_argentina_zones_standings_debug(

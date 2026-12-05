@@ -31,6 +31,7 @@ class TournamentFinalEvidence:
     winner: ParticipantIdentity | None = None
     decision: TournamentFinalDecision | None = None
     candidate_event_ids: tuple[int, ...] = ()
+    finalists_known_at: datetime | None = None
 
     @property
     def loser(self) -> ParticipantIdentity | None:

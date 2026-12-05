@@ -19,6 +19,15 @@ from modules.discipline.policies import accumulate_football_fair_play
 from .ranking import rank_standings, select_standings_policy
 
 
+def select_aggregate_standings_policy(profile: SeasonAggregateProfile, games_played_by_team):
+    """Measure progress against the combined schedule of the source tournaments."""
+    return select_standings_policy(
+        games_played_by_team,
+        number_of_teams=profile.number_of_teams,
+        games_per_team=sum(source.games_per_team or 0 for source in profile.sources),
+    )
+
+
 def calculate_season_aggregate_standings(
     session: Session,
     profile: SeasonAggregateProfile,
@@ -63,10 +72,9 @@ def calculate_season_aggregate_standings(
             accumulate_football_fair_play(stats[f"{source}:{participant_id}"], yellow, red, second_yellow)
         for team_stats in stats.values():
             team_stats["fair_play_points"] = profile.standings.fair_play_points(team_stats)
-    completion_ratio, standings_policy = select_standings_policy(
+    completion_ratio, standings_policy = select_aggregate_standings_policy(
+        profile,
         (team_stats["games_played"] for team_stats in stats.values()),
-        number_of_teams=profile.number_of_teams,
-        games_per_team=sum(source.games_per_team or 0 for source in profile.sources),
     )
     ordered, positions = rank_standings(stats.items(), profile, None, standings_policy=standings_policy)
     return SeasonAggregateStandings(

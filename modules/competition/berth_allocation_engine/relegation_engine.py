@@ -8,9 +8,13 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import Protocol
 
-from modules.competition.competitive_rules import RankSelection
+from modules.competition.competitive_rules import CompetitionRules, RankSelection
 from modules.competition.final_outcome import ParticipantIdentity
-from modules.competition.rule_terms import RelegationIssue, RelegationResolution, SelectionMethod
+from modules.competition.rule_terms import (
+    AggregationScope, ObjectiveType, RankingScope, RelegationIssue, RelegationPath,
+    RelegationResolution, RuleStatus, SelectionMethod,
+)
+from modules.competition.standings_rows import TableRow, table_rows
 
 
 class StandingRow(Protocol):
@@ -28,6 +32,27 @@ class RelegationOutcome:
     participants: tuple[ParticipantIdentity, ...]
     resolution: RelegationResolution = RelegationResolution.RESOLVED
     issue: RelegationIssue | None = None
+
+
+def direct_relegation_table_rows(
+    profile: CompetitionRules, standings: Mapping[str, dict] | None,
+) -> tuple[TableRow, ...]:
+    """Select direct relegation positions from a single tournament's global table."""
+    ranks = {
+        rank
+        for rule in profile.objectives or ()
+        if rule.objective_type == ObjectiveType.DIVISION_RETENTION
+        and rule.relegation_path == RelegationPath.DIRECT_RELEGATION
+        and rule.status == RuleStatus.CONFIGURED
+        and rule.rank_selection.selection_method == SelectionMethod.RANK_RANGE
+        and rule.rank_selection.aggregation_scope == AggregationScope.TOURNAMENT
+        and rule.rank_selection.ranking_scope == RankingScope.GLOBAL
+        and rule.rank_selection.rank_start is not None
+        for rank in range(rule.rank_selection.rank_start, rule.rank_selection.rank_end + 1)
+    }
+    if not ranks:
+        return ()
+    return tuple(row for row in table_rows(standings) or () if row.rank in ranks)
 
 
 def resolve_relegation(

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import replace
+from itertools import product
 from typing import Protocol
 
 from modules.competition import competition_ids
@@ -50,7 +51,7 @@ def _resolve_tournament_candidate(
     eligible: Set[ParticipantIdentity],
     held: Set[ParticipantIdentity],
     eliminated: Mapping[str, tuple[ParticipantIdentity, ...]],
-    roster_complete: bool,
+    membership_complete: bool,
 ) -> tuple[ParticipantIdentity | None, BerthIssue | TournamentFinalStatus | None]:
     if evidence is None:
         return None, TournamentFinalStatus.FINAL_ABSENT
@@ -67,7 +68,7 @@ def _resolve_tournament_candidate(
             continue  # a club holds one berth only: try the next finalist, then the replacement rounds
         if club in eligible or (club not in ranks and rule.open_to_outsiders):
             return club, None
-        if club not in ranks and not roster_complete:
+        if club not in ranks and not membership_complete:
             return None, BerthIssue.FINALIST_ELIGIBILITY_UNKNOWN
 
     for round_name, expected_matches in rule.replacement_rounds:
@@ -98,6 +99,100 @@ def allocate_berths(
     excluded_participants: Set[ParticipantIdentity] = frozenset(),
     next_season_roster: Set[ParticipantIdentity] | None = None,
     eligibility_unconfirmed: bool = False,
+    table_membership_complete: bool = False,
+) -> BerthAllocation:
+    """Allocate berths and resolve assignments shared by all enabled final outcomes."""
+
+    def run(evidence):
+        return _allocate_berths(
+            rules, standings, season_year=season_year, profile_identity=profile_identity,
+            tournament_evidence=evidence, scoped_standings=scoped_standings,
+            bracket_eliminations=bracket_eliminations, excluded_participants=excluded_participants,
+            next_season_roster=next_season_roster, eligibility_unconfirmed=eligibility_unconfirmed,
+            table_membership_complete=table_membership_complete,
+        )
+
+    baseline = run(tournament_evidence)
+    finals = {
+        final.competition: final
+        for final in tournament_evidence
+        if final.season_year == season_year
+        and final.competition in rules.early_resolution_tournaments
+        and final.status in (TournamentFinalStatus.FINAL_FUTURE, TournamentFinalStatus.FINAL_UNFINISHED)
+        and final.finalists_known_at is not None
+        and final.home is not None and final.away is not None and final.home != final.away
+    }
+    if not finals:
+        return baseline
+
+    scenarios = []
+    for winners in product(*((final.home, final.away) for final in finals.values())):
+        assumed = {
+            competition: replace(finals[competition], status=TournamentFinalStatus.DECIDED, winner=winner)
+            for competition, winner in zip(finals, winners, strict=True)
+        }
+        scenarios.append(run(tuple(
+            assumed.get(final.competition, final) if final.season_year == season_year else final
+            for final in tournament_evidence
+        )).berths)
+    return replace(baseline, berths=_merge_final_scenarios(baseline.berths, scenarios, finals))
+
+
+def _assignment(berth: AllocatedBerth):
+    return berth.participant, berth.destination, berth.source
+
+
+def _merge_final_scenarios(baseline, scenarios, finals):
+    """Keep common assignments and preserve viable table projections for contested slots."""
+    assignments = [
+        {_assignment(berth): berth for berth in scenario if berth.participant is not None}
+        for scenario in scenarios
+    ]
+    # Several table slots can lead to the same phase. A club can keep that
+    # assignment even if it moves between those slots across scenarios.
+    stable = set(assignments[0]).intersection(*assignments[1:])
+    held = {participant for participant, _, _ in stable}
+    berths = []
+    for index, (original, first_outcome) in enumerate(zip(baseline, scenarios[0], strict=True)):
+        assignment = _assignment(first_outcome)
+        if assignment in stable:
+            options = [scenario[assignment] for scenario in assignments]
+            berth = next((option for option in options if option.resolution is BerthResolution.PROJECTED), options[0])
+            final_evidence = finals.get(berth.source)
+            issue = berth.issue
+            if any(option.issue != issue for option in options):
+                issue = (BerthIssue.EARLIER_BERTH_PENDING
+                         if any(option.issue == BerthIssue.EARLIER_BERTH_PENDING for option in options) else None)
+            if final_evidence is not None and issue == BerthIssue.TOURNAMENT_WINNER_ALREADY_QUALIFIED:
+                issue = None
+            berths.append(replace(
+                berth, issue=issue, tournament_final_evidence=final_evidence or berth.tournament_final_evidence,
+            ))
+        elif original.participant is None:
+            berths.append(original)
+        elif original.participant not in held and any(
+            _assignment(scenario[index]) == _assignment(original) for scenario in scenarios
+        ):
+            berths.append(replace(original, resolution=BerthResolution.PROJECTED, issue=BerthIssue.EARLIER_BERTH_PENDING))
+        else:
+            berths.append(replace(original, participant=None, table_rank=None,
+                                  resolution=BerthResolution.UNRESOLVED, issue=BerthIssue.EARLIER_BERTH_PENDING))
+    return tuple(berths)
+
+
+def _allocate_berths(
+    rules: QualificationRules,
+    standings: Sequence[StandingRow],
+    *,
+    season_year: int,
+    profile_identity: CompetitionIdentity,
+    tournament_evidence: Sequence[TournamentFinalEvidence],
+    scoped_standings: Mapping[RankingScope, Sequence[TableRow]] | None,
+    bracket_eliminations: Mapping[str, tuple[ParticipantIdentity, ...]] | None,
+    excluded_participants: Set[ParticipantIdentity],
+    next_season_roster: Set[ParticipantIdentity] | None,
+    eligibility_unconfirmed: bool,
+    table_membership_complete: bool,
 ) -> BerthAllocation:
     """Allocate sporting qualification berths in priority order.
 
@@ -213,7 +308,7 @@ def allocate_berths(
             available,
             held,
             (bracket_eliminations or {}).get(rule.competition, {}),
-            roster_complete,
+            roster_complete or table_membership_complete,
         )
         if club is not None:
             if liga_mx_finals and destination.destination_round is None and concacaf_bye_holder is not None:

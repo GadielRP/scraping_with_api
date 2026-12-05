@@ -1,5 +1,7 @@
 """Unit tests for the Universal Berth Allocation Engine and Relegation Engine."""
 
+from datetime import datetime, timezone
+
 from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths
 from modules.competition.berth_allocation_engine.models import (
@@ -154,6 +156,52 @@ def test_scoped_rank_ranges_keep_their_destination_before_overall_remaining_plac
     assert [berth.participant.source_participant_id for berth in outcome.berths] == [2, 5, 1, 3]
     assert [berth.destination for berth in outcome.berths] == [UCL_DEST, UCL_DEST, UEL_DEST, UEL_DEST]
     assert [berth.table_rank for berth in outcome.berths] == [2, 5, 1, 3]
+
+
+def test_interacting_finals_keep_variable_clubs_pending_and_a_stable_table_club():
+    standings = [make_standing(i, rank=i, points=100 - i * 2) for i in range(1, 5)]
+    competitions = (FA_CUP_ID, CompetitionIdentity(source="sofascore", source_unique_tournament_id=21))
+    rules = QualificationRules(
+        tournament_berths=tuple(TournamentBerthRule(UEL_DEST, cup, reallocate_to_table=True)
+                                for cup in competitions),
+        table_berths=(TableBerthRule(UCL_DEST, 1),),
+        early_resolution_tournaments=competitions,
+    )
+    finals = tuple(TournamentFinalEvidence(
+        cup, 2026, "final_future", home=standings[0].participant, away=standings[1].participant,
+        finalists_known_at=datetime(2026, 5, 1, tzinfo=timezone.utc),
+    ) for cup in competitions)
+
+    outcome = allocate_berths(
+        rules, standings, season_year=2026, profile_identity=CompetitionIdentity(17, 1),
+        tournament_evidence=finals,
+    )
+
+    assert [b.resolution for b in outcome.berths] == [
+        BerthResolution.UNRESOLVED, BerthResolution.UNRESOLVED, BerthResolution.PROJECTED,
+    ]
+    assert [b.participant for b in outcome.berths] == [None, None, standings[2].participant]
+
+
+def test_stable_assignment_can_move_between_slots_with_the_same_destination():
+    standings = [make_standing(i, rank=i, points=100 - i * 2) for i in range(1, 5)]
+    rules = QualificationRules(
+        tournament_berths=(TournamentBerthRule(UEL_DEST, FA_CUP_ID),),
+        table_berths=(TableBerthRule(UCL_DEST, 2),),
+        early_resolution_tournaments=(FA_CUP_ID,),
+    )
+    final = TournamentFinalEvidence(
+        FA_CUP_ID, 2026, "final_future", home=standings[0].participant, away=standings[2].participant,
+        finalists_known_at=datetime(2026, 5, 1, tzinfo=timezone.utc),
+    )
+
+    outcome = allocate_berths(
+        rules, standings, season_year=2026, profile_identity=CompetitionIdentity(17, 1),
+        tournament_evidence=(final,),
+    )
+
+    assert outcome.berths[0].participant is None
+    assert [b.participant for b in outcome.berths[1:]].count(standings[1].participant) == 1
 
 
 def test_relegation_direct_and_average():

@@ -77,6 +77,7 @@ class QualificationRules:
     destination_season_offset: int = 1
     tournament_berths: tuple[TournamentBerthRule, ...] = ()
     table_berths: tuple[TableBerthRule, ...] = ()
+    early_resolution_tournaments: tuple[CompetitionIdentity, ...] = ()
 
     @property
     def ordered_berths(self) -> tuple[tuple[QualificationDestination, TournamentBerthRule | TableBerthRule], ...]:

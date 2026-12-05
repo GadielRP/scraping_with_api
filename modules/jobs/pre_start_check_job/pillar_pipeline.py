@@ -29,6 +29,7 @@ from infrastructure.persistence.repositories.pillar_mining_repository import (
 )
 from modules.standings.telegram_report import (
     send_argentina_zones_standings_debug,
+    send_berth_allocation_debug,
 )
 from modules.competition.rule_terms import GroupingMethod
 from modules.competition.tracked_competitions import is_tracked_competition
@@ -665,7 +666,9 @@ class EventPillarProcessor:
         # No persistence exception is converted into a pillar signal or swallowed.
         if self.debug_mode:
             competition = event_context.competition
-            annual_table = competition.berth_allocation.table if competition.berth_allocation else None
+            allocation = competition.berth_allocation
+            annual_table = allocation.table if allocation is not None else None
+            current_standings = getattr(event_context.streak_analysis, "current_standings", None)
             if (
                 competition.competitive_rules is not None
                 and competition.competitive_rules.grouping_method
@@ -673,10 +676,19 @@ class EventPillarProcessor:
                 and annual_table is not None
             ):
                 send_argentina_zones_standings_debug(
-                    current_standings=getattr(event_context.streak_analysis, "current_standings", None),
+                    current_standings=current_standings,
                     annual_table=annual_table,
                     kickoff=identity.starts_at,
                     season_year=identity.season_year,
+                )
+            if allocation is not None:
+                title = (
+                    f"{competition.display_name} | season_id={identity.season_id} | "
+                    f"year={identity.season_year} | {identity.participants_label}"
+                )
+                send_berth_allocation_debug(
+                    allocation, title, profile=competition.competitive_rules,
+                    current_standings=current_standings,
                 )
             _save_pillar_debug_snapshots(
                 event_identity=identity,

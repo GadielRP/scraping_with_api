@@ -9,6 +9,12 @@ import pytest
 from datetime import datetime, timezone
 
 import modules.jobs.pre_start_check_job.pillar_pipeline as pillar_pipeline
+from modules.competition import competition_ids
+from modules.competition.berth_allocation_engine.models import (
+    AllocatedBerth, BerthAllocation, QualificationDestination,
+)
+from modules.competition.final_outcome import ParticipantIdentity
+from modules.competition.rule_terms import BerthResolution, BerthType
 from modules.pillars.context import CompetitionContext, EventContext, ParticipantContext
 from modules.pillars.odds_trajectory_context import OddsTrajectoryContext
 from modules.pillars.evaluation_contracts import EvaluationResult, SignalResult
@@ -16,6 +22,7 @@ from modules.pillars.trajectory_selection import (
     HARDCODED_TARGET_MINUTE_BY_FLOW,
     TargetMinuteSelection,
 )
+from modules.standings import telegram_report
 
 
 @pytest.fixture(autouse=True)
@@ -242,6 +249,41 @@ def test_pipeline_groups_debug_snapshots_using_loaded_sport_and_competition(tmp_
     assert payload["sport"] == "Ice hockey"
     assert payload["participants_label"] == "Home vs Away"
     assert "competition" not in payload  # Preserve the existing identity snapshot.
+
+
+@pytest.mark.parametrize(("debug_mode", "has_allocation"), [(True, True), (True, False), (False, True)])
+def test_pre_start_sends_berth_report_only_in_debug(monkeypatch, debug_mode, has_allocation):
+    telegram = []
+    monkeypatch.setenv("PERSONAL_CHAT_ID", "personal-test-chat")
+    monkeypatch.setattr(telegram_report.Config, "TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setattr(telegram_report, "send_telegram_message", lambda message, chat: telegram.append((message, chat)))
+    monkeypatch.setattr(pillar_pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pillar_pipeline, "_save_pillar_debug_snapshots", lambda **_: None)
+
+    event = _event_context()
+    if has_allocation:
+        event.competition.berth_allocation = BerthAllocation(2027, (
+            AllocatedBerth(
+                participant=ParticipantIdentity("test", 101, "Home"),
+                destination=QualificationDestination(
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                ),
+                source=competition_ids.BRASILEIRAO, resolution=BerthResolution.PROJECTED,
+                berth_type=BerthType.TABLE, table_rank=1,
+            ),
+        ))
+    processor = pillar_pipeline.EventPillarProcessor(
+        debug_mode=debug_mode, enabled_pillars={f"pillar_{n}": False for n in range(1, 6)},
+    )
+    processor.process_event(event)
+
+    if debug_mode and has_allocation:
+        [(message, chat)] = telegram
+        assert chat == "personal-test-chat"
+        assert "PLAZAS PARA 2027" in message and "Home vs Away" in message
+        assert "<b>CONMEBOL Libertadores</b>\n#1 Home" in message
+    else:
+        assert telegram == []
 
 
 def test_pillar_snapshot_files_share_the_existing_event_folder(tmp_path, monkeypatch):
