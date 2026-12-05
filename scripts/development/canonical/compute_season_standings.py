@@ -3,6 +3,7 @@
 Examples:
     python -m scripts.development.canonical.compute_season_standings --season-id 86668 --competition MLS
     python -m scripts.development.canonical.compute_season_standings --season-id 87913 --competition 310 --annual
+    python -m scripts.development.canonical.compute_season_standings --season-id 96191 --competition LIGA_MX_APERTURA
 
 The calculators require a cutoff. A far-future bound includes every stored result
 for the selected season; it does not force final rankings or invent missing games.
@@ -24,7 +25,11 @@ from sqlalchemy import func, or_, select
 
 from infrastructure.persistence.database import db_manager
 from infrastructure.persistence.models import Competition, Season
-from infrastructure.persistence.repositories.competition_repository import get_competition_profile_for_local_id
+from infrastructure.persistence.repositories.competition_repository import (
+    CompetitionRepository, get_competition_profile_for_local_id,
+)
+from modules.competition import competition_ids
+from modules.competition.competition_identity import CompetitionIdentity
 from modules.standings.telegram_report import (
     format_annual_standings_table_for_telegram,
     format_berth_allocation_for_telegram,
@@ -46,27 +51,40 @@ def _policy_label(policy, ratio):
     return f"policy={policy} completion={'n/a' if ratio is None else f'{ratio:.1%}'}"
 
 
+def _matching_competitions(session, value):
+    """Resolve a local ID, a catalogue name or symbol, or a database name."""
+    value = value.strip()
+    if value.isdecimal():
+        competition = session.get(Competition, int(value))
+        return [competition] if competition is not None else []
+
+    identity = getattr(competition_ids, value.upper(), None)
+    identities = (identity,) if isinstance(identity, CompetitionIdentity) else tuple(
+        item for item, name in competition_ids.COMPETITION_NAMES.items() if name.casefold() == value.casefold()
+    )
+    if identities:
+        local_ids = CompetitionRepository.get_local_ids_for_identities(session, identities)
+        return session.scalars(select(Competition).where(Competition.competition_id.in_(local_ids))).all()
+
+    name = value.lower()
+    competitions = session.scalars(select(Competition).where(or_(
+        func.lower(Competition.display_name) == name,
+        func.lower(Competition.canonical_name) == name,
+    ))).all()
+    return [item for item in competitions if item.display_name.lower() == name] or competitions
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--season-id", required=True, type=int)
     parser.add_argument("--competition", "--competition-id", required=True,
-                        help="Local competition ID or exact display/canonical name (case insensitive).")
+                        help="Local competition ID, competition_ids.py name or symbol, or exact database name (case insensitive).")
     parser.add_argument("--annual", action="store_true", help="Use the profile's shared season aggregate table.")
     arguments = parser.parse_args()
     if not debug_standings_enabled():
         parser.error("Configure TELEGRAM_BOT_TOKEN and PERSONAL_CHAT_ID to send standings.")
     with db_manager.get_session() as session:
-        competition_filter = (
-            Competition.competition_id == int(arguments.competition)
-            if arguments.competition.isdigit() else or_(
-                func.lower(Competition.display_name) == arguments.competition.lower(),
-                func.lower(Competition.canonical_name) == arguments.competition.lower(),
-            )
-        )
-        competitions = session.scalars(select(Competition).where(competition_filter)).all()
-        display_matches = [item for item in competitions if item.display_name.lower() == arguments.competition.lower()]
-        if display_matches:
-            competitions = display_matches
+        competitions = _matching_competitions(session, arguments.competition)
         if len(competitions) != 1:
             matches = ", ".join(f"{item.competition_id}: {item.display_name}" for item in competitions)
             parser.error(f"Specify exactly one competition. Matches: {matches or 'none'}")

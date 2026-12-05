@@ -512,6 +512,32 @@ def test_closed_brasileirao_table_settles_outside_champion_and_reports_relegatio
     assert report.endswith("<b>DESCENSO</b>\n#17 Club 17\n#18 Club 18\n#19 Club 19\n#20 Club 20\n")
 
 
+def test_table_objectives_allocate_with_no_tournament_sources(monkeypatch):
+    monkeypatch.setattr(qualification_preparation, "db_manager",
+                        SimpleNamespace(get_session=lambda: nullcontext(None)))
+    cba = COMPETITION_PROFILES[ids.CBA]
+    competition = replace(
+        _configured_event("laliga").competition,
+        source_unique_tournament_id=ids.CBA.source_unique_tournament_id,
+        source_tournament_id=ids.CBA.source_tournament_id,
+        competitive_rules=cba,
+    )
+    event = SimpleNamespace(event_id=100, season_year=2026, starts_at=NOW)
+    streak = SimpleNamespace(current_standings=table())
+    report = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    assert report.destination_season_year == 2026
+    assert [(b.table_rank, b.destination.destination_round) for b in report.berths] == [
+        (rank, "QUARTER_FINALS" if rank <= 4 else "ROUND_OF_16") for rank in range(1, 13)
+    ]
+
+    # The same club can earn a domestic phase and an external berth.
+    competition.competitive_rules = replace(cba, objectives=(*cba.objectives, BASE.objectives[0]))
+    mixed = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    assert mixed.destination_season_year == 2027
+    assert {b.berth_type.value for b in mixed.berths if b.participant == identity(1)} == {"TABLE", "PHASE"}
+    assert "FASES DE ESTA TEMPORADA" in format_berth_allocation_for_telegram(mixed, "Liga")
+
+
 def read_final(session, competition, season_year, as_of):
     return read_tournament_finals(session, (competition,), season_year, as_of, read_at=NOW)[0]
 

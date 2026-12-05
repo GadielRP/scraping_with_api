@@ -78,6 +78,7 @@ class QualificationRules:
     tournament_berths: tuple[TournamentBerthRule, ...] = ()
     table_berths: tuple[TableBerthRule, ...] = ()
     early_resolution_tournaments: tuple[CompetitionIdentity, ...] = ()
+    phase_berths: tuple[TableBerthRule, ...] = ()
 
     @property
     def ordered_berths(self) -> tuple[tuple[QualificationDestination, TournamentBerthRule | TableBerthRule], ...]:
@@ -128,6 +129,8 @@ class BerthAllocation:
 
     ``table`` is the ranking table shared by several tournaments when the clubs
     are ranked by one (Argentina's annual table); None otherwise.
+    In a mixed allocation, the destination year refers to external berths.
+    Phase berths refer to the current edition.
     """
     destination_season_year: int
     berths: tuple[AllocatedBerth, ...]

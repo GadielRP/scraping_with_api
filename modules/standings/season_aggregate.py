@@ -54,6 +54,8 @@ def calculate_season_aggregate_standings(
             losses=row.games_played - row.wins - row.draws,
             goals_for=row.goals_for,
             goals_against=row.goals_against,
+            away_games=row.away_games,
+            away_goals=row.away_goals,
         )
 
     # Use plain dicts for ranking so missing tie-break data cannot read as zero.
@@ -93,7 +95,7 @@ def calculate_season_aggregate_standings(
                 ranking_order=positions[team]["ranking_order"],
                 ranking_policy=positions[team].get("ranking_policy"),
                 ranking_policy_reason=positions[team].get("ranking_policy_reason"),
-                **team_stats,
+                **{key: value for key, value in team_stats.items() if key not in ("away_games", "away_goals")},
             )
             for team, team_stats in ordered
         ),

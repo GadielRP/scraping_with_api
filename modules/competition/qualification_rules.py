@@ -1,8 +1,7 @@
 """Turn a profile's objectives and tournament berths into engine rules.
 
-Table berths are never declared twice: every configured competition
-qualification objective that selects clubs by table position contributes one
-berth per place, in profile order. The profile only adds berths won elsewhere.
+Objectives define berths earned from the table. Sources add berths earned
+elsewhere and can declare a shared table. Phase berths keep their own rank ranges.
 """
 
 from modules.competition.berth_allocation_engine.models import QualificationRules, TableBerthRule
@@ -30,17 +29,27 @@ def _table_places(rule: ObjectiveRule) -> int:
 
 
 def build_qualification_rules(profile: CompetitionRules) -> QualificationRules | None:
-    """Engine rules for the profile, or None when it has no tournament berths."""
+    """Combine table objectives with optional sources outside the current table."""
     config = profile.qualification_sources
-    if config is None:
+    objectives = profile.objectives or ()
+    table_berths = tuple(
+        TableBerthRule(rule.qualification_destination, places, rule.rank_selection)
+        for rule in objectives if (places := _table_places(rule))
+    )
+    phase_berths = tuple(
+        TableBerthRule(rule.qualification_destination, selection.rank_end - selection.rank_start + 1, selection)
+        for rule in objectives
+        if rule.objective_type == ObjectiveType.PHASE_QUALIFICATION and rule.status == RuleStatus.CONFIGURED
+        and (selection := rule.rank_selection).selection_method == SelectionMethod.RANK_RANGE
+        and selection.aggregation_scope == AggregationScope.TOURNAMENT
+    )
+    tournament_berths = config.tournament_berths if config is not None else ()
+    if not (table_berths or phase_berths or tournament_berths):
         return None
     return QualificationRules(
-        destination_season_offset=config.destination_season_offset,
-        tournament_berths=config.tournament_berths,
-        early_resolution_tournaments=config.early_resolution_tournaments,
-        table_berths=tuple(
-            TableBerthRule(destination=rule.qualification_destination, places=places, rank_selection=rule.rank_selection)
-            for rule in profile.objectives or ()
-            if (places := _table_places(rule))
-        ),
+        destination_season_offset=config.destination_season_offset if config is not None else 1,
+        tournament_berths=tournament_berths,
+        early_resolution_tournaments=config.early_resolution_tournaments if config is not None else (),
+        table_berths=table_berths,
+        phase_berths=phase_berths,
     )

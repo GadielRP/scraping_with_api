@@ -15,7 +15,8 @@ from modules.standings.season_aggregate import (
     calculate_season_aggregate_standings,
 )
 from modules.standings.calculator import build_standings_snapshot
-from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths
+from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths, allocate_phase_berths
+from modules.competition.berth_allocation_engine.models import BerthAllocation
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.competition_identity import CompetitionIdentity
@@ -24,6 +25,7 @@ from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
     AggregationScope,
     BerthType,
+    GroupingMethod,
     ObjectiveType,
     RankingScope,
     RuleStatus,
@@ -114,13 +116,33 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
     now = utc_now()
     cutoff = as_utc(as_of or now)
     config = profile.qualification_sources
+    shared_table = config.shared_table if config is not None else None
+    current_standings = getattr(streak, "current_standings", None)
+    phases = ()
+    if rules.phase_berths and current_standings:
+        metadata = next(iter(current_standings.values()))
+        match_records = (getattr(streak, "league_totals_context", None) or {}).get("matches")
+        phase_tables = {}
+        for scope in {rule.rank_selection.ranking_scope for rule in rules.phase_berths}:
+            snapshot = current_standings
+            if scope != RankingScope.GLOBAL or profile.grouping_method != GroupingMethod.LEAGUE_WIDE:
+                snapshot = build_standings_snapshot(
+                    current_standings, profile, match_records, ranking_scope=scope,
+                    standings_policy=metadata.get("standings_policy", "in_season"),
+                    season_completion_ratio=metadata.get("season_completion_ratio"),
+                )
+            phase_tables[scope] = table_rows(snapshot) or ()
+        phases = allocate_phase_berths(rules.phase_berths, phase_tables, profile_identity)
+    phase_allocation = BerthAllocation(season_year, phases) if phases else None
+    if not (rules.table_berths or rules.tournament_berths):
+        return replace(competition, berth_allocation=phase_allocation)
     table = None
     scoped_standings = {}
     relegated, roster, eligibility_unconfirmed = frozenset(), None, False
     with db_manager.get_session() as session:
-        if config.shared_table is not None:
+        if shared_table is not None:
             annual = calculate_season_aggregate_standings(
-                session, config.shared_table, season_year=season_year,
+                session, shared_table, season_year=season_year,
                 kickoff_cutoff=min(cutoff, as_utc(event.starts_at)),
             )
             # The berth engine reads the annual table under the league-table contract; the original
@@ -130,7 +152,6 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
             relegation, roster, eligibility_unconfirmed = _aggregate_inputs(session, profile, annual)
             relegated = frozenset(relegation.participants)
         else:
-            current_standings = getattr(streak, "current_standings", None)
             standings = table_rows(current_standings)
             ranking_scopes = {
                 rule.rank_selection.ranking_scope for rule in rules.table_berths
@@ -149,13 +170,13 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
                 standings = scoped_standings.pop(RankingScope.GLOBAL)
                 if any(rows is None for rows in scoped_standings.values()):
                     standings = None
-        if standings is None and (config.shared_table is None or table):
+        if standings is None and (shared_table is None or table):
             logger.warning(
                 "Qualification skipped: standings lack participant identity, ordering or group membership "
                 "event_id=%s competition=%s", event.event_id, competition.canonical_name or competition.display_name,
             )
         if not standings:
-            return replace(competition, berth_allocation=None)
+            return replace(competition, berth_allocation=phase_allocation)
         competitions = tuple(dict.fromkeys(rule.competition for rule in rules.tournament_berths))
         finals = _usable_finals(
             read_tournament_finals(session, competitions, season_year, cutoff, read_at=now),
@@ -179,11 +200,11 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         next_season_roster=roster,
         eligibility_unconfirmed=eligibility_unconfirmed,
         table_membership_complete=(
-            config.shared_table is None and len(standings) == profile.number_of_teams
+            shared_table is None and len(standings) == profile.number_of_teams
             and _season_completion_ratio(streak) == 1.0
         ),
     )
-    allocation = replace(outcome, table=table)
+    allocation = replace(outcome, table=table, berths=(*outcome.berths, *phases))
     logger.info(
         "Qualification allocated event_id=%s competition=%s season_year=%s as_of=%s destination_season_year=%s berths=%s",
         event.event_id,

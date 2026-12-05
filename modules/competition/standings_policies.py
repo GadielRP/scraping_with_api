@@ -10,6 +10,7 @@ Sporting boundaries and outstanding verification are reviewed separately.
 
 
 from dataclasses import replace
+from datetime import date
 
 from .competitive_rules import RankingCriterion as Criterion, StandingsRules
 from .rule_terms import (
@@ -145,18 +146,18 @@ EREDIVISIE = _standings(
 
 SAUDI_PRO_LEAGUE = _standings(
     "SAUDI_PRO_LEAGUE", StandingsMetric.POINTS, in_season=(
-        GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION, _unavailable_criterion(RankingIssue.MISSING_PREVIOUS_SEASON_RANK),
+        GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION, _metric_criterion(RankingMetric.PREVIOUS_SEASON_RANK),
     ),
     closing=(
         Criterion((RankingMetric.H2H_POINTS, RankingMetric.H2H_GOAL_DIFF, RankingMetric.H2H_GOALS_FOR), reapply=True, complete_block=True),
         GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION,
         _unavailable_criterion(RankingIssue.EXTRA_TIME_OR_PENALTIES_PENDING, only_across_boundaries=True),
-        FAIR_PLAY_CRITERION, OFFICIAL_TIEBREAK_PENDING,
+        FAIR_PLAY_CRITERION, PLAYOFF_MATCH_PENDING,
     ),
     fair_play_weights=((FairPlayMetric.STANDALONE_YELLOW_CARDS, 1),
                        (FairPlayMetric.SECOND_YELLOW_DISMISSALS, 3),
                        (FairPlayMetric.DIRECT_RED_CARDS, 3)),
-    note="SPL §9: the closing order applies once the whole season is played. The extra-time or penalty step applies only across a sporting boundary. Card weights: yellow 1, second-yellow dismissal 3, direct red 3 (2025/26 Appendix 2).",
+    note="SPL 2026/27 art. 9: interim ties use last season's rank after GD and GF. A closing tie may require a match decided by SPL.",
 )
 
 _BRASILEIRAO_IN_SEASON = (WINS_CRITERION, GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION)
@@ -179,7 +180,7 @@ LIGA_MX_CLAUSURA = _standings(
     fair_play_weights=((FairPlayMetric.STANDALONE_YELLOW_CARDS, 1),
                        (FairPlayMetric.SECOND_YELLOW_DISMISSALS, 3),
                        (FairPlayMetric.DIRECT_RED_CARDS, 3)),
-    note="FMF 2026/27 art. 25: GD, GF, away goals at equal away-matchday counts, Fair Play, quotient, official draw. Unequal away counts require the official matchday cutoff, which the loaded records do not supply. The draw follows the pending quotient.",
+    note="FMF 2026/27 art. 25: unequal away counts use the latest official matchday with equal counts. The official quotient table is required before the draw.",
 )
 LIGA_MX_APERTURA = replace(
     LIGA_MX_CLAUSURA, name="LIGA_MX_APERTURA",
@@ -190,10 +191,10 @@ LIGA_MX_ANNUAL = replace(
     in_season_criteria=(GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION),
     closing_projection_criteria=(
         GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION,
-        _unavailable_criterion(RankingIssue.MISSING_BALANCED_AWAY_GOALS),
+        _metric_criterion(RankingMetric.BALANCED_AWAY_GOALS),
     ),
     fair_play_weights=(),
-    note="Concacaf aggregate of Apertura and Clausura. Visitor matchday evidence is unavailable in the aggregate.",
+    note="Concacaf aggregate of Apertura and Clausura. Away totals are comparable at equal away-game counts.",
 )
 
 _ARGENTINA_FAIR_PLAY = (FAIR_PLAY_CRITERION, _metric_criterion(RankingMetric.NEGATIVE_FAIR_PLAY_RED_CARDS))
@@ -284,11 +285,12 @@ NBA = _standings(
     note="In season only a two-team head-to-head breaks a tie. Closing: two-team H2H precedes division winner; multi-team ties reverse that order. No generic GD fallback.",
 )
 
+MLB_SECOND_HALF_START = {2025: date(2025, 7, 18), 2026: date(2026, 7, 17), 2027: date(2027, 7, 15)}
 MLB = _standings(
     "MLB", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.MLB_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.MLB_TIEBREAK),),
     record_percentage=True,
-    note="Two/three/four-club procedures. The closing step that goes back from the All-Star break is pending without the edition's official date.",
+    note="Two/three/four-club procedures. The closing procedure uses the official post-All-Star schedule by edition.",
 )
 
 NFL = _standings(

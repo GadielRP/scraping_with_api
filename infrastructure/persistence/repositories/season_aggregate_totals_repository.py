@@ -96,12 +96,14 @@ def read_season_aggregate_team_totals(
             matches.c.home_participant_id.label("participant_id"),
             matches.c.home_score.label("goals_for"),
             matches.c.away_score.label("goals_against"),
+            literal(0).label("away_games"),
         ),
         select(
             matches.c.competition_id,
             matches.c.away_participant_id,
             matches.c.away_score,
             matches.c.home_score,
+            literal(1),
         ),
     ).subquery()
     totals = (
@@ -113,6 +115,8 @@ def read_season_aggregate_team_totals(
             func.sum(case((teams.c.goals_for == teams.c.goals_against, 1), else_=0)).label("draws"),
             func.sum(teams.c.goals_for).label("goals_for"),
             func.sum(teams.c.goals_against).label("goals_against"),
+            func.sum(teams.c.away_games).label("away_games"),
+            func.sum(teams.c.away_games * teams.c.goals_for).label("away_goals"),
         )
         .group_by(teams.c.competition_id, teams.c.participant_id)
         .subquery()
@@ -130,6 +134,8 @@ def read_season_aggregate_team_totals(
             totals.c.draws,
             totals.c.goals_for,
             totals.c.goals_against,
+            totals.c.away_games,
+            totals.c.away_goals,
         )
         .select_from(totals)
         .join(Competition, Competition.competition_id == totals.c.competition_id)

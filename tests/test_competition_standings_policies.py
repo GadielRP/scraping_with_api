@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict
+from datetime import datetime, timezone
 
 import pytest
 
@@ -90,6 +91,12 @@ def test_saudi_orders_by_goal_difference_before_any_head_to_head():
     assert _rank(50, a, b, games, standings_policy="in_season")[0][0][0] == "B"
 
 
+def test_saudi_uses_previous_rank_when_goal_difference_and_goals_are_tied():
+    ordered, _ = _rank(50, _stats(previous_season_rank=7), _stats(previous_season_rank=2),
+                       standings_policy="in_season")
+    assert ordered[0][0] == "B"
+
+
 @pytest.mark.parametrize("first", [2, 10])
 def test_premier_league_tie_shares_a_position_without_a_sporting_boundary(first):
     rows = {f"T{i:02}": _stats(points=100 - 4 * i) for i in range(1, 21)}
@@ -130,6 +137,17 @@ def test_mexico_does_not_compare_unequal_away_counts_without_the_matchday_cutoff
                          _stats(games_played=3, goals_for=4, goal_diff=1), games)
     assert positions["A"]["ranking_reason"] == "MISSING_BALANCED_AWAY_GOALS"
     assert positions["A"]["position"] is positions["B"]["position"] is None
+
+
+def test_mexico_uses_the_latest_equal_away_matchday_despite_postponement():
+    games = [
+        dict(_game("X", "A", 1, 8), matchday=3),
+        dict(_game("X", "B", 1, 2), matchday=1),
+        dict(_game("Y", "A", 1, 1), matchday=2),
+        dict(_game("B", "Y", 1, 1), matchday=3),
+    ]
+    ordered, _ = _rank(328, _stats(games_played=2), _stats(games_played=2), games)
+    assert ordered[0][0] == "B"
 
 
 @pytest.mark.parametrize("cid", [328, 2192])
@@ -267,6 +285,26 @@ def test_mlb_two_team_tie_uses_intradivision_record_after_split_h2h():
              _game("Baltimore Orioles", boston, 2, 1), _game(boston, "New York Mets", 8, 0)]
     ordered, _ = _rank_games(129, [yankees, boston], games)
     assert ordered == [yankees, boston]
+
+
+@pytest.mark.parametrize("plus_one", [False, True])
+def test_mlb_uses_second_half_then_adds_the_last_intraleague_game(plus_one):
+    yankees, boston, baltimore = "New York Yankees", "Boston Red Sox", "Baltimore Orioles"
+    results = [(yankees, baltimore, 19), (baltimore, yankees, 12)]
+    if plus_one:
+        results += [(boston, baltimore, 19), (boston, baltimore, 12),
+                    (yankees, baltimore, 11), (baltimore, boston, 11)]
+    else:
+        results += [(boston, baltimore, 12), (baltimore, boston, 19)]
+    games = [
+        dict(_game(home, away, 2, 1), startTimestamp=datetime(2026, 7, day, 20, tzinfo=timezone.utc).timestamp())
+        for home, away, day in results
+    ]
+    ordered, _ = rank_standings(
+        _rows(yankees, boston).items(), get_competition_profile(129), games,
+        standings_policy="closing_projection",
+    )
+    assert ordered[0][0] == (boston if plus_one else yankees)
 
 
 def test_euroleague_partial_tie_recomputes_the_mini_table_for_remaining_clubs():

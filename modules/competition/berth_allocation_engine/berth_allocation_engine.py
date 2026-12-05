@@ -7,6 +7,7 @@ Independent of whether standings come from a single league, conferences, or mult
 from __future__ import annotations
 
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import replace
 from itertools import product
@@ -42,6 +43,41 @@ class StandingRow(Protocol):
     def rank(self) -> int | None: ...
     @property
     def ranking_reason(self) -> RankingIssue | BerthIssue | None: ...
+
+
+def allocate_phase_berths(rules, standings_by_scope, profile_identity):
+    """Project exact positions in the current tournament, independent of external berths."""
+    berths = []
+    for rule in rules:
+        selection = rule.rank_selection
+        groups = defaultdict(list)
+        for row in standings_by_scope.get(selection.ranking_scope, ()):
+            if selection.ranking_scope == RankingScope.GLOBAL:
+                groups[None].append(row)
+            elif row.ranking_group and (
+                selection.ranking_group is None or row.ranking_group == selection.ranking_group.strip().casefold()
+            ):
+                groups[row.ranking_group].append(row)
+        destination = rule.destination
+        if destination.destination_competition_identity is None:
+            destination = replace(destination, destination_competition_identity=profile_identity)
+        for rows in groups.values():
+            if selection.group_size is not None and len(rows) != selection.group_size:
+                continue
+            for rank in range(selection.rank_start, selection.rank_end + 1):
+                row = rows[rank - 1] if rank <= len(rows) else None
+                club = row.participant if row is not None and row.rank == rank else None
+                issue = None if club is not None else (
+                    row.ranking_reason or BerthIssue.RANKING_UNRESOLVED if row is not None
+                    else BerthIssue.INSUFFICIENT_ELIGIBLE_PARTICIPANTS
+                )
+                berths.append(AllocatedBerth(
+                    destination=destination, source=profile_identity, participant=club,
+                    berth_type=BerthType.PHASE, table_rank=rank,
+                    resolution=BerthResolution.PROJECTED if club is not None else BerthResolution.UNRESOLVED,
+                    issue=issue,
+                ))
+    return tuple(berths)
 
 
 def _resolve_tournament_candidate(

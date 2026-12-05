@@ -17,8 +17,8 @@ from infrastructure.persistence.models import Season
 from infrastructure.persistence.repositories.disciplinary_incident_repository import DisciplinaryIncidentRepository
 from infrastructure.persistence.repositories.season_aggregate_totals_repository import read_season_card_records
 from modules.competition.competition_profiles import get_competition_profile
-from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingScope, RankingStatus
-from modules.competition.standings_rows import standing_group
+from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingMetric, RankingScope, RankingStatus
+from modules.competition.standings_rows import standing_group, standing_identity
 from modules.events.result_availability import available_at
 from shared.temporal import from_unix_timestamp
 
@@ -236,10 +236,13 @@ def _finalize_standings_snapshot(
     profile: CompetitionRules,
     match_records: Optional[List[Dict[str, object]]],
     carryover=None,
+    previous_ranks=None,
 ) -> Dict[str, Dict]:
     """Build a standings payload from running stats without mutating them."""
     finalized_stats = {team: dict(stats) for team, stats in team_stats.items()}
     for stats in finalized_stats.values():
+        if previous_ranks:
+            stats["previous_season_rank"] = previous_ranks.get(standing_identity(stats))
         if carryover is not None:
             prior_totals, expected_games = carryover
             identity = stats.get("participant_identity") or {}
@@ -338,6 +341,7 @@ def _build_league_totals_context(
             "away_score": int(record["away_score"]),
             "winner": record["winner"],
             "result_subtype": record.get("result_subtype"),
+            **({"matchday": record["matchday"]} if "matchday" in record else {}),
             "game_total": game_total,
         }
         matches.append(match_payload)
@@ -416,6 +420,7 @@ def _serialize_match_records(match_records: List[Dict[str, Any]]) -> List[Dict[s
             "winner": record["winner"],
             "result_subtype": record.get("result_subtype"),
             "game_total": record["game_total"],
+            **({"matchday": record["matchday"]} if "matchday" in record else {}),
             **{f"{side}_participant_identity": record[f"{side}_participant_identity"]
                for side in ("home", "away") if f"{side}_participant_identity" in record},
             **{f"{side}_{stat}": record[f"{side}_{stat}"]
@@ -448,6 +453,10 @@ def _match_record_from_row(row, regulation_scores_only: bool) -> Dict[str, Any]:
         record["regulation_home_score"], record["regulation_away_score"] = _regulation_scores(
             getattr(row, "home_sets", None), getattr(row, "away_sets", None), home_score, away_score,
         )
+    matchday = getattr(row, "matchday", None)
+    if isinstance(matchday, str) and matchday.isdecimal():
+        record["matchday"] = int(matchday)
+        record["matchday_available_at"] = row.matchday_available_at
     for side in ("home", "away"):
         source = getattr(row, f"{side}_participant_source", None)
         source_id = getattr(row, f"{side}_source_participant_id", None)
@@ -489,6 +498,8 @@ class HistoricalStandingsCalculator:
         # Period scores are read only where the rules compare regulation scores; LEFT JOIN keeps
         # the games that carry no periods.
         regulation_scores_only = profile.standings.regulation_scores_only
+        needs_matchday = any(RankingMetric.BALANCED_AWAY_GOALS in step.metrics
+                             for step in profile.standings.closing_projection_criteria)
         query_sql = """
             SELECT
                 v.event_id, v.starts_at, v.home_team, v.away_team,
@@ -496,16 +507,26 @@ class HistoricalStandingsCalculator:
                 hp.source AS home_participant_source,
                 hp.source_participant_id AS home_source_participant_id,
                 ap.source AS away_participant_source,
-                ap.source_participant_id AS away_source_participant_id{regulation_columns}
+                ap.source_participant_id AS away_source_participant_id{regulation_columns}{matchday_column}
             FROM season_events_with_results v
             JOIN events e ON e.id = v.event_id
             LEFT JOIN participants hp ON hp.participant_id = e.home_participant_id
-            LEFT JOIN participants ap ON ap.participant_id = e.away_participant_id{regulation_join}
+            LEFT JOIN participants ap ON ap.participant_id = e.away_participant_id{regulation_join}{matchday_join}
             WHERE v.round = 'regular_season'
               AND v.starts_at < :cutoff_dt
         """.format(
             regulation_columns=", r.home_sets, r.away_sets" if regulation_scores_only else "",
             regulation_join=" LEFT JOIN results r ON r.event_id = v.event_id" if regulation_scores_only else "",
+            matchday_column=", matchday.value AS matchday, matchday.received_at AS matchday_available_at" if needs_matchday else "",
+            matchday_join="""
+            LEFT JOIN LATERAL (
+                SELECT COALESCE(o.payload #>> '{event,roundInfo,round}', o.payload #>> '{roundInfo,round}') AS value,
+                       o.received_at
+                FROM event_outcome_observations o
+                WHERE o.event_id = e.id AND o.source = 'sofascore' AND o.received_at < :cutoff_dt
+                  AND COALESCE(o.payload #>> '{event,roundInfo,round}', o.payload #>> '{roundInfo,round}') IS NOT NULL
+                ORDER BY o.received_at, o.observation_id LIMIT 1
+            ) matchday ON true""" if needs_matchday else "",
         )
         query_params: Dict[str, Any] = {
             "cutoff_dt": cutoff_dt,
@@ -543,6 +564,28 @@ class HistoricalStandingsCalculator:
 
         _attach_card_totals(football_records, profile)
         return match_records
+
+    def _previous_season_ranks(self, profile, season_id, season_year, cutoff, competition_id, unique_id):
+        if not any(RankingMetric.PREVIOUS_SEASON_RANK in step.metrics
+                   for step in profile.standings.in_season_criteria):
+            return {}
+        if season_year is None:
+            with db_manager.get_session() as session:
+                season_year = session.scalar(select(Season.year).where(Season.id == season_id))
+        if season_year is None:
+            return {}
+        matches = self._fetch_match_records_before_cutoff(
+            season_id, cutoff, unique_id, competition_id, season_year - 1, profile=profile,
+        )
+        stats, warned = {}, set()
+        for match in matches:
+            _register_match_record(match, stats, profile, season_id, warned)
+        standings = _finalize_standings_snapshot(stats, profile, matches)
+        return {
+            identity: row["rank"] for name, row in standings.items()
+            if row["season_completion_ratio"] == 1.0 and row["rank"] is not None
+            and (identity := standing_identity(row, name)) is not None
+        }
 
     def calculate_standings_bundle_at(
         self,
@@ -671,6 +714,9 @@ class HistoricalStandingsCalculator:
         applied_count = 0
 
         carryovers = _fair_play_carryover_snapshots(profile, season_id, season_year, unique_cutoffs)
+        previous_ranks = self._previous_season_ranks(
+            profile, season_id, season_year, unique_cutoffs[0], competition_id, source_unique_tournament_id,
+        )
         for cutoff, carryover in zip(unique_cutoffs, carryovers):
             while applied_count < len(availability_order) and available[availability_order[applied_count]] < cutoff:
                 index = availability_order[applied_count]
@@ -684,11 +730,18 @@ class HistoricalStandingsCalculator:
                 applied[index] = True
                 applied_count += 1
 
+            cutoff_dt = from_unix_timestamp(cutoff)
+            snapshot_matches = [
+                record if record.get("matchday_available_at", record["available_at"]) < cutoff_dt
+                else {key: value for key, value in record.items() if key != "matchday"}
+                for record, is_applied in zip(match_records, applied) if is_applied
+            ]
             snapshots[cutoff] = _finalize_standings_snapshot(
                 team_stats,
                 profile,
-                [record for record, is_applied in zip(match_records, applied) if is_applied],
+                snapshot_matches,
                 carryover,
+                previous_ranks,
             )
 
         return snapshots
@@ -727,7 +780,10 @@ class HistoricalStandingsCalculator:
             )
 
         carryover = next(_fair_play_carryover_snapshots(profile, season_id, season_year, (cutoff_timestamp,)))
-        standings = _finalize_standings_snapshot(team_stats, profile, match_records, carryover)
+        previous_ranks = self._previous_season_ranks(
+            profile, season_id, season_year, cutoff_timestamp, competition_id, source_unique_tournament_id,
+        )
+        standings = _finalize_standings_snapshot(team_stats, profile, match_records, carryover, previous_ranks)
         league_totals_context = _build_league_totals_context(
             season_id=season_id,
             cutoff_timestamp=cutoff_timestamp,

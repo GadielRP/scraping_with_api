@@ -6,10 +6,12 @@ network calls, qualification projections or invented last-resort ordering.
 
 
 from collections import defaultdict
+from datetime import datetime, timezone
 from fractions import Fraction
 from functools import partial
 
 from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingMetric
+from modules.competition.standings_policies import MLB_SECOND_HALF_START
 
 from modules.competition.competition_group_memberships import get_team_group
 
@@ -19,6 +21,7 @@ class TieBreakRecords:
 
     def __init__(self, matches, scoring):
         self.games = defaultdict(list)
+        self.starts_at = defaultdict(list)
         for match in matches:
             home, away = match["home_team"], match["away_team"]
             hs, aws = match["home_score"], match["away_score"]
@@ -31,6 +34,8 @@ class TieBreakRecords:
             away_win = Fraction(str(scoring.draw if winner == "X" else win if winner == "2" else loss)) / maximum
             self.games[home].append((away, home_win, hs, aws))
             self.games[away].append((home, away_win, aws, hs))
+            for team in (home, away):
+                self.starts_at[team].append(match.get("startTimestamp"))
 
     def against(self, team, opponents=None):
         return [game for game in self.games[team] if opponents is None or game[0] in opponents]
@@ -135,22 +140,65 @@ def nba_tiebreak(names, records):
     return _resolve(list(names), criteria)
 
 
+def _mlb_second_half(tied, records):
+    """Compare intraleague results after the break, then add games in reverse order."""
+    games = {}
+    for team in tied:
+        league = get_team_group(team, GroupingMethod.MLB_LEAGUE)
+        games[team] = [
+            (timestamp, opponent, result)
+            for (opponent, result, _, _), timestamp in zip(records.games[team], records.starts_at[team], strict=True)
+            if get_team_group(opponent, GroupingMethod.MLB_LEAGUE) == league
+        ]
+    timestamps = [timestamp for visits in games.values() for timestamp, _, _ in visits]
+    if not timestamps or None in timestamps:
+        yield {}, RankingIssue.MISSING_ALL_STAR_BREAK_BOUNDARY
+        return
+    years = {datetime.fromtimestamp(timestamp, timezone.utc).year for timestamp in timestamps}
+    boundary = MLB_SECOND_HALF_START.get(next(iter(years))) if len(years) == 1 else None
+    if boundary is None:
+        yield {}, RankingIssue.MISSING_ALL_STAR_BREAK_BOUNDARY
+        return
+    cutoff = datetime.combine(boundary, datetime.min.time(), tzinfo=timezone.utc).timestamp()
+    totals, counts, before = {}, {}, {}
+    for team, visits in games.items():
+        after = [result for timestamp, _, result in visits if timestamp >= cutoff]
+        totals[team], counts[team] = sum(after, Fraction(0)), len(after)
+        before[team] = [result for timestamp, opponent, result in sorted(visits)
+                        if timestamp < cutoff and (len(tied) == 2 or opponent not in tied)]
+    while all(counts.values()):
+        yield {team: totals[team] / counts[team] for team in tied}, None
+        if not all(before.values()):
+            return
+        for team in tied:
+            totals[team] += before[team].pop()
+            counts[team] += 1
+
+
 def mlb_tiebreak(names, records, *, closing=True):
     """Two-/three-/four-club orders; the All-Star-break step belongs to the closing projection."""
     def criteria(tied):
         if len(tied) > 4:
-            return [_unavailable("UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE")]
+            yield _unavailable("UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE")
+            return
         if any(not get_team_group(team, GroupingMethod.MLB_DIVISION) or not get_team_group(team, GroupingMethod.MLB_LEAGUE) for team in tied):
-            return [_comparison(tied, lambda team: records.percentage(team, tied)), _unavailable(RankingIssue.MISSING_MLB_GROUP_MEMBERSHIP)]
+            yield _comparison(tied, lambda team: records.percentage(team, tied))
+            yield _unavailable(RankingIssue.MISSING_MLB_GROUP_MEMBERSHIP)
+            return
         def beats_each(team):
             return int(all(records.against(team, {opponent}) and records.percentage(team, {opponent}) > Fraction(1, 2)
                            for opponent in tied if opponent != team))
 
-        return ([_comparison(tied, beats_each)] if len(tied) > 2 else []) + [
+        if len(tied) > 2:
+            yield _comparison(tied, beats_each)
+        yield from (
             _comparison(tied, lambda team: records.percentage(team, tied)),
             _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.MLB_DIVISION, get_team_group(team, GroupingMethod.MLB_DIVISION)))),
             _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.MLB_LEAGUE, get_team_group(team, GroupingMethod.MLB_LEAGUE)))),
-        ] + ([_unavailable(RankingIssue.MISSING_ALL_STAR_BREAK_BOUNDARY)] if closing else [])
+        )
+        if closing:
+            for result in _mlb_second_half(tied, records):
+                yield lambda result=result: result
     exhausted = OFFICIAL_TIEBREAK_UNRESOLVED if closing else None
     remaining, ranked = list(names), []
     while remaining:

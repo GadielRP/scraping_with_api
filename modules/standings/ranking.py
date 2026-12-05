@@ -185,6 +185,9 @@ def rank_standings(items, profile, match_records, *, standings_policy):
         stats = rows[team]
         if name == RankingMetric.NEGATIVE_GAMES_PLAYED:
             return -stats["games_played"]
+        if name == RankingMetric.PREVIOUS_SEASON_RANK:
+            rank = stats.get("previous_season_rank")
+            return -rank if rank is not None else None
         if name in {RankingMetric.NEGATIVE_RED_CARDS, RankingMetric.NEGATIVE_YELLOW_CARDS}:
             count = stats.get(name.removeprefix("negative_"))
             return -count if count is not None else None
@@ -204,16 +207,25 @@ def rank_standings(items, profile, match_records, *, standings_policy):
             games = stats["games_played"]
             return Fraction(str(stats["points"])) / Fraction(str(profile.scoring.maximum_per_game)) / games if games else Fraction(0)
         if name == RankingMetric.BALANCED_AWAY_GOALS:
-            # FMF art. 25: totals are comparable only at equal away counts.
-            # With unequal counts, the official matchday cutoff is required;
-            # chronological truncation is wrong when matches were postponed.
+            # A shared table may carry totals rather than individual matches.
+            if not records and all(rows[t].get("away_games") is not None for t in names):
+                return stats.get("away_goals") if len({rows[t]["away_games"] for t in names}) == 1 else None
             totals = summary(names)
             if any(totals[t]["matches"] != rows[t]["games_played"] for t in names):
                 return None
-            away_counts = Counter(m["away_team"] for m in records)
-            if len({away_counts[t] for t in names}) != 1:
+            visits = [game for game in records if game["away_team"] in names]
+            counts = Counter(game["away_team"] for game in visits)
+            if len({counts[t] for t in names}) == 1:
+                return totals[team][RankingMetric.AWAY_GOALS]
+            # FMF art. 25 uses the latest official matchday with equal visit counts.
+            if any(type(game.get("matchday")) is not int for game in visits):
                 return None
-            return totals[team][RankingMetric.AWAY_GOALS]
+            for matchday in sorted({game["matchday"] for game in visits}, reverse=True):
+                comparable = [game for game in visits if game["matchday"] <= matchday]
+                counts = Counter(game["away_team"] for game in comparable)
+                if len({counts[t] for t in names}) == 1:
+                    return sum(game["away_score"] for game in comparable if game["away_team"] == team)
+            return None
         if name == RankingMetric.AHL_CONFERENCE_POINTS_PERCENTAGE:
             return conference_percentage(team)
         if name in {"nhl_h2h", "ahl_h2h"}:

@@ -186,6 +186,7 @@ def format_berth_allocation_for_telegram(
 ) -> str:
     """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
     by_destination: Dict[str, List[str]] = {}
+    by_phase: Dict[str, List[str]] = {}
     for berth in allocation.berths:
         destination = berth.destination
         competition = destination.destination_competition_identity
@@ -204,6 +205,8 @@ def format_berth_allocation_for_telegram(
                 line += f" ({html.escape(final.winner.source_participant_name)})"
         elif holder is None:
             line = f"pendiente · {source}: {html.escape(str(berth.issue or berth.resolution))}"
+            if berth.berth_type is BerthType.PHASE:
+                line = f"#{berth.table_rank} {line}"
         else:
             name = html.escape(holder.source_participant_name or f"#{holder.source_participant_id}")
             line = f"#{berth.table_rank} {name}" if berth.table_rank is not None else name
@@ -213,13 +216,22 @@ def format_berth_allocation_for_telegram(
                 line += " ✓"
             elif berth.issue:
                 line += f" ({html.escape(str(berth.issue))})"
-        by_destination.setdefault(label, []).append(line)
+        sections = by_phase if berth.berth_type is BerthType.PHASE else by_destination
+        sections.setdefault(label, []).append(line)
 
+    heading = (
+        f"PLAZAS PARA {allocation.destination_season_year}"
+        if by_destination or not by_phase else "PLAZAS · FASES DE ESTA TEMPORADA"
+    )
     message = (
-        f"PLAZAS PARA {allocation.destination_season_year}: <b>{html.escape(title)}</b>\n"
+        f"{heading}: <b>{html.escape(title)}</b>\n"
         "✓ confirmada · sin marca: proyectada\n"
     )
     for label, lines in by_destination.items():
+        message += f"\n<b>{label}</b>\n" + "\n".join(lines) + "\n"
+    if by_destination and by_phase:
+        message += "\n<b>FASES DE ESTA TEMPORADA</b>\n"
+    for label, lines in by_phase.items():
         message += f"\n<b>{label}</b>\n" + "\n".join(lines) + "\n"
     if relegated:
         heading = "DESCENSO (proyección)" if relegation_projected else "DESCENSO"

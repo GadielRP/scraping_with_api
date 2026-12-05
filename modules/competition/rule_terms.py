@@ -235,6 +235,7 @@ class BerthResolution(StrEnum):
 class BerthType(StrEnum):
     TABLE = "TABLE"
     TOURNAMENT = "TOURNAMENT"
+    PHASE = "PHASE"
 
 
 class BerthIssue(StrEnum):
@@ -380,6 +381,7 @@ class RankingMetric(StrEnum):
     NEGATIVE_GAMES_PLAYED = "negative_games_played"
     NEGATIVE_RED_CARDS = "negative_red_cards"
     NEGATIVE_YELLOW_CARDS = "negative_yellow_cards"
+    PREVIOUS_SEASON_RANK = "previous_season_rank"
     NFL_IN_SEASON_TIEBREAK = "nfl_in_season_tiebreak"
     NFL_TIEBREAK = "nfl_tiebreak"
     NHL_H2H = "nhl_h2h"
