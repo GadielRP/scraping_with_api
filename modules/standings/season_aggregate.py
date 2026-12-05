@@ -39,9 +39,11 @@ def calculate_season_aggregate_standings(
     cutoff = as_utc(kickoff_cutoff)
     totals_by_team = defaultdict(Counter)
     participants = {}
+    season_ids = set()
     for row in read_season_aggregate_team_totals(
         session, profile.sources, season_year=season_year, kickoff_cutoff=cutoff,
     ):
+        season_ids.add(row.season_id)
         participant = ParticipantIdentity(
             row.participant_source, row.source_participant_id, row.name
         )
@@ -85,6 +87,7 @@ def calculate_season_aggregate_standings(
         sources=profile.sources,
         season_completion_ratio=completion_ratio,
         standings_policy=standings_policy,
+        season_ids=tuple(sorted(season_ids)),
         standings=tuple(
             SeasonStanding(
                 participant=participants[team][0],
@@ -117,13 +120,13 @@ def calculate_multiseason_averages(
         for source in profile.sources
     }
     for year in range(annual.season_year - seasons + 1, annual.season_year):
-        games_by_tournament = defaultdict(dict)
+        games_by_tournament = defaultdict(Counter)
         for row in read_season_aggregate_team_totals(
             session, profile.sources, season_year=year, kickoff_cutoff=annual.kickoff_cutoff,
         ):
             team = ParticipantIdentity(row.participant_source, row.source_participant_id)
             identity = (row.source, row.source_unique_tournament_id, row.source_tournament_id)
-            games_by_tournament[identity][team] = row.games_played
+            games_by_tournament[identity][team] += row.games_played
             if team in points:
                 points[team] += Fraction(str(profile.scoring.points({
                     "wins": row.wins, "draws": row.draws, "losses": row.games_played - row.wins - row.draws,

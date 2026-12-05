@@ -45,3 +45,4 @@ class SeasonAggregateStandings:
     standings: tuple[SeasonStanding, ...]
     season_completion_ratio: float | None = None
     standings_policy: str = "in_season"
+    season_ids: tuple[int, ...] = ()

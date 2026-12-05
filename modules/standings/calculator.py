@@ -152,7 +152,7 @@ def _register_match_record(
     record: Dict[str, Any],
     team_stats: Dict[str, Dict[str, object]],
     profile: CompetitionRules,
-    season_id: int,
+    season_id: Optional[int],
     warned_unknown_group_teams: Set[str],
 ) -> None:
     """Ensure both teams exist in team_stats and apply one match result."""
@@ -300,7 +300,7 @@ def build_standings_snapshot(
 
 def _build_league_totals_context(
     *,
-    season_id: int,
+    season_id: Optional[int],
     cutoff_timestamp: float,
     sport: Optional[str],
     source_unique_tournament_id: Optional[int],
@@ -438,6 +438,7 @@ def _match_record_from_row(row, regulation_scores_only: bool) -> Dict[str, Any]:
     starts_at = row.starts_at
     record = {
         "event_id": int(row.event_id),
+        "season_id": getattr(row, "season_id", None),
         "starts_at": starts_at,
         "available_at": available_at(starts_at, getattr(row, "finished_at", None), getattr(row, "sport", None)),
         "startTimestamp": int(starts_at.timestamp()),
@@ -482,11 +483,11 @@ class HistoricalStandingsCalculator:
     """Compute standings at any point in time for a collected season."""
 
     def __init__(self):
-        self._cache: Dict[Tuple[int, float, str, Optional[int], Optional[int], Optional[int], Optional[int]], Dict[str, Any]] = {}
+        self._cache: Dict[Tuple[Optional[int], float, str, Optional[int], Optional[int], Optional[int], Optional[int]], Dict[str, Any]] = {}
 
     def _fetch_match_records_before_cutoff(
         self,
-        season_id: int,
+        season_id: Optional[int],
         cutoff_timestamp: float,
         source_unique_tournament_id: Optional[int],
         competition_id: Optional[int] = None,
@@ -502,7 +503,7 @@ class HistoricalStandingsCalculator:
                              for step in profile.standings.closing_projection_criteria)
         query_sql = """
             SELECT
-                v.event_id, v.starts_at, v.home_team, v.away_team,
+                v.event_id, v.season_id, v.starts_at, v.home_team, v.away_team,
                 v.home_score, v.away_score, v.winner, v.result_subtype, v.sport, v.finished_at,
                 hp.source AS home_participant_source,
                 hp.source_participant_id AS home_source_participant_id,
@@ -589,7 +590,7 @@ class HistoricalStandingsCalculator:
 
     def calculate_standings_bundle_at(
         self,
-        season_id: int,
+        season_id: Optional[int],
         cutoff_timestamp: float,
         sport: str = None,
         source_unique_tournament_id: Optional[int] = None,
@@ -748,7 +749,7 @@ class HistoricalStandingsCalculator:
 
     def _calculate_standings_bundle_internal(
         self,
-        season_id: int,
+        season_id: Optional[int],
         cutoff_timestamp: float,
         sport: str,
         source_unique_tournament_id: Optional[int] = None,
@@ -797,6 +798,8 @@ class HistoricalStandingsCalculator:
 
         return {
             "standings": standings,
+            "season_ids": tuple(sorted({record["season_id"] for record in match_records
+                                        if record.get("season_id") is not None})),
             "match_records": match_records,
             "league_totals_context": league_totals_context,
             "status": "ACTIVE",

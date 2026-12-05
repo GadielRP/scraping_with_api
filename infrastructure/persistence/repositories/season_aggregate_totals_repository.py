@@ -24,6 +24,7 @@ def _season_matches(competitions, season_year, kickoff_cutoff):
             Event.starts_at,
             Event.sport,
             Event.competition_id,
+            Event.season_id,
             Event.home_participant_id,
             Event.away_participant_id,
             Result.home_score,
@@ -88,11 +89,12 @@ def read_season_aggregate_team_totals(
     season_year: int,
     kickoff_cutoff: datetime,
 ):
-    """Yield one row of regular-season totals per participant and source tournament."""
+    """Yield regular-season totals per participant, source tournament, and season ID."""
     matches = _season_matches((source.competition for source in sources), season_year, kickoff_cutoff)
     teams = union_all(
         select(
             matches.c.competition_id,
+            matches.c.season_id,
             matches.c.home_participant_id.label("participant_id"),
             matches.c.home_score.label("goals_for"),
             matches.c.away_score.label("goals_against"),
@@ -100,6 +102,7 @@ def read_season_aggregate_team_totals(
         ),
         select(
             matches.c.competition_id,
+            matches.c.season_id,
             matches.c.away_participant_id,
             matches.c.away_score,
             matches.c.home_score,
@@ -109,6 +112,7 @@ def read_season_aggregate_team_totals(
     totals = (
         select(
             teams.c.competition_id,
+            teams.c.season_id,
             teams.c.participant_id,
             func.count().label("games_played"),
             func.sum(case((teams.c.goals_for > teams.c.goals_against, 1), else_=0)).label("wins"),
@@ -118,7 +122,7 @@ def read_season_aggregate_team_totals(
             func.sum(teams.c.away_games).label("away_games"),
             func.sum(teams.c.away_games * teams.c.goals_for).label("away_goals"),
         )
-        .group_by(teams.c.competition_id, teams.c.participant_id)
+        .group_by(teams.c.competition_id, teams.c.season_id, teams.c.participant_id)
         .subquery()
     )
     query = (
@@ -126,6 +130,7 @@ def read_season_aggregate_team_totals(
             Competition.source,
             Competition.source_unique_tournament_id,
             Competition.source_tournament_id,
+            totals.c.season_id,
             Participant.source.label("participant_source"),
             Participant.source_participant_id,
             Participant.name,

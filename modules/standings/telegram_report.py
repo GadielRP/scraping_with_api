@@ -67,6 +67,12 @@ def _group_sort_key(group_name: str) -> tuple:
     return (1, group_name.lower(), group_name)
 
 
+def format_season_standings_title(competition_name: str, season_year: int, season_ids: Sequence[int]) -> str:
+    """Identify the season and the provider season IDs represented in its results."""
+    ids = ", ".join(map(str, season_ids)) or "none"
+    return f"{competition_name} | year={season_year} | season_ids={ids}"
+
+
 def format_standings_table_for_telegram(
     standings: Dict[str, Dict],
     title: str,

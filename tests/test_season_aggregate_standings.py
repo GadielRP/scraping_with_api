@@ -42,6 +42,8 @@ def season_data(request):
             Participant(participant_id=2, source="sofascore", source_participant_id=20, name="Club"),
             Season(id=1, year=season_year),
             Season(id=2, year=season_year - 1),
+            Season(id=3, year=season_year),
+            Season(id=4, year=season_year),
         ])
         for local_id, identity in enumerate(
             (ids.ARGENTINA_APERTURA, ids.ARGENTINA_CLAUSURA, ids.ARGENTINA_APERTURA_PLAYOFFS), start=1,
@@ -57,9 +59,9 @@ def season_data(request):
 
         for event_id, competition, year_id, before, round_name, score in (
             (1, 1, 1, 180, "regular_season", (0, 0)),
-            (2, 2, 1, 1, "regular_season", (2, 1)),
-            (3, 3, 1, 100, "regular_season", (5, 0)),
-            (4, 1, 1, 101, "final", (5, 0)),
+            (2, 2, 3, 1, "regular_season", (2, 1)),
+            (3, 3, 4, 100, "regular_season", (5, 0)),
+            (4, 1, 4, 101, "final", (5, 0)),
             (5, 1, 2, 200, "regular_season", (5, 0)),
             (6, 2, 1, 0, "regular_season", (5, 0)),
         ):
@@ -91,6 +93,8 @@ def test_annual_table_uses_exact_editions_regular_round_and_cutoff(season_data):
     assert {row.ranking_reason for row in interim.standings} == {None}
     assert {row.rank for row in interim.standings} == {1}
     assert final.season_year == season_year
+    assert interim.season_ids == (1,)
+    assert final.season_ids == (1, 3)
     assert [
         (row.participant.source_participant_id, row.rank, row.points, row.games_played)
         for row in final.standings

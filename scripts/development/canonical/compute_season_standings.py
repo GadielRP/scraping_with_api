@@ -1,9 +1,9 @@
 """Send full-season standings to the configured personal Telegram chat.
 
 Examples:
-    python -m scripts.development.canonical.compute_season_standings --season-id 86668 --competition MLS
-    python -m scripts.development.canonical.compute_season_standings --season-id 87913 --competition 310 --annual
-    python -m scripts.development.canonical.compute_season_standings --season-id 96191 --competition LIGA_MX_APERTURA
+    python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition NBA
+    python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition 310 --annual
+    python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition LIGA_MX_APERTURA
 
 The calculators require a cutoff. A far-future bound includes every stored result
 for the selected season; it does not force final rankings or invent missing games.
@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from sqlalchemy import func, or_, select
 
 from infrastructure.persistence.database import db_manager
-from infrastructure.persistence.models import Competition, Season
+from infrastructure.persistence.models import Competition
 from infrastructure.persistence.repositories.competition_repository import (
     CompetitionRepository, get_competition_profile_for_local_id,
 )
@@ -33,6 +33,7 @@ from modules.competition.competition_identity import CompetitionIdentity
 from modules.standings.telegram_report import (
     format_annual_standings_table_for_telegram,
     format_berth_allocation_for_telegram,
+    format_season_standings_title,
     format_standings_table_for_telegram,
     format_fair_play_table_for_telegram,
     debug_standings_enabled,
@@ -76,7 +77,7 @@ def _matching_competitions(session, value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--season-id", required=True, type=int)
+    parser.add_argument("--season-year", required=True, type=int, help="Starting year of the season (e.g. 2026 for 2026/27).")
     parser.add_argument("--competition", "--competition-id", required=True,
                         help="Local competition ID, competition_ids.py name or symbol, or exact database name (case insensitive).")
     parser.add_argument("--annual", action="store_true", help="Use the profile's shared season aggregate table.")
@@ -89,40 +90,33 @@ def main():
             matches = ", ".join(f"{item.competition_id}: {item.display_name}" for item in competitions)
             parser.error(f"Specify exactly one competition. Matches: {matches or 'none'}")
         competition = competitions[0]
-        season = session.get(Season, arguments.season_id)
-        if season is None:
-            parser.error(f"Unknown season_id={arguments.season_id}")
+        season_year = arguments.season_year
         profile = get_competition_profile_for_local_id(competition.competition_id)
         if profile is None:
             parser.error(f"No sporting profile for competition_id={competition.competition_id}")
         # Year 3000 is also representable by Windows' Unix timestamp conversion.
         all_results_bound = datetime(3000, 1, 1, tzinfo=timezone.utc)
-        title = f"{competition.display_name} | season_id={season.id} | year={season.year}"
         # The pre-start pipeline's inputs: a competition context and the standings its streak carries.
         # Aggregate tables are computed by prepare_qualification itself, so no current standings are needed.
         competition_context = build_competition_context(competition)
-        event_identity = EventIdentity(
-            event_id=0, participants_label=title, starts_at=all_results_bound, minutes_until_start=None,
-            sport="unknown", competition_id=competition.competition_id,
-            competition_name=competition.display_name, season_id=season.id, season_year=season.year,
-        )
         streak = SimpleNamespace(current_standings=None, league_totals_context=None)
         if arguments.annual:
             sources = profile.qualification_sources
-            if sources is None or sources.shared_table is None or season.year is None:
-                parser.error("Annual mode requires a shared table in the profile and a season year.")
+            if sources is None or sources.shared_table is None:
+                parser.error("Annual mode requires a shared table in the profile.")
             result = calculate_season_aggregate_standings(
-                session, sources.shared_table, season_year=season.year, kickoff_cutoff=all_results_bound,
+                session, sources.shared_table, season_year=season_year, kickoff_cutoff=all_results_bound,
             )
             policy_name = result.standings_policy
             completion_ratio = result.season_completion_ratio
+            title = format_season_standings_title(competition.display_name, season_year, result.season_ids)
             title += f" | {_policy_label(policy_name, completion_ratio)}"
             report = format_annual_standings_table_for_telegram(result.standings, title)
             fair_play_standings = {row.name: asdict(row) for row in result.standings}
             standings_rules = sources.shared_table.standings
         else:
             result = standings_calculator.calculate_standings_bundle_at(
-                season_id=season.id, cutoff_timestamp=all_results_bound.timestamp(),
+                season_id=None, season_year=season_year, cutoff_timestamp=all_results_bound.timestamp(),
                 competition_id=competition.competition_id,
                 source_unique_tournament_id=competition.source_unique_tournament_id,
                 source_tournament_id=competition.source_tournament_id,
@@ -136,9 +130,15 @@ def main():
             first_row = next(iter(fair_play_standings.values()), {})
             policy_name = first_row.get("standings_policy", "in_season")
             completion_ratio = first_row.get("season_completion_ratio")
+            title = format_season_standings_title(competition.display_name, season_year, result["season_ids"])
             title += f" | {_policy_label(policy_name, completion_ratio)}"
             report = format_standings_table_for_telegram(result["standings"], title)
             standings_rules = profile.standings
+        event_identity = EventIdentity(
+            event_id=0, participants_label=title, starts_at=all_results_bound, minutes_until_start=None,
+            sport="unknown", competition_id=competition.competition_id,
+            competition_name=competition.display_name, season_year=season_year,
+        )
     send_telegram_message(report, os.environ["PERSONAL_CHAT_ID"])
     criteria = getattr(standings_rules, f"{policy_name}_criteria")
     metrics = {metric for criterion in criteria for metric in criterion.metrics}
