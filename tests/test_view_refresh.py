@@ -196,7 +196,7 @@ def test_view_refresh_defers_pending_tick_without_marking_view_failed(database, 
     assert len(ReportingRefreshRepository.pending()) == 2
 
 
-def test_automatic_view_refresh_waits_one_hour_after_success(database, monkeypatch):
+def test_automatic_view_refresh_waits_three_hours_after_success(database, monkeypatch):
     from importlib import import_module
 
     job = import_module("modules.jobs.view_refresh.run_view_refresh")
@@ -208,12 +208,12 @@ def test_automatic_view_refresh_waits_one_hour_after_success(database, monkeypat
     with database.get_session() as session:
         invalidate_reporting(session)
         assert all(
-            state.next_attempt_at == now + timedelta(hours=1)
+            state.next_attempt_at == now + timedelta(hours=3)
             for state in session.query(ReportingRefreshState)
         )
-    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(seconds=3599))
+    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(seconds=3 * 3600 - 1))
     assert ReportingRefreshRepository.pending() == []
-    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(hours=1))
+    monkeypatch.setattr(repository, "utc_now", lambda: now + timedelta(hours=3))
     assert len(ReportingRefreshRepository.pending()) == 2
 
 

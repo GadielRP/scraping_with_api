@@ -16,7 +16,7 @@ class JobExecutionSettings:
     view_refresh_poll_seconds: int = 15 * 60
     view_refresh_retry_seconds: int = 60
     view_refresh_timeout_ms: int = 180000
-    view_refresh_min_interval_seconds: int = 60 * 60
+    view_refresh_min_interval_seconds: int = 3 * 60 * 60
     missing_odds_cooldown_seconds: int = 600
     missing_odds_capacity: int = 2048
     db_pool_size: int = 6

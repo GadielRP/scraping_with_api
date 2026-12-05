@@ -156,4 +156,4 @@ change; rerunning a date/slot requires the usual operational replay procedure.
 
 Direct `discover_events_for_date(date, sports, run_slot)` requires an explicit valid slot and initialized progress rows. It does not perform the heartbeat's cleanup/selection. `python main.py daily-discovery` invokes the heartbeat.
 
-Event writes invalidate reporting in their own transaction. Daily does not synchronously refresh views. The independent `view_refresh` job checks durable pending generations every 15 minutes, including after a process restart, with a minimum of one hour between successful refreshes per view; see [results collection](results-collection.md).
+Event writes invalidate reporting in their own transaction. Daily does not synchronously refresh views. The independent `view_refresh` job checks durable pending generations every 15 minutes, including after a process restart, with a minimum of three hours between successful refreshes per view; see [results collection](results-collection.md).

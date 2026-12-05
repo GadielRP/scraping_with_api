@@ -1440,7 +1440,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.PFL: CompetitionRules(
         reference_season="2026/27",
         number_of_teams=10,
-        total_regular_season_games=None,
+        total_regular_season_games=20,
         objectives=None,
         standings=standings_policies.PFL,
         scoring=FOOTBALL_SCORING,

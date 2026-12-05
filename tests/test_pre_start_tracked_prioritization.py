@@ -212,3 +212,29 @@ def test_tennis_events_included_in_timestamp_corrections_even_when_untracked(mon
     )
     assert [e["id"] for e in captured_ts_events] == [2, 3]
     assert [e["id"] for e in captured_no_ts_events] == [1]
+
+
+def test_late_pre_start_run_measures_key_moments_from_its_slot(monkeypatch):
+    """A run delayed by a view refresh still treats a kickoff 5 minutes after its slot as T-5."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from modules.jobs.pre_start_check_job import run_pre_start_check_job as job
+
+    slot = datetime(2026, 12, 4, 19, 10, tzinfo=timezone.utc)
+    captured = {}
+    monkeypatch.setattr(job, "_tracked_competition_ids", lambda: None)
+    monkeypatch.setattr(job, "_load_upcoming_events", lambda *_: [{"id": 1, "starts_at": slot + timedelta(minutes=5)}])
+    monkeypatch.setattr(job, "start_oddsportal_scrape_for_events", lambda *_, **__: None)
+    monkeypatch.setattr(job, "run_pre_start_odds_moments", lambda _r, _e, timings, **__: captured.update(timings))
+    monkeypatch.setattr(job, "_maintain_recently_started_events", lambda *_: None)
+    monkeypatch.setattr(job, "run_in_game_checks", lambda: None)
+    monkeypatch.setattr("modules.jobs.pre_start_check_job.timing.utc_now", lambda: slot + timedelta(seconds=48))
+
+    class Rescheduled(set):
+        def cleanup(self):
+            pass
+
+    job.run_pre_start_check_job(SimpleNamespace(recently_rescheduled=Rescheduled()), scheduled_at=slot)
+
+    assert captured == {1: 5}

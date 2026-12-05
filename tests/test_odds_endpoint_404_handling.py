@@ -256,7 +256,7 @@ def test_orchestrator_loads_odds_before_intraday_maintenance(monkeypatch):
     monkeypatch.setattr(
         pre_start_job_runner,
         "minutes_until_start",
-        lambda _start_time: 30,
+        lambda _start_time, **_: 30,
     )
     monkeypatch.setattr(
         pre_start_job_runner,

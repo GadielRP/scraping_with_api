@@ -107,6 +107,9 @@ class ApplicationRuntime:
             action = partial(action, scheduled_at=scheduled_at)
             key = f"{name}:{scheduled_at.isoformat()}"
             expires_at = scheduled_at + timedelta(minutes=Config.PRE_START_CLOSING_ODDS_MINUTE)
+        elif name == "pre_start":
+            # Key moments are measured from the slot, so a late start keeps them.
+            action = partial(action, scheduled_at=scheduled_at)
         elif name == "midnight":
             target = local.date() - timedelta(days=1)
             action, key = partial(action, target_date=target), f"midnight:{target}"

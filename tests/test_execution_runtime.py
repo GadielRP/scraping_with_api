@@ -158,7 +158,7 @@ def test_execution_settings_are_configured_in_python_not_environment(monkeypatch
     monkeypatch.setenv("JOB_VIEW_REFRESH_MIN_INTERVAL_SECONDS", "5")
     monkeypatch.setenv("JOB_VIEW_REFRESH_POLL_SECONDS", "1")
     settings = JobExecutionSettings()
-    assert settings.view_refresh_min_interval_seconds == 3600
+    assert settings.view_refresh_min_interval_seconds == 3 * 3600
     assert settings.view_refresh_poll_seconds == 900
     with pytest.raises(ValueError, match="view_refresh_min_interval_seconds must be positive"):
         JobExecutionSettings(view_refresh_min_interval_seconds=0)
@@ -328,6 +328,10 @@ def test_clock_preserves_expired_closing_occurrence(monkeypatch):
     closing.run()
     assert captured[-1].scheduled_at == original
     assert captured[-1].expires_at < utc_now()
+    pre_start = next(job for job in scheduler.clock.jobs if job.job_func.args[1] == "pre_start")
+    pre_start.next_run = original.astimezone().replace(tzinfo=None)
+    pre_start.run()
+    assert captured[-1].action.keywords == {"scheduled_at": original}
 
 
 def test_fanout_bounds_submission_and_propagates_priority():

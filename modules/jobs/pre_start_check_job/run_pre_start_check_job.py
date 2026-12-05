@@ -385,8 +385,12 @@ def run_pre_start_odds_moments(
 
 
 @view_refresh_exclusion.pre_start()
-def run_pre_start_check_job(runtime, global_debug_mode: bool = False) -> None:
-    """Capture upcoming events first; spend only remaining budget on intraday work."""
+def run_pre_start_check_job(runtime, global_debug_mode: bool = False, scheduled_at=None) -> None:
+    """Capture upcoming events first; spend only remaining budget on intraday work.
+
+    ``scheduled_at`` is the slot this run belongs to. Key moments are measured
+    from it, so a run that starts late (for example after waiting for a view
+    refresh) still serves the events of its slot."""
     logger.info(
         "🚀 PRE-START CHECK EXECUTED at %s",
         now_in_timezone(Config.TIMEZONE).strftime("%H:%M:%S %Z"),
@@ -411,7 +415,7 @@ def run_pre_start_check_job(runtime, global_debug_mode: bool = False) -> None:
         runtime.recently_rescheduled.cleanup()
         upcoming_events = [event for event in upcoming_events if event['id'] not in runtime.recently_rescheduled]
         timings = {
-            event["id"]: minutes_until_start(event["starts_at"])
+            event["id"]: minutes_until_start(event["starts_at"], now=scheduled_at)
             for event in upcoming_events
         }
 
