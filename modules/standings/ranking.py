@@ -38,7 +38,7 @@ def build_head_to_head_stats(team_names, match_records, scoring, *, regulation_s
     """Summarize supplied games using shared scoring and the actual game winner."""
     result = {name: dict(points=0, wins=0, draws=0, losses=0, ot_so_wins=0,
                          ot_losses=0, matches=0, goals_for=0, goal_diff=0,
-                         away_goals=0, score_quotients=Fraction(0), complete_scores=True)
+                         goals_against=0, away_goals=0, score_quotients=Fraction(0), complete_scores=True)
               for name in team_names}
     for match in match_records:
         home, away = match["home_team"], match["away_team"]
@@ -69,6 +69,7 @@ def build_head_to_head_stats(team_names, match_records, scoring, *, regulation_s
             stats["complete_scores"] &= complete_scores
             if complete_scores:
                 stats[RankingMetric.GOALS_FOR] += scored
+                stats["goals_against"] += conceded
                 stats[RankingMetric.GOAL_DIFF] += scored - conceded
                 stats[RankingMetric.AWAY_GOALS] += scored if is_away else 0
                 if conceded:
@@ -233,6 +234,16 @@ def rank_standings(items, profile, match_records, *, standings_policy):
             if not direct["matches"]:
                 return 0
             return Fraction(str(direct["points"])) / direct["matches"] if len(names) > 2 else direct["points"]
+        if name in {RankingMetric.SCORE_RATIO, RankingMetric.H2H_SCORE_RATIO}:
+            scores = stats
+            if name == RankingMetric.H2H_SCORE_RATIO:
+                direct = summary(names, head_to_head=True)
+                if any(not row["matches"] for row in direct.values()):
+                    return Fraction(0)
+                scores = direct[team]
+            scored, conceded = scores["goals_for"], scores["goals_against"]
+            # Scored / (scored + conceded) preserves quotient order, including a shutout.
+            return Fraction(scored, scored + conceded) if scored + conceded else Fraction(0)
         if name.startswith("h2h_"):
             direct = summary(names, True)[team]
             measure = name[4:]
@@ -252,6 +263,8 @@ def rank_standings(items, profile, match_records, *, standings_policy):
 
     def restarts(step, names, subgroup):
         """Whether a split sends the clubs still tied back to the full sequence."""
+        if policy.restart_sequence == RestartSequence.AFTER_SPLIT:
+            return True
         if policy.restart_sequence == RestartSequence.PAIR_AFTER_REAPPLY:
             return step.reapply and len(subgroup) == 2
         if policy.restart_sequence == RestartSequence.PAIR:

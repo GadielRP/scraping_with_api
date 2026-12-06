@@ -161,13 +161,13 @@ WINS_SCORING = ScoringRules(1, 1)
 NFL_SCORING = ScoringRules(1, 1, draw=0.5)
 NHL_SCORING = ScoringRules(2, 2, overtime_loss=1)
 HOCKEY_SCORING = ScoringRules(3, 2, overtime_loss=1)
-CBA_SCORING = ScoringRules(2, 2, loss=1)
+CBA_SCORING = ScoringRules(2, 2, overtime_loss=1, loss=1)
 
 # What a criterion with ``meetings`` does when a required home/away meeting is missing:
 # continue with the next step, keep the tie as a shared position, or fall back to the
 # in-season sequence (closing projection only).
-# When a split restarts the whole sequence for the clubs still tied: pairs left after a
-# reapplied step (LaLiga), any pair (AHL) or any subgroup once every pair met home and away.
+# Restart conditions for clubs still tied include any split, a pair left by a split,
+# or a completed set of home-and-away meetings.
 
 
 @dataclass(frozen=True, slots=True)

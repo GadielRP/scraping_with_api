@@ -296,7 +296,6 @@ class RankingStatus(StrEnum):
 
 class RankingIssue(StrEnum):
     AHL_IN_SEASON_TIEBREAK_UNCONFIRMED = "AHL_IN_SEASON_TIEBREAK_UNCONFIRMED"
-    CURRENT_CBA_TIEBREAK_REGULATION_UNCONFIRMED = "CURRENT_CBA_TIEBREAK_REGULATION_UNCONFIRMED"
     EXTRA_TIME_OR_PENALTIES_PENDING = "EXTRA_TIME_OR_PENALTIES_PENDING"
     INCOMPLETE_HEAD_TO_HEAD = "INCOMPLETE_HEAD_TO_HEAD"
     MISSING_ALL_STAR_BREAK_BOUNDARY = "MISSING_ALL_STAR_BREAK_BOUNDARY"
@@ -368,6 +367,7 @@ class RankingMetric(StrEnum):
     H2H_GOALS_FOR = "h2h_goals_for"
     H2H_POINTS = "h2h_points"
     H2H_REGULATION_WINS = "h2h_regulation_wins"
+    H2H_SCORE_RATIO = "h2h_score_ratio"
     H2H_WIN_PERCENTAGE = "h2h_win_percentage"
     H2H_WINS = "h2h_wins"
     HOME_GOAL_DIFF = "home_goal_diff"
@@ -387,6 +387,7 @@ class RankingMetric(StrEnum):
     NHL_H2H = "nhl_h2h"
     REGULATION_OVERTIME_WINS = "regulation_overtime_wins"
     REGULATION_WINS = "regulation_wins"
+    SCORE_RATIO = "score_ratio"
 
 
 class IncompleteMeetingsAction(StrEnum):
@@ -396,6 +397,7 @@ class IncompleteMeetingsAction(StrEnum):
 
 
 class RestartSequence(StrEnum):
+    AFTER_SPLIT = "after_split"
     PAIR_AFTER_REAPPLY = "pair_after_reapply"
     PAIR = "pair"
     COMPLETE_MEETINGS = "complete_meetings"

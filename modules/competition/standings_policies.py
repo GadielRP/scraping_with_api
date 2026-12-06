@@ -301,10 +301,16 @@ NFL = _standings(
 )
 
 CBA = _standings(
-    "CBA", StandingsMetric.POINTS, in_season=(_unavailable_criterion(RankingIssue.CURRENT_CBA_TIEBREAK_REGULATION_UNCONFIRMED),),
-    closing=SAME_AS_IN_SEASON,
+    "CBA", StandingsMetric.POINTS, in_season=(
+        Criterion((RankingMetric.H2H_WINS,), only_two=True),
+        Criterion((RankingMetric.H2H_WIN_PERCENTAGE,), only_multiple=True),
+        _metric_criterion(RankingMetric.H2H_SCORE_RATIO),
+        _metric_criterion(RankingMetric.SCORE_RATIO),
+        _unavailable_criterion(RankingIssue.OFFICIAL_TIEBREAK_UNRESOLVED),
+    ),
+    closing=SAME_AS_IN_SEASON, restart_sequence=RestartSequence.AFTER_SPLIT,
     record_percentage=True, verified=False,
-    note="Classification points: two per win, one per ordinary loss. Do not import NBA/EuroLeague tiebreaks or mistake a WCBA regulation for CBA.",
+    note="2026/27: classification points, head-to-head record, head-to-head scoring ratio, then overall scoring ratio. Validated against the round 9 league table. Forfeits require an official result classification.",
 )
 
 # Not tracked: retain basic ordering without claiming a verified current policy.

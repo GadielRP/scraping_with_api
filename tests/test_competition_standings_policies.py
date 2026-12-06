@@ -8,6 +8,7 @@ import pytest
 
 from modules.standings.calculator import _apply_game_result, _create_team_stats, _finalize_team_stats
 from modules.standings.ranking import rank_standings
+from modules.standings.telegram_report import format_standings_table_for_telegram
 from modules.competition.competition_profiles import COMPETITION_PROFILES
 from tests.competition_fixtures import profile as get_competition_profile
 from modules.competition.tracked_competitions import TRACKED_COMPETITION_IDENTITIES
@@ -462,17 +463,48 @@ def test_mls_closing_orders_by_discipline_per_game_without_head_to_head():
     assert {p["ranking_status"] for p in positions.values()} == {"SHARED_POSITION"}
 
 
-def test_pfl_and_cba_leave_ties_pending_instead_of_inventing_a_tiebreak():
-    for cid in (5151, 174):
-        for policy in ("in_season", "closing_projection"):
-            _, positions = _rank(cid, standings_policy=policy)
-            assert positions["A"]["ranking_status"] == "UNRESOLVED"
+def test_pfl_leaves_ties_pending_instead_of_inventing_a_tiebreak():
+    for policy in ("in_season", "closing_projection"):
+        _, positions = _rank(5151, standings_policy=policy)
+        assert positions["A"]["ranking_status"] == "UNRESOLVED"
 
 
 def test_cba_scores_two_points_per_win_and_one_per_ordinary_loss():
     profile = get_competition_profile(174)
     assert profile.standings.primary_metric == "points"
     assert profile.scoring.points({"wins": 3, "losses": 2}) == 8
+    assert profile.scoring.points({"wins": 3, "losses": 2, "ot_losses": 1}) == 8
+
+
+def test_cba_uses_the_overall_ratio_only_if_the_head_to_head_is_level():
+    a = _stats(goals_for=110, goals_against=95, goal_diff=15)
+    b = _stats(goals_for=200, goals_against=180, goal_diff=20)
+    games = [_game("A", "B", 100, 90), _game("B", "A", 100, 80)]
+    assert _rank(174, a, b, games, standings_policy="in_season")[1]["B"]["position"] == 1
+    assert _rank(174, a, b, [*games, _game("A", "B", 70, 69)])[1]["A"]["position"] == 1
+    assert _rank(174, a, b)[1]["A"]["position"] == 1
+    assert _rank(174)[1]["A"]["ranking_reason"] == "OFFICIAL_TIEBREAK_UNRESOLVED"
+
+
+def test_cba_restarts_the_head_to_head_for_the_pair_left_after_a_split():
+    # Jiangsu and Shandong both beat Nanjing. With Nanjing placed, compare the remaining pair.
+    rows = {
+        "Jiangsu": _stats(goals_for=739, goals_against=768),
+        "Nanjing": _stats(goals_for=815, goals_against=882),
+        "Shandong": _stats(goals_for=812, goals_against=853),
+    }
+    games = [_game("Jiangsu", "Nanjing", 95, 93), _game("Shandong", "Nanjing", 106, 97)]
+    ordered, _ = rank_standings(rows.items(), get_competition_profile(174), games, standings_policy="in_season")
+    assert [team for team, _ in ordered] == ["Jiangsu", "Shandong", "Nanjing"]
+
+
+def test_telegram_keeps_an_unresolved_standings_row_in_its_tie_group():
+    report = format_standings_table_for_telegram({
+        "Last": {"rank": 3},
+        "Pending": {"rank": None, "ranking_order": 2},
+        "First": {"rank": 1},
+    }, "China CBA")
+    assert report.index("#1 First") < report.index("#? Pending") < report.index("#3 Last")
 
 
 def test_wnba_closing_reapplies_head_to_head_then_waits_for_the_record_against_winning_teams():

@@ -82,25 +82,21 @@ def format_standings_table_for_telegram(
     if any("yellow_cards" in stats or "red_cards" in stats for stats in standings.values()):
         message += "YC: amarillas · RC: rojas\n\n"
     has_groups = any((stats.get("group") or stats.get("conference")) for stats in standings.values())
+    ordered = sorted(standings.items(), key=lambda item: item[1].get("ranking_order") or item[1].get("rank") or 999)
 
     if not has_groups:
-        sorted_standings = sorted(standings.items(), key=lambda item: item[1].get("rank") or 999)
-        for team_name, stats in sorted_standings:
+        for team_name, stats in ordered:
             message += _format_standing_line(team_name, stats) + "\n"
         return message
 
     grouped_standings: Dict[str, List[tuple]] = {}
-    for team_name, stats in standings.items():
+    for team_name, stats in ordered:
         group_name = stats.get("group") or stats.get("conference") or "UNKNOWN"
         grouped_standings.setdefault(group_name, []).append((team_name, stats))
 
     for group_name in sorted(grouped_standings.keys(), key=_group_sort_key):
         message += f"<b>{group_name}</b>\n"
-        sorted_group = sorted(
-            grouped_standings[group_name],
-            key=lambda item: item[1].get("rank") or 999,
-        )
-        for team_name, stats in sorted_group:
+        for team_name, stats in grouped_standings[group_name]:
             message += _format_standing_line(team_name, stats) + "\n"
         message += "\n"
 
