@@ -279,10 +279,12 @@ EUROLEAGUE = _standings(
 )
 
 NBA = _standings(
-    "NBA", StandingsMetric.WIN_PERCENTAGE, in_season=(Criterion((RankingMetric.H2H_WIN_PERCENTAGE,), only_two=True),),
+    "NBA", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.NBA_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.NBA_TIEBREAK),),
     record_percentage=True,
-    note="In season only a two-team head-to-head breaks a tie. Closing: two-team H2H precedes division winner; multi-team ties reverse that order. No generic GD fallback.",
+    note="Rule L.2 in both sequences: two-team H2H precedes division winner; multi-team ties reverse that order. "
+         "In season current division leaders and top-10 records apply and an exhausted tie is shared; "
+         "at the close it awaits the official drawing.",
 )
 
 MLB_SECOND_HALF_START = {2025: date(2025, 7, 18), 2026: date(2026, 7, 17), 2027: date(2027, 7, 15)}

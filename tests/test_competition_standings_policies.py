@@ -515,11 +515,19 @@ def test_wnba_closing_reapplies_head_to_head_then_waits_for_the_record_against_w
     assert closing["A"]["ranking_reason"] == "MISSING_FINAL_RECORD_VS_WINNING_TEAMS"
 
 
-def test_nba_in_season_resolves_only_two_team_head_to_head_and_keeps_legitimate_ties():
-    ordered, _ = _rank(176, games=[_game("A", "B", 2, 1)], standings_policy="in_season")
-    assert ordered[0][0] == "A"
-    _, tied = _rank(176, standings_policy="in_season")
-    assert {p["ranking_status"] for p in tied.values()} == {"SHARED_POSITION"}
+def test_nba_in_season_applies_the_full_procedure_and_shares_an_exhausted_tie():
+    detroit, miami = "Detroit Pistons", "Miami Heat"
+    split = [_game(miami, detroit, 111, 128), _game(miami, detroit, 137, 117)]
+    # Split head-to-head and both lead their divisions: the conference record decides.
+    games = split + [_game(miami, "Orlando Magic", 101, 100), _game(detroit, "Los Angeles Lakers", 101, 100)]
+    ordered, positions = _rank_games(176, [detroit, miami], games, standings_policy="in_season")
+    assert ordered == [miami, detroit]
+    assert (positions[miami]["position"], positions[detroit]["position"]) == (1, 2)
+    level = [_game(miami, detroit, 101, 100), _game(detroit, miami, 101, 100)]
+    _, in_season = _rank_games(176, [detroit, miami], level, standings_policy="in_season")
+    assert {p["ranking_status"] for p in in_season.values()} == {"SHARED_POSITION"}
+    _, closing = _rank_games(176, [detroit, miami], level)
+    assert {p["ranking_reason"] for p in closing.values()} == {"OFFICIAL_TIEBREAK_UNRESOLVED"}
 
 
 @pytest.mark.parametrize("cid", [129, 5153])

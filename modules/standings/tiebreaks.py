@@ -86,8 +86,15 @@ def _unavailable(reason):
     return lambda: ({}, reason)
 
 
-def nba_tiebreak(names, records):
-    """NBA two-/multi-team orders, including division winners and eligible teams."""
+def nba_tiebreak(names, records, *, closing=True):
+    """NBA two-/multi-team orders, including division winners and eligible teams.
+
+    In season the same procedure uses the current records (division leaders and the
+    10 best records per conference); clubs level after every step share the place,
+    while at the close they wait for the official drawing.
+    """
+    exhausted = OFFICIAL_TIEBREAK_UNRESOLVED if closing else None
+
     def group(team):
         return get_team_group(team, GroupingMethod.NBA_CONFERENCE)
 
@@ -106,9 +113,10 @@ def nba_tiebreak(names, records):
         leaders = [name for name in members if records.percentage(name) == best]
         if team not in leaders:
             return 0
-        resolved = _resolve(leaders, lambda tied: criteria(tied, choosing_division=True))
+        resolved = _resolve(leaders, lambda tied: criteria(tied, choosing_division=True), exhausted)
         first, reason = resolved[0]
-        return None if reason or len(first) > 1 else int(team == first[0])
+        # In season, clubs level for the division lead after every step all count as leaders.
+        return None if reason or (closing and len(first) > 1) else int(team in first)
 
     def criteria(tied, choosing_division=False):
         h2h = _comparison(tied, lambda team: records.percentage(team, tied))
@@ -137,7 +145,7 @@ def nba_tiebreak(names, records):
         sequence.append(_comparison(tied, records.net_points))
         return sequence
 
-    return _resolve(list(names), criteria)
+    return _resolve(list(names), criteria, exhausted)
 
 
 def _mlb_second_half(tied, records):
@@ -318,6 +326,7 @@ def nfl_tiebreak(names, records, *, closing=True):
 
 COMPLEX_TIEBREAKS = {
     RankingMetric.NBA_TIEBREAK: nba_tiebreak,
+    RankingMetric.NBA_IN_SEASON_TIEBREAK: partial(nba_tiebreak, closing=False),
     RankingMetric.MLB_TIEBREAK: mlb_tiebreak,
     RankingMetric.MLB_IN_SEASON_TIEBREAK: partial(mlb_tiebreak, closing=False),
     RankingMetric.NFL_TIEBREAK: nfl_tiebreak,
