@@ -7,6 +7,7 @@ Used by the matchup streak alert, the P1 pillar and the standings script.
 import logging
 import re
 from collections import defaultdict
+from datetime import datetime
 from itertools import repeat
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -237,6 +238,8 @@ def _finalize_standings_snapshot(
     match_records: Optional[List[Dict[str, object]]],
     carryover=None,
     previous_ranks=None,
+    *,
+    as_of=None,
 ) -> Dict[str, Dict]:
     """Build a standings payload from running stats without mutating them."""
     finalized_stats = {team: dict(stats) for team, stats in team_stats.items()}
@@ -252,10 +255,16 @@ def _finalize_standings_snapshot(
                 stats[key] = stats.get(key, 0) + count
         _finalize_team_stats(stats, profile)
     # Progress is read across the whole competition, before grouping into zones or conferences.
+    season_year = match_records[0].get("season_year") if match_records else None
+    cancelled_games = sum(
+        games for year, effective_at, games in profile.regular_season_cancellations
+        if year == season_year and as_of is not None and as_of >= datetime.fromisoformat(effective_at)
+    )
     completion_ratio, standings_policy = select_standings_policy(
         (stats["games_played"] for stats in finalized_stats.values()),
         number_of_teams=profile.number_of_teams,
         games_per_team=profile.total_regular_season_games,
+        cancelled_games=cancelled_games,
     )
     return build_standings_snapshot(
         finalized_stats, profile, match_records,
@@ -439,6 +448,7 @@ def _match_record_from_row(row, regulation_scores_only: bool) -> Dict[str, Any]:
     record = {
         "event_id": int(row.event_id),
         "season_id": getattr(row, "season_id", None),
+        "season_year": getattr(row, "season_year", None),
         "starts_at": starts_at,
         "available_at": available_at(starts_at, getattr(row, "finished_at", None), getattr(row, "sport", None)),
         "startTimestamp": int(starts_at.timestamp()),
@@ -503,7 +513,7 @@ class HistoricalStandingsCalculator:
                              for step in profile.standings.closing_projection_criteria)
         query_sql = """
             SELECT
-                v.event_id, v.season_id, v.starts_at, v.home_team, v.away_team,
+                v.event_id, v.season_id, v.season_year, v.starts_at, v.home_team, v.away_team,
                 v.home_score, v.away_score, v.winner, v.result_subtype, v.sport, v.finished_at,
                 hp.source AS home_participant_source,
                 hp.source_participant_id AS home_source_participant_id,
@@ -743,6 +753,7 @@ class HistoricalStandingsCalculator:
                 snapshot_matches,
                 carryover,
                 previous_ranks,
+                as_of=cutoff_dt,
             )
 
         return snapshots
@@ -784,7 +795,10 @@ class HistoricalStandingsCalculator:
         previous_ranks = self._previous_season_ranks(
             profile, season_id, season_year, cutoff_timestamp, competition_id, source_unique_tournament_id,
         )
-        standings = _finalize_standings_snapshot(team_stats, profile, match_records, carryover, previous_ranks)
+        standings = _finalize_standings_snapshot(
+            team_stats, profile, match_records, carryover, previous_ranks,
+            as_of=from_unix_timestamp(cutoff_timestamp),
+        )
         league_totals_context = _build_league_totals_context(
             season_id=season_id,
             cutoff_timestamp=cutoff_timestamp,

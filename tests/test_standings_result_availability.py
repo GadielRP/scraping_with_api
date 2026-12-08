@@ -4,13 +4,15 @@ Reported case: Chelsea v Tottenham kicks off at 19:15 and Manchester City v Bour
 18:30, was still being played. Its stored final score must not enter the table at 19:15.
 """
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from modules.standings import calculator as se
-from modules.standings.telegram_report import format_season_standings_title, format_standings_table_for_telegram
+from modules.competition import competition_ids
+from modules.standings.telegram_report import format_completion_ratio, format_season_standings_title, format_standings_table_for_telegram
 from tests.test_standings_timeline import SEASON_ID, _FakeDb
 
 CUTOFF = datetime(2026, 5, 19, 19, 15, tzinfo=timezone.utc)
@@ -134,3 +136,22 @@ def test_nba_standings_report_tracks_season_ids_of_counted_results(monkeypatch):
     assert "NBA | year=2026 | season_ids=100772, 106877" in format_standings_table_for_telegram(
         bundle["standings"], title,
     )
+
+
+def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season():
+    profile = replace(se.get_competition_profile(competition_ids.MLB), number_of_teams=2, total_regular_season_games=2)
+    home, away = "New York Yankees", "Baltimore Orioles"
+    stats = {team: se._create_team_stats("AL") for team in (home, away)}
+    se._apply_game_result(stats, home, away, 3, 0, "1")
+    game = {"home_team": home, "away_team": away, "home_score": 3, "away_score": 0, "season_year": 2026}
+    effective = datetime(2026, 9, 27, 22, 11, tzinfo=timezone.utc)
+
+    before = se._finalize_standings_snapshot(stats, profile, [game], as_of=effective - timedelta(seconds=1))
+    after = se._finalize_standings_snapshot(stats, profile, [game], as_of=effective)
+    other = se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=2025)], as_of=effective)
+
+    assert before[home]["standings_policy"] == other[home]["standings_policy"] == "in_season"
+    assert after[home]["season_completion_ratio"] == 1.0
+    assert after[home]["standings_policy"] == "closing_projection"
+    assert format_completion_ratio(2429 / 2430) == "99.96%"
+    assert format_completion_ratio(1.0) == "100.0%"

@@ -303,6 +303,9 @@ class CompetitionRules:
     discipline: DisciplineRules | None = None
     qualification_sources: QualificationSources | None = None
     fair_play_carryover: CompetitionIdentity | None = None
+    phase_division_grouping: GroupingMethod | None = None
+    # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
+    regular_season_cancellations: tuple[tuple[int, str, int], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "grouping_method", GroupingMethod(self.grouping_method))

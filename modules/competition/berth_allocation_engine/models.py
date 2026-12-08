@@ -121,6 +121,8 @@ class AllocatedBerth:
     table_rank: int | None = None
     tournament_final_evidence: TournamentFinalEvidence | None = None
     berth_type: BerthType = field(kw_only=True)
+    seed: int | None = None
+    ranking_group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

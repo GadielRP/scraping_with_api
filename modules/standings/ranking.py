@@ -100,7 +100,7 @@ def _without_nhl_odd_games(names, records):
 CLOSING_PROJECTION_PERCENT = 100
 
 
-def select_standings_policy(games_played_by_team, *, number_of_teams, games_per_team):
+def select_standings_policy(games_played_by_team, *, number_of_teams, games_per_team, cancelled_games=0):
     """Choose the ranking sequence of one cut from the whole competition's progress.
 
     Returns ``(season_completion_ratio, standings_policy)``. An unknown, non-positive
@@ -111,7 +111,9 @@ def select_standings_policy(games_played_by_team, *, number_of_teams, games_per_
     if (not number_of_teams or not games_per_team or number_of_teams < 1 or games_per_team < 1
             or len(games) > number_of_teams or any(g < 0 or g > games_per_team for g in games)):
         return None, "in_season"
-    expected, played = number_of_teams * games_per_team, sum(games)
+    expected, played = number_of_teams * games_per_team - 2 * cancelled_games, sum(games)
+    if expected <= 0 or played > expected:
+        return None, "in_season"
     closing = played * 100 >= expected * CLOSING_PROJECTION_PERCENT
     return played / expected, "closing_projection" if closing else "in_season"
 

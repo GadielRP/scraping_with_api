@@ -155,7 +155,8 @@ def test_scoped_rank_ranges_keep_their_destination_before_overall_remaining_plac
 
     assert [berth.participant.source_participant_id for berth in outcome.berths] == [2, 5, 1, 3]
     assert [berth.destination for berth in outcome.berths] == [UCL_DEST, UCL_DEST, UEL_DEST, UEL_DEST]
-    assert [berth.table_rank for berth in outcome.berths] == [2, 5, 1, 3]
+    assert [berth.table_rank for berth in outcome.berths] == [2, 2, 1, 3]
+    assert [berth.ranking_group for berth in outcome.berths] == ["north", "south", None, None]
 
 
 def test_interacting_finals_keep_variable_clubs_pending_and_a_stable_table_club():

@@ -48,7 +48,8 @@ def _format_standing_line(team_name: str, stats: Dict) -> str:
 
     if pct is not None and metric in {"WIN_PERCENTAGE", "WINS"}:
         record = f"{wins}W-{losses}L" + (f"-{ties}T" if ties else "")
-        return f"#{pos} {team_name}: .{int(pct * 1000):03d} ({record}) GP:{games} GF:{gf} GA:{ga} DIFF:{gd_str}"
+        percentage = f"{pct:.3f}".removeprefix("0")
+        return f"#{pos} {team_name}: {percentage} ({record}) GP:{games} GF:{gf} GA:{ga} DIFF:{gd_str}"
     if ot_losses > 0:
         return f"#{pos} {team_name}: {pts}pts ({wins}W-{losses}L-{ot_losses}OTL) GP:{games} GF:{gf} GA:{ga} DIFF:{gd_str}"
     line = f"#{pos} {team_name}: {pts}pts ({wins}W-{draws}D-{losses}L, GP:{games}) GF:{gf} GA:{ga} DIFF:{gd_str}"
@@ -71,6 +72,16 @@ def format_season_standings_title(competition_name: str, season_year: int, seaso
     """Identify the season and the provider season IDs represented in its results."""
     ids = ", ".join(map(str, season_ids)) or "none"
     return f"{competition_name} | year={season_year} | season_ids={ids}"
+
+
+def format_completion_ratio(ratio: float | None) -> str:
+    if ratio is None:
+        return "n/a"
+    label = f"{ratio:.1%}"
+    if ratio < 1.0 and label == "100.0%":
+        precise = f"{ratio:.2%}"
+        return "menos del 100%" if precise == "100.00%" else precise
+    return label
 
 
 def format_standings_table_for_telegram(
@@ -187,8 +198,8 @@ def format_berth_allocation_for_telegram(
     allocation, title: str, *, relegated=(), relegation_projected: bool = False,
 ) -> str:
     """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
-    by_destination: Dict[str, List[str]] = {}
-    by_phase: Dict[str, List[str]] = {}
+    by_destination: Dict[str, List[tuple[int | None, str]]] = {}
+    by_phase: Dict[str, List[tuple[int | None, str]]] = {}
     for berth in allocation.berths:
         destination = berth.destination
         competition = destination.destination_competition_identity
@@ -198,8 +209,11 @@ def format_berth_allocation_for_telegram(
         stage = destination.destination_round or destination.destination_phase
         if stage:
             label += f" ({stage})"
+        if berth.ranking_group:
+            label += f" · {html.escape(berth.ranking_group.upper())}"
         source = html.escape(berth.source.competition_name or "torneo")
         holder = berth.participant
+        position = berth.table_rank
         if berth.resolution is BerthResolution.UNAWARDED:
             line = f"sin plaza · {source}"
             final = berth.tournament_final_evidence
@@ -207,11 +221,15 @@ def format_berth_allocation_for_telegram(
                 line += f" ({html.escape(final.winner.source_participant_name)})"
         elif holder is None:
             line = f"pendiente · {source}: {html.escape(str(berth.issue or berth.resolution))}"
-            if berth.berth_type is BerthType.PHASE:
-                line = f"#{berth.table_rank} {line}"
+            if berth.seed is not None:
+                line = f"Sembrado {berth.seed} · {line}"
+            elif berth.berth_type is BerthType.PHASE and position is not None:
+                line = f"Puesto {position} · {line}"
         else:
             name = html.escape(holder.source_participant_name or f"#{holder.source_participant_id}")
-            line = f"#{berth.table_rank} {name}" if berth.table_rank is not None else name
+            line = f"#{position} {name}" if position is not None else name
+            if berth.seed is not None:
+                line += f" · sembrado {berth.seed}"
             if berth.berth_type is BerthType.TOURNAMENT:
                 line += f" · {source}"
             if berth.resolution is BerthResolution.CONFIRMED:
@@ -219,7 +237,7 @@ def format_berth_allocation_for_telegram(
             elif berth.issue:
                 line += f" ({html.escape(str(berth.issue))})"
         sections = by_phase if berth.berth_type is BerthType.PHASE else by_destination
-        sections.setdefault(label, []).append(line)
+        sections.setdefault(label, []).append((position, line))
 
     heading = (
         f"PLAZAS PARA {allocation.destination_season_year}"
@@ -229,12 +247,12 @@ def format_berth_allocation_for_telegram(
         f"{heading}: <b>{html.escape(title)}</b>\n"
         "✓ confirmada · sin marca: proyectada\n"
     )
-    for label, lines in by_destination.items():
-        message += f"\n<b>{label}</b>\n" + "\n".join(lines) + "\n"
-    if by_destination and by_phase:
-        message += "\n<b>FASES DE ESTA TEMPORADA</b>\n"
-    for label, lines in by_phase.items():
-        message += f"\n<b>{label}</b>\n" + "\n".join(lines) + "\n"
+    for sections in (by_destination, by_phase):
+        if sections is by_phase and by_destination and by_phase:
+            message += "\n<b>FASES DE ESTA TEMPORADA</b>\n"
+        for label, rows in sections.items():
+            ordered = sorted(rows, key=lambda row: (row[0] is None, row[0]))
+            message += f"\n<b>{label}</b>\n" + "\n".join(line for _, line in ordered) + "\n"
     if relegated:
         heading = "DESCENSO (proyección)" if relegation_projected else "DESCENSO"
         message += f"\n<b>{heading}</b>\n"
@@ -262,7 +280,7 @@ def send_berth_allocation_debug(
         shared = profile.qualification_sources.shared_table
         if shared is not None:
             completion, _ = select_aggregate_standings_policy(shared, (row.games_played for row in allocation.table))
-    completion_label = "n/a" if completion is None else f"{completion:.1%}"
+    completion_label = format_completion_ratio(completion)
     message = format_berth_allocation_for_telegram(
         allocation, f"{title} | completion={completion_label}",
         relegated=direct_relegation_table_rows(profile, current_standings) if profile is not None else (),

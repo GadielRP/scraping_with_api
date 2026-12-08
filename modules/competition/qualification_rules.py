@@ -1,7 +1,7 @@
 """Turn a profile's objectives and tournament berths into engine rules.
 
 Objectives define berths earned from the table. Sources add berths earned
-elsewhere and can declare a shared table. Phase berths keep their own rank ranges.
+elsewhere and can declare a shared table. Phase berths keep their selection rules.
 """
 
 from modules.competition.berth_allocation_engine.models import QualificationRules, TableBerthRule
@@ -36,11 +36,19 @@ def build_qualification_rules(profile: CompetitionRules) -> QualificationRules |
         TableBerthRule(rule.qualification_destination, places, rule.rank_selection)
         for rule in objectives if (places := _table_places(rule))
     )
+    phase_methods = {SelectionMethod.RANK_RANGE}
+    if profile.phase_division_grouping is not None:
+        phase_methods.update((SelectionMethod.DIVISION_WINNERS, SelectionMethod.BEST_REMAINING))
     phase_berths = tuple(
-        TableBerthRule(rule.qualification_destination, selection.rank_end - selection.rank_start + 1, selection)
+        TableBerthRule(
+            rule.qualification_destination,
+            selection.rank_end - selection.rank_start + 1 if selection.selection_method == SelectionMethod.RANK_RANGE
+            else selection.places,
+            selection,
+        )
         for rule in objectives
         if rule.objective_type == ObjectiveType.PHASE_QUALIFICATION and rule.status == RuleStatus.CONFIGURED
-        and (selection := rule.rank_selection).selection_method == SelectionMethod.RANK_RANGE
+        and (selection := rule.rank_selection).selection_method in phase_methods
         and selection.aggregation_scope == AggregationScope.TOURNAMENT
     )
     tournament_berths = config.tournament_berths if config is not None else ()

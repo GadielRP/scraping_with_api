@@ -31,6 +31,7 @@ from modules.competition.rule_terms import (
     Finalist,
     RankingIssue,
     RankingScope,
+    SelectionMethod,
     TournamentFinalStatus,
 )
 from modules.competition.standings_rows import TableRow
@@ -45,11 +46,19 @@ class StandingRow(Protocol):
     def ranking_reason(self) -> RankingIssue | BerthIssue | None: ...
 
 
-def allocate_phase_berths(rules, standings_by_scope, profile_identity):
-    """Project exact positions in the current tournament, independent of external berths."""
+def allocate_phase_berths(rules, standings_by_scope, profile_identity, *, rank_pool=None, season_complete=False):
+    """Assign phase berths from rank ranges or from divisional and remaining pools."""
     berths = []
+    division_leaders = {
+        row.participant for row in standings_by_scope.get(RankingScope.DIVISION, ()) if row.rank == 1
+    }
+    selected = defaultdict(set)
+    seed_counts = defaultdict(int)
+    pending_winners = set()
     for rule in rules:
         selection = rule.rank_selection
+        method = selection.selection_method
+        seeded = method != SelectionMethod.RANK_RANGE
         groups = defaultdict(list)
         for row in standings_by_scope.get(selection.ranking_scope, ()):
             if selection.ranking_scope == RankingScope.GLOBAL:
@@ -61,22 +70,46 @@ def allocate_phase_berths(rules, standings_by_scope, profile_identity):
         destination = rule.destination
         if destination.destination_competition_identity is None:
             destination = replace(destination, destination_competition_identity=profile_identity)
-        for rows in groups.values():
+        group_tables = sorted(groups.items(), key=lambda item: item[0] or "") if seeded else groups.items()
+        for group, rows in group_tables:
             if selection.group_size is not None and len(rows) != selection.group_size:
                 continue
-            for rank in range(selection.rank_start, selection.rank_end + 1):
-                row = rows[rank - 1] if rank <= len(rows) else None
+            key = (selection.ranking_scope, group)
+            original_ranks = {row.participant: row.rank for row in rows}
+            ranked = rows
+            if method == SelectionMethod.DIVISION_WINNERS:
+                candidates = [row for row in rows if row.participant in division_leaders]
+                if len(candidates) == rule.places:
+                    selected[key].update(row.participant for row in candidates)
+                    ranked = rank_pool(candidates) if rank_pool else ()
+                else:
+                    pending_winners.add(key)
+                    ranked = ()
+            elif method == SelectionMethod.BEST_REMAINING:
+                candidates = [row for row in rows if row.participant not in selected[key]]
+                ranked = rank_pool(candidates) if rank_pool and key not in pending_winners else ()
+            offset = seed_counts[key] if method == SelectionMethod.BEST_REMAINING else 0
+            ranks = range(selection.rank_start or 1, (selection.rank_end or rule.places) + 1)
+            for rank in ranks:
+                row = ranked[rank - 1] if rank <= len(ranked) else None
                 club = row.participant if row is not None and row.rank == rank else None
                 issue = None if club is not None else (
                     row.ranking_reason or BerthIssue.RANKING_UNRESOLVED if row is not None
                     else BerthIssue.INSUFFICIENT_ELIGIBLE_PARTICIPANTS
                 )
+                if method == SelectionMethod.BEST_REMAINING and club is not None:
+                    selected[key].add(club)
+                table_rank = original_ranks[club] if seeded and club is not None else None
                 berths.append(AllocatedBerth(
                     destination=destination, source=profile_identity, participant=club,
-                    berth_type=BerthType.PHASE, table_rank=rank,
-                    resolution=BerthResolution.PROJECTED if club is not None else BerthResolution.UNRESOLVED,
-                    issue=issue,
+                    berth_type=BerthType.PHASE,
+                    table_rank=table_rank if seeded else rank,
+                    resolution=(BerthResolution.UNRESOLVED if club is None else BerthResolution.CONFIRMED
+                                if seeded and season_complete else BerthResolution.PROJECTED),
+                    issue=issue, seed=rank + offset if seeded else None, ranking_group=group,
                 ))
+            if seeded:
+                seed_counts[key] = max(seed_counts[key], offset + ranks[-1])
     return tuple(berths)
 
 
@@ -288,7 +321,7 @@ def _allocate_berths(
         )
     table_pending_issue = None
 
-    def record_berth(destination, club, *, source, berth_type, resolution, issue=None, final_evidence=None):
+    def record_berth(destination, club, *, source, berth_type, resolution, issue=None, final_evidence=None, scoped_row=None):
         if club is not None:
             available.discard(club)
             held.add(club)
@@ -301,8 +334,9 @@ def _allocate_berths(
             berth_type=berth_type,
             resolution=resolution,
             issue=issue,
-            table_rank=ranks.get(club) if club is not None else None,
+            table_rank=scoped_row.rank if scoped_row is not None else ranks.get(club),
             tournament_final_evidence=final_evidence,
+            ranking_group=scoped_row.ranking_group if scoped_row is not None else None,
         ))
 
     def award_from_table(destination, *, source, berth_type, table_rule=None, issue=None, final_evidence=None):
@@ -314,18 +348,17 @@ def _allocate_berths(
                     and selection.ranking_scope not in (scoped_standings or {})):
                 table_pending_issue = RankingIssue.MISSING_GROUP_MEMBERSHIP
             else:
-                row = next((candidate for candidate in scoped_candidates.get(table_rule, ())
-                            if candidate.participant in available
-                            and candidate.participant not in liga_mx_finalists), None)
-                if row is None:
-                    row = next(ranked_candidates, None)
+                scoped_row = next((candidate for candidate in scoped_candidates.get(table_rule, ())
+                                   if candidate.participant in available
+                                   and candidate.participant not in liga_mx_finalists), None)
+                row = scoped_row if scoped_row is not None else next(ranked_candidates, None)
                 if row is None:
                     table_pending_issue = BerthIssue.INSUFFICIENT_ELIGIBLE_PARTICIPANTS
                 elif row.rank is None:
                     table_pending_issue = row.ranking_reason or BerthIssue.RANKING_UNRESOLVED
                 else:
                     record_berth(destination, row.participant, source=source, berth_type=berth_type, issue=issue, final_evidence=final_evidence,
-                                 resolution=BerthResolution.PROJECTED)
+                                 resolution=BerthResolution.PROJECTED, scoped_row=scoped_row)
                     return
         record_berth(destination, None, source=source, berth_type=berth_type, resolution=BerthResolution.UNRESOLVED,
                      issue=table_pending_issue, final_evidence=final_evidence)

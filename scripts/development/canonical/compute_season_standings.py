@@ -31,6 +31,7 @@ from infrastructure.persistence.repositories.competition_repository import (
 from modules.competition import competition_ids
 from modules.competition.competition_identity import CompetitionIdentity
 from modules.standings.telegram_report import (
+    format_completion_ratio,
     format_annual_standings_table_for_telegram,
     format_berth_allocation_for_telegram,
     format_season_standings_title,
@@ -49,7 +50,7 @@ from modules.pillars.pillar_1_team_structure.qualification_preparation import pr
 
 
 def _policy_label(policy, ratio):
-    return f"policy={policy} completion={'n/a' if ratio is None else f'{ratio:.1%}'}"
+    return f"policy={policy} completion={format_completion_ratio(ratio)}"
 
 
 def _matching_competitions(session, value):

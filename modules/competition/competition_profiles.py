@@ -1131,13 +1131,28 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         reference_season="2026",
         number_of_teams=30,
         total_regular_season_games=162,
+        # Confirmed by 18:11 EDT: https://www.cbsnews.com/baltimore/news/orioles-yankees-regular-season-finale-canceled-rain/
+        regular_season_cancellations=((2026, "2026-09-27T22:11:00+00:00", 1),),
+        phase_division_grouping=GroupingMethod.MLB_DIVISION,
         objectives=(
             create_phase_qualification_rule(
+                start=1, end=2,
                 path=QualificationPath.DIRECT,
                 scope=RankingScope.LEAGUE,
                 selection_method=SelectionMethod.DIVISION_WINNERS,
                 places=3,
                 destination_phase=DestinationPhase.PLAYOFFS,
+                destination_round=DestinationRound.DIVISION_SERIES,
+                destination_competition_identity=competition_ids.MLB_POSTSEASON,
+            ),
+            create_phase_qualification_rule(
+                start=3, end=3,
+                path=QualificationPath.DIRECT,
+                scope=RankingScope.LEAGUE,
+                selection_method=SelectionMethod.DIVISION_WINNERS,
+                places=3,
+                destination_phase=DestinationPhase.PLAYOFFS,
+                destination_round=DestinationRound.WILD_CARD_SERIES,
                 destination_competition_identity=competition_ids.MLB_POSTSEASON,
             ),
             create_phase_qualification_rule(
@@ -1147,6 +1162,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
                 selection_method=SelectionMethod.BEST_REMAINING,
                 places=3,
                 destination_phase=DestinationPhase.PLAYOFFS,
+                destination_round=DestinationRound.WILD_CARD_SERIES,
                 destination_competition_identity=competition_ids.MLB_POSTSEASON,
             ),
         ),

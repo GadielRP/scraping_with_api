@@ -20,6 +20,7 @@ from modules.competition.berth_allocation_engine.models import BerthAllocation
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.competition_identity import CompetitionIdentity
+from modules.competition.competition_group_memberships import get_team_group
 from modules.competition.competition_profiles import apply_european_performance_spot
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
@@ -32,7 +33,7 @@ from modules.competition.rule_terms import (
     SelectionMethod,
     TournamentFinalStatus,
 )
-from modules.competition.standings_rows import annual_table_rows, table_rows
+from modules.competition.standings_rows import annual_table_rows, standing_identity, table_rows
 from shared.temporal import as_utc, utc_now
 
 logger = logging.getLogger(__name__)
@@ -122,17 +123,41 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
     if rules.phase_berths and current_standings:
         metadata = next(iter(current_standings.values()))
         match_records = (getattr(streak, "league_totals_context", None) or {}).get("matches")
+        policy = metadata.get("standings_policy", "in_season")
+        completion = metadata.get("season_completion_ratio")
         phase_tables = {}
         for scope in {rule.rank_selection.ranking_scope for rule in rules.phase_berths}:
             snapshot = current_standings
             if scope != RankingScope.GLOBAL or profile.grouping_method != GroupingMethod.LEAGUE_WIDE:
                 snapshot = build_standings_snapshot(
                     current_standings, profile, match_records, ranking_scope=scope,
-                    standings_policy=metadata.get("standings_policy", "in_season"),
-                    season_completion_ratio=metadata.get("season_completion_ratio"),
+                    standings_policy=policy, season_completion_ratio=completion,
                 )
             phase_tables[scope] = table_rows(snapshot) or ()
-        phases = allocate_phase_berths(rules.phase_berths, phase_tables, profile_identity)
+        rank_pool = None
+        if profile.phase_division_grouping is not None:
+            division_input = {
+                name: dict(stats, division=get_team_group(name, profile.phase_division_grouping))
+                for name, stats in current_standings.items()
+            }
+            division_snapshot = build_standings_snapshot(
+                division_input, profile, match_records, ranking_scope=RankingScope.DIVISION,
+                standings_policy=policy, season_completion_ratio=completion,
+            )
+            phase_tables[RankingScope.DIVISION] = table_rows(division_snapshot) or ()
+            names = {standing_identity(stats, name): name for name, stats in current_standings.items()}
+
+            def rank_pool(rows):
+                candidates = {names[row.participant]: current_standings[names[row.participant]] for row in rows}
+                return table_rows(build_standings_snapshot(
+                    candidates, profile, match_records, ranking_scope=RankingScope.GLOBAL,
+                    standings_policy=policy, season_completion_ratio=completion,
+                )) or ()
+
+        phases = allocate_phase_berths(
+            rules.phase_berths, phase_tables, profile_identity, rank_pool=rank_pool,
+            season_complete=completion == 1.0,
+        )
     phase_allocation = BerthAllocation(season_year, phases) if phases else None
     if not (rules.table_berths or rules.tournament_berths):
         return replace(competition, berth_allocation=phase_allocation)

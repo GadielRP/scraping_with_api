@@ -23,6 +23,7 @@ from modules.competition.competitive_rules import QualificationSources
 from modules.competition.final_outcome import TournamentFinalEvidence, ParticipantIdentity, decisive_winner
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.standings_rows import table_rows
+from modules.pillars.context import build_competition_context
 from modules.pillars.mining.serialization import to_json_value
 from modules.pillars.pillar_1_team_structure import qualification_preparation
 from modules.standings import telegram_report
@@ -194,7 +195,8 @@ def test_mls_qualification_keeps_conference_leaders_and_reallocates_overlaps(
     ]
     assert all(berth.destination.destination_competition_identity == ids.CONCACAF_CHAMPIONS_CUP
                for berth in outcome.berths)
-    assert next(berth for berth in outcome.berths if berth.participant == identity(6)).table_rank == 6
+    western_berth = next(berth for berth in outcome.berths if berth.participant == identity(6))
+    assert (western_berth.table_rank, western_berth.ranking_group) == (1, "western")
     assert outcome.berths[0].resolution == (
         BerthResolution.UNRESOLVED if cup_winner is None else BerthResolution.CONFIRMED
     )
@@ -839,3 +841,45 @@ def test_a_profile_cannot_repeat_a_tournament():
     berth, = BASE.qualification_sources.tournament_berths
     with pytest.raises(ValueError, match="only one berth per destination"):
         QualificationSources(tournament_berths=(berth, berth))
+
+
+def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
+    leagues = {
+        "AL": ("Tampa Bay Rays", "New York Yankees", "Boston Red Sox", "Cleveland Guardians",
+               "Chicago White Sox", "Houston Astros", "Texas Rangers"),
+        "NL": ("Milwaukee Brewers", "Los Angeles Dodgers", "Atlanta Braves", "San Diego Padres",
+               "Chicago Cubs", "Philadelphia Phillies", "Arizona Diamondbacks"),
+    }
+    standings = {
+        name: {"group": league, "wins": 100 - rank, "points": 100 - rank, "games_played": 162,
+               "season_completion_ratio": 1.0, "standings_policy": "closing_projection",
+               "participant_identity": identity(index * 10 + rank)}
+        for index, (league, names) in enumerate(leagues.items(), start=1)
+        for rank, name in enumerate(names, start=1)
+    }
+    competition = Competition(
+        competition_id=129, source="sofascore",
+        source_unique_tournament_id=11205, source_tournament_id=None,
+        display_name="MLB", canonical_name="MLB",
+    )
+    context = replace(build_competition_context(competition), competitive_rules=COMPETITION_PROFILES[ids.MLB])
+    event = SimpleNamespace(season_year=2026)
+    streak = SimpleNamespace(current_standings=standings)
+    outcome = qualification_preparation.prepare_qualification(event, context, streak, as_of=NOW)
+    berths = outcome.berth_allocation.berths
+    assert {b.resolution for b in berths} == {BerthResolution.CONFIRMED}
+    assert [(b.seed, b.participant.source_participant_name) for b in berths if b.ranking_group == "al"] == [
+        (1, "Tampa Bay Rays"), (2, "Cleveland Guardians"), (3, "Houston Astros"),
+        (4, "New York Yankees"), (5, "Boston Red Sox"), (6, "Chicago White Sox"),
+    ]
+    assert [b.participant.source_participant_name for b in berths if b.ranking_group == "nl"] == list(leagues["NL"][:6])
+    assert all(b.destination.destination_round == ("DIVISION_SERIES" if b.seed <= 2 else "WILD_CARD_SERIES") for b in berths)
+    assert next(b.table_rank for b in berths if b.participant.source_participant_name == "Houston Astros") == 6
+    report = format_berth_allocation_for_telegram(outcome.berth_allocation, "MLB")
+    wild_card_al = report.split("<b>MLB Postseason (WILD_CARD_SERIES) · AL</b>\n", 1)[1]
+    assert wild_card_al.split("\n\n", 1)[0].splitlines() == [
+        "#2 New York Yankees · sembrado 4 ✓",
+        "#3 Boston Red Sox · sembrado 5 ✓",
+        "#5 Chicago White Sox · sembrado 6 ✓",
+        "#6 Houston Astros · sembrado 3 ✓",
+    ]
