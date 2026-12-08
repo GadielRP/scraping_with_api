@@ -843,6 +843,11 @@ def test_a_profile_cannot_repeat_a_tournament():
         QualificationSources(tournament_berths=(berth, berth))
 
 
+def test_division_winner_objectives_cannot_omit_the_division_grouping():
+    with pytest.raises(ValueError, match="phase_division_grouping"):
+        replace(COMPETITION_PROFILES[ids.NFL], phase_division_grouping=None)
+
+
 def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
     leagues = {
         "AL": ("Tampa Bay Rays", "New York Yankees", "Boston Red Sox", "Cleveland Guardians",

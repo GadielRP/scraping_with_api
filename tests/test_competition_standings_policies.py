@@ -266,6 +266,32 @@ def test_nfl_same_division_tie_uses_division_record_after_split_h2h():
     assert ordered == [buffalo, miami]
 
 
+def test_nfl_in_season_continues_past_common_games_to_strength_of_victory():
+    houston, las_vegas = "Houston Texans", "Las Vegas Raiders"
+    # Different divisions, no meeting, equal conference record and fewer than four common games.
+    games = [_game(las_vegas, "Jacksonville Jaguars", 21, 20), _game(houston, "Denver Broncos", 21, 20),
+             _game("Jacksonville Jaguars", "Tennessee Titans", 21, 20)]
+    ordered, positions = _rank_games(5153, [houston, las_vegas], games, standings_policy="in_season")
+    assert ordered == [las_vegas, houston]
+    assert (positions[las_vegas]["position"], positions[houston]["position"]) == (1, 2)
+
+
+def test_nfl_conference_table_lists_division_leaders_before_better_records():
+    from modules.standings.calculator import build_standings_snapshot
+    kansas_city, las_vegas, jacksonville = "Kansas City Chiefs", "Las Vegas Raiders", "Jacksonville Jaguars"
+    games = [_game(kansas_city, las_vegas, 21, 20), _game(las_vegas, kansas_city, 20, 21),
+             _game(las_vegas, jacksonville, 21, 20)]
+    profile = get_competition_profile(5153)
+    stats = {team: dict(_create_team_stats(None), group="AFC") for team in (kansas_city, las_vegas, jacksonville)}
+    for game in games:
+        _apply_game_result(stats, **game)
+    for row in stats.values():
+        _finalize_team_stats(row, profile)
+    table = build_standings_snapshot(stats, profile, games)
+    # Jacksonville (0-1) leads the South, so it is seeded ahead of Las Vegas (1-2).
+    assert sorted(table, key=lambda team: table[team]["rank"]) == [kansas_city, jacksonville, las_vegas]
+
+
 def test_nfl_multidivision_tie_eliminates_lower_division_club_before_sweep():
     baltimore, buffalo, miami, houston = "Baltimore Ravens", "Buffalo Bills", "Miami Dolphins", "Houston Texans"
     games = [_game(baltimore, buffalo, 21, 20), _game(baltimore, houston, 21, 20),

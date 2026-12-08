@@ -299,7 +299,9 @@ NFL = _standings(
     "NFL", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.NFL_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.NFL_TIEBREAK),),
     record_percentage=True,
-    note="Division and multi-division procedures preserve division seeding and restart after each selected club. In season the branch stops at the common-game record; net touchdowns and official draws require additional data.",
+    note="Division and multi-division procedures preserve division seeding and restart after each selected club. "
+         "In season every step runs on current records and a tie level after net points is shared; "
+         "at the close net touchdowns and official draws require additional data.",
 )
 
 CBA = _standings(

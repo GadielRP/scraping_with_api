@@ -221,8 +221,8 @@ def mlb_tiebreak(names, records, *, closing=True):
 def nfl_tiebreak(names, records, *, closing=True):
     """Division and wild-card procedures; advance one club, then restart.
 
-    In season the branch stops after head-to-head and the division, conference and
-    common-game records; the strength, ranking and net-point steps are closing steps.
+    In season every step runs on the current records, as in the published standings;
+    a tie still level after net points is shared, since net touchdowns are not stored.
     """
     exhausted = OFFICIAL_TIEBREAK_UNRESOLVED if closing else None
     def division(team):
@@ -270,8 +270,6 @@ def nfl_tiebreak(names, records, *, closing=True):
             sequence.append(conf_metric)
             if all(len(records.against(team, common)) >= 4 for team in tied):
                 sequence.append(common_metric)
-        if not closing:
-            return sequence
         sequence.extend((
             _comparison(tied, lambda team: opponent_strength(team, True)),
             _comparison(tied, lambda team: opponent_strength(team, False)),
@@ -279,8 +277,9 @@ def nfl_tiebreak(names, records, *, closing=True):
             _comparison(tied, lambda team: combined_rank(team, False)),
             _comparison(tied, lambda team: records.net_points(team, common if same_division else records.members(GroupingMethod.NFL_CONFERENCE, conference(team)))),
             _comparison(tied, records.net_points),
-            _unavailable(RankingIssue.MISSING_NET_TOUCHDOWNS),
         ))
+        if closing:
+            sequence.append(_unavailable(RankingIssue.MISSING_NET_TOUCHDOWNS))
         return sequence
 
     def one_at_a_time(tied):

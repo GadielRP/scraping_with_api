@@ -304,6 +304,8 @@ class CompetitionRules:
     qualification_sources: QualificationSources | None = None
     fair_play_carryover: CompetitionIdentity | None = None
     phase_division_grouping: GroupingMethod | None = None
+    # The published table of each group lists its division leaders first (e.g. NFL conference seeds).
+    division_seeded_table: bool = False
     # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
     regular_season_cancellations: tuple[tuple[int, str, int], ...] = ()
 
@@ -313,3 +315,7 @@ class CompetitionRules:
             raise ValueError("competition size must exceed one")
         if self.total_regular_season_games is not None and self.total_regular_season_games <= 0:
             raise ValueError("competition duration must be positive")
+        if self.phase_division_grouping is None and (self.division_seeded_table or any(
+            rule.rank_selection.selection_method == SelectionMethod.DIVISION_WINNERS for rule in self.objectives or ()
+        )):
+            raise ValueError("division-winner objectives and seeded tables require phase_division_grouping")

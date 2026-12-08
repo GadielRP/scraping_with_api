@@ -86,6 +86,36 @@ def create_phase_qualification_rule(
     )
 
 
+def create_division_seeded_playoff_rules(
+    *,
+    scope: RankingScope,
+    division_winners: int,
+    wild_cards: int,
+    bye_seeds: int,
+    bye_round: DestinationRound,
+    first_round: DestinationRound,
+    destination_competition_identity: CompetitionIdentity,
+) -> tuple[ObjectiveRule, ...]:
+    """Division winners take the first seeds of each ``scope`` group and the best remaining clubs the wild cards.
+
+    Seeds 1..``bye_seeds`` enter ``bye_round``; every other seed enters ``first_round``.
+    The profile declares the divisions with ``phase_division_grouping``.
+    """
+    common = dict(
+        path=QualificationPath.DIRECT, scope=scope, destination_phase=DestinationPhase.PLAYOFFS,
+        destination_competition_identity=destination_competition_identity,
+    )
+    winners = dict(common, selection_method=SelectionMethod.DIVISION_WINNERS, places=division_winners)
+    return (
+        create_phase_qualification_rule(1, bye_seeds, destination_round=bye_round, **winners),
+        create_phase_qualification_rule(bye_seeds + 1, division_winners, destination_round=first_round, **winners),
+        create_phase_qualification_rule(
+            selection_method=SelectionMethod.BEST_REMAINING, places=wild_cards, destination_round=first_round,
+            note="Wild Card places selected from the best remaining eligible teams.", **common,
+        ),
+    )
+
+
 def create_division_retention_rule(
     start: int | None = None,
     end: int | None = None,
@@ -1134,37 +1164,10 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         # Confirmed by 18:11 EDT: https://www.cbsnews.com/baltimore/news/orioles-yankees-regular-season-finale-canceled-rain/
         regular_season_cancellations=((2026, "2026-09-27T22:11:00+00:00", 1),),
         phase_division_grouping=GroupingMethod.MLB_DIVISION,
-        objectives=(
-            create_phase_qualification_rule(
-                start=1, end=2,
-                path=QualificationPath.DIRECT,
-                scope=RankingScope.LEAGUE,
-                selection_method=SelectionMethod.DIVISION_WINNERS,
-                places=3,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_round=DestinationRound.DIVISION_SERIES,
-                destination_competition_identity=competition_ids.MLB_POSTSEASON,
-            ),
-            create_phase_qualification_rule(
-                start=3, end=3,
-                path=QualificationPath.DIRECT,
-                scope=RankingScope.LEAGUE,
-                selection_method=SelectionMethod.DIVISION_WINNERS,
-                places=3,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_round=DestinationRound.WILD_CARD_SERIES,
-                destination_competition_identity=competition_ids.MLB_POSTSEASON,
-            ),
-            create_phase_qualification_rule(
-                path=QualificationPath.DIRECT,
-                note="Wild Card places selected from the best remaining eligible teams.",
-                scope=RankingScope.LEAGUE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=3,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_round=DestinationRound.WILD_CARD_SERIES,
-                destination_competition_identity=competition_ids.MLB_POSTSEASON,
-            ),
+        objectives=create_division_seeded_playoff_rules(
+            scope=RankingScope.LEAGUE, division_winners=3, wild_cards=3, bye_seeds=2,
+            bye_round=DestinationRound.DIVISION_SERIES, first_round=DestinationRound.WILD_CARD_SERIES,
+            destination_competition_identity=competition_ids.MLB_POSTSEASON,
         ),
         standings=standings_policies.MLB,
         scoring=WINS_SCORING,
@@ -1176,24 +1179,12 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         reference_season="2026",
         number_of_teams=32,
         total_regular_season_games=17,
-        objectives=(
-            create_phase_qualification_rule(
-                path=QualificationPath.DIRECT,
-                scope=RankingScope.CONFERENCE,
-                selection_method=SelectionMethod.DIVISION_WINNERS,
-                places=4,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_competition_identity=competition_ids.NFL_PLAYOFFS,
-            ),
-            create_phase_qualification_rule(
-                path=QualificationPath.DIRECT,
-                note="Wild Card places selected from the best remaining eligible teams.",
-                scope=RankingScope.CONFERENCE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=3,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_competition_identity=competition_ids.NFL_PLAYOFFS,
-            ),
+        phase_division_grouping=GroupingMethod.NFL_DIVISION,
+        division_seeded_table=True,  # NFL.com conference RANK: division leaders 1-4, then the rest.
+        objectives=create_division_seeded_playoff_rules(
+            scope=RankingScope.CONFERENCE, division_winners=4, wild_cards=3, bye_seeds=1,
+            bye_round=DestinationRound.DIVISIONAL_ROUND, first_round=DestinationRound.WILD_CARD_ROUND,
+            destination_competition_identity=competition_ids.NFL_PLAYOFFS,
         ),
         standings=standings_policies.NFL,
         scoring=NFL_SCORING,

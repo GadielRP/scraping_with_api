@@ -29,7 +29,7 @@ from modules.discipline.contracts import IncidentType
 from modules.discipline.policies import accumulate_football_fair_play
 from .telegram_report import format_standings_table_for_telegram
 from modules.competition.competition_group_memberships import get_team_group
-from .ranking import normalize_result_subtype, rank_standings, select_standings_policy
+from .ranking import normalize_result_subtype, rank_division_seeded, rank_standings, select_standings_policy
 
 logger = logging.getLogger(__name__)
 FOOTBALL_CARD_STATS = (("yellow_cards", "yellow_card"), ("red_cards", "red_card"))
@@ -292,8 +292,11 @@ def build_standings_snapshot(
             group_name = None if profile.grouping_method == GroupingMethod.LEAGUE_WIDE else stats.get("group") or "UNKNOWN"
         grouped_teams.setdefault(group_name, []).append((team_name, stats))
 
+    # Division and pooled (global) cuts rank plainly: they choose the leaders and the remaining seeds.
+    seeded = profile.division_seeded_table and ranking_scope not in (RankingScope.DIVISION, RankingScope.GLOBAL)
+    rank = rank_division_seeded if seeded else rank_standings
     for group_name, teams in grouped_teams.items():
-        sorted_teams, positions = rank_standings(
+        sorted_teams, positions = rank(
             teams, profile, match_records, standings_policy=standings_policy,
         )
 

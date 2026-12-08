@@ -137,6 +137,39 @@ def _crosses(boundaries, first_place, size):
     return any(first_place <= boundary < first_place + size - 1 for boundary in boundaries)
 
 
+def rank_division_seeded(items, profile, match_records, *, standings_policy):
+    """Rank a table that lists its division leaders first and then every other club.
+
+    Each division is ranked with the profile's own sequence to find its leader; the
+    leaders and the remaining clubs are then ranked separately. Without one clear
+    leader per division the table keeps the plain order.
+    """
+    rows = dict(items)
+
+    def rank(names):
+        return rank_standings([(name, rows[name]) for name in names], profile, match_records,
+                              standings_policy=standings_policy)
+
+    divisions = defaultdict(list)
+    for name in rows:
+        divisions[get_team_group(name, profile.phase_division_grouping)].append(name)
+    leaders = []
+    for division, names in divisions.items():
+        ordered, positions = rank(names)
+        first = ordered[0][0]
+        if division is None or sum(meta["ranking_order"] == 1 for meta in positions.values()) > 1 \
+                or positions[first]["position"] != 1:
+            return rank(rows)
+        leaders.append(first)
+    ordered, positions = rank(leaders)
+    others, other_positions = rank([name for name in rows if name not in leaders])
+    for meta in other_positions.values():
+        meta["ranking_order"] += len(leaders)
+        if meta["position"] is not None:
+            meta["position"] += len(leaders)
+    return ordered + others, positions | other_positions
+
+
 def rank_standings(items, profile, match_records, *, standings_policy):
     """Evaluate rules in order; missing data stops a tie rather than skipping it.
 
