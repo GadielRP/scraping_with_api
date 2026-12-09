@@ -56,9 +56,7 @@ Un **objeto** es un expediente con campos relacionados. Una **lista** reúne ele
 | `event_id`, `custom_id` | Identidad interna del evento e identidad auxiliar para consultar enfrentamientos. No son puntuaciones. |
 | `home`, `away` | Expedientes del local y visitante: identidades, nombres y fuente. En encuentros sin localía física siguen identificando los dos lados. |
 | `competition` | Identidad y características de la competición. |
-| `number_of_teams` | Número de equipos, utilizado para interpretar posiciones y escalas deportivas. |
-| `total_regular_season_games` | Partidos esperados por equipo en temporada regular; sirve para las ventanas de P1 Totales. |
-| `standings_grouping` | Organización de la clasificación, por ejemplo grupos o una tabla conjunta. |
+| `competitive_rules` | Perfil deportivo de la competición, único lugar donde se configuran el número de equipos, los partidos por equipo de cada edición y la organización de la clasificación. |
 | `season_id`, `season_name`, `season_year` | Identificador, nombre y año de temporada. |
 | `sport`, `country`, `round` | Deporte, país y fase. El recorrido estudiado admite temporada regular, `regular_season`. |
 | `participants_label` / `participants` | Texto de presentación, como «Equipo A vs Equipo B». |

@@ -553,7 +553,7 @@ def calculate_contextual_competitive_cost_engine(
     points_per_win = rules.scoring.maximum_per_game if rules else None
     n_league = _count_valid_standings(current_standings)
     total_season_games = _coerce_int(
-        getattr(competition_context, "total_regular_season_games", None)
+        rules.regular_season_games(event_identity.season_year) if rules else None
     )
     games_played_home = _extract_games_played(home_standing)
     games_played_away = _extract_games_played(away_standing)
@@ -578,10 +578,10 @@ def calculate_contextual_competitive_cost_engine(
         total_season_games, games_played_reference, games_remaining.values(),
     )
     season_applicable = season_status == "ACTIVE"
-    if season_applicable:
-        if rules is None:
-            season_status, season_reason = "INSUFFICIENT_DATA", "MISSING_COMPETITION_RULES"
-        elif rules.objectives is None:
+    if rules is None:
+        season_status, season_reason = "INSUFFICIENT_DATA", "MISSING_COMPETITION_RULES"
+    elif season_applicable:
+        if rules.objectives is None:
             season_status, season_reason = "INSUFFICIENT_DATA", "MISSING_OBJECTIVE_RULES"
         elif rules.standings.primary_metric not in {StandingsMetric.POINTS, StandingsMetric.WINS}:
             season_status, season_reason = "INSUFFICIENT_DATA", "UNSUPPORTED_RANKING_METRIC"
@@ -604,7 +604,7 @@ def calculate_contextual_competitive_cost_engine(
         "max_points_remaining": max_points_remaining,
         "season_applicability": {
             "policy": "late_season_70_percent_v1",
-            "total_season_games_source": "competition.total_regular_season_games",
+            "total_season_games_source": "competitive_rules.regular_season_games(season_year)",
             "minimum_completion_ratio": LATE_SEASON_MIN_COMPLETION_RATIO,
             "completion_ratio": completion_ratio,
             "is_applicable": season_applicable,

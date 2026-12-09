@@ -333,7 +333,7 @@ def test_unresolved_historical_rank_stays_missing_and_aborts_m7(caplog):
         event_id=21080, participants_label="Villarreal vs Sevilla",
         home_team_name="Villarreal", away_team_name="Sevilla",
     )
-    competition = SimpleNamespace(number_of_teams=20)
+    competition = SimpleNamespace(competitive_rules=SimpleNamespace(number_of_teams=20))
     with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="M7 aborted: missing historical opponent rank"):
         calculate_m7_opponent_expectation_engine(analysis, event, competition)
     assert "event_id=21139" in caplog.text

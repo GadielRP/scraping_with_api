@@ -5,7 +5,6 @@ from dataclasses import replace
 
 from modules.competition.competition_profiles import get_competition_profile
 from modules.competition.competition_identity import CompetitionIdentity
-from modules.competition.rule_terms import GroupingMethod
 from modules.pillars.context import CompetitionContext, EventIdentity
 
 logger = logging.getLogger(__name__)
@@ -44,7 +43,7 @@ def resolve_p1_competition_context(
 ) -> CompetitionContext:
     """Resolve current facts by provider identity, with no I/O or season-name parsing.
 
-    Unknown IDs have no sporting configuration; cached DB values are not substitutes.
+    competition_profiles.py is the only sporting configuration: unknown IDs have none.
     """
     identity = None
     if (competition_context.source and competition_context.source_unique_tournament_id is not None
@@ -74,10 +73,7 @@ def resolve_p1_competition_context(
                 event_identity.event_id,
                 identity,
             )
-        return replace(competition_context, competitive_rules=None, number_of_teams=None,
-                       berth_allocation=None,
-                       total_regular_season_games=None, standings_grouping=None,
-                       number_of_teams_source="missing", competition_config_source="missing")
+        return replace(competition_context, competitive_rules=None, berth_allocation=None)
     logger.info(
         "Competition profile selected event_id=%s identity=%s profile_name=%s "
         "reference_season=%s teams=%s regular_season_games=%s standings_policy=%s "
@@ -103,13 +99,4 @@ def resolve_p1_competition_context(
             for rule in (rules.qualification_sources.tournament_berths if rules.qualification_sources else ())
         ],
     )
-    return replace(
-        competition_context,
-        competitive_rules=rules,
-        berth_allocation=None,
-        number_of_teams=rules.number_of_teams,
-        number_of_teams_source="competition_rules",
-        total_regular_season_games=rules.total_regular_season_games,
-        standings_grouping="single_table" if rules.grouping_method == GroupingMethod.LEAGUE_WIDE else "split_tables",
-        competition_config_source="competition_rules",
-    )
+    return replace(competition_context, competitive_rules=rules, berth_allocation=None)

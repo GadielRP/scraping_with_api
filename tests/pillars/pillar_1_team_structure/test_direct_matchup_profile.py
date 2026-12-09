@@ -39,12 +39,6 @@ def _build_event_context():
         unique_slug="la-liga",
         category_id=1,
         category_name="Spain",
-        number_of_teams=20,
-        number_of_teams_source="db_cache",
-        total_regular_season_games=38,
-        standings_grouping="league",
-        competition_config_source="test",
-        has_standings_source_endpoint=True,
     )
     return EventContext(
         event_id=999,

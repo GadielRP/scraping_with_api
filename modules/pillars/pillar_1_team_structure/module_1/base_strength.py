@@ -597,7 +597,6 @@ def _resolve_gd_dynamic_scale(
     streak_analysis: Any,
     home_results: List[Dict],
     away_results: List[Dict],
-    competition_standings_response: Any = None,
     expected_league_size: Optional[int] = None,
 ) -> Tuple[Optional[float], str, int]:
     """Determine the GD dynamic scale using the official v4 chain."""
@@ -619,11 +618,6 @@ def _resolve_gd_dynamic_scale(
 
     current_standings = getattr(streak_analysis, "current_standings", None)
     scale, source, sample_size = _resolve_from_payload(current_standings, "current_standings")
-    if scale is not None:
-        return scale, source, sample_size
-
-    standings_response = competition_standings_response
-    scale, source, sample_size = _resolve_from_payload(standings_response, "standings_response")
     if scale is not None:
         return scale, source, sample_size
 
@@ -769,7 +763,6 @@ def _calculate_gd_edge(
     streak_analysis: Any,
     home_results: List[Dict],
     away_results: List[Dict],
-    competition_standings_response: Any = None,
     expected_league_size: Optional[int] = None,
     debug_mode: bool = False,
 ) -> Tuple[float, Dict[str, Any]]:
@@ -793,7 +786,6 @@ def _calculate_gd_edge(
         streak_analysis,
         home_results,
         away_results,
-        competition_standings_response=competition_standings_response,
         expected_league_size=expected_league_size,
     )
 
@@ -809,8 +801,6 @@ def _calculate_gd_edge(
         _debug_line("Resolving GD Dynamic Scale. Source: %s. Sample size: %s. Expected size: %s", source, sample_size, expected_league_size)
 
         current_standings = getattr(streak_analysis, "current_standings", None)
-        if current_standings is None:
-            current_standings = competition_standings_response
         if current_standings is not None:
             standings_list = _collect_unique_standings(current_standings)
         else:
@@ -1190,7 +1180,7 @@ def _determine_m1_status(
     if scale_source == "incomplete_league_standings":
         return "DEGRADED", "incomplete_league_standings"
 
-    if scale_source in ("standings_response", "results_snapshots"):
+    if scale_source == "results_snapshots":
         return "DEGRADED", "fallback_league_scale"
 
     if gd_raw.get("dynamic_scale") is None:
@@ -1216,11 +1206,10 @@ def calculate_base_strength(
     participants: str = event_identity.participants_label
     competition_id = competition_context.competition_id
     competition_display_name = competition_context.display_name or competition_context.canonical_name
-    competition_number_of_teams = competition_context.number_of_teams
-    competition_number_of_teams_source = competition_context.number_of_teams_source
-    total_regular_season_games = getattr(competition_context, "total_regular_season_games", None)
-    standings_grouping = getattr(competition_context, "standings_grouping", None)
-    competition_config_source = getattr(competition_context, "competition_config_source", None)
+    rules = competition_context.competitive_rules
+    competition_number_of_teams = rules.number_of_teams if rules else None
+    total_regular_season_games = rules.regular_season_games(event_identity.season_year) if rules else None
+    grouping_method = rules.grouping_method.value if rules else None
     expected_league_size = competition_number_of_teams
 
     home_team_name = event_identity.home_team_name
@@ -1254,17 +1243,8 @@ def calculate_base_strength(
             _debug_line("Fuente utilizada: current_standings (Tabla dinámica generada al momento exacto del partido)")
             _standings_list = _collect_unique_standings(_current_standings)
         else:
-            _standings_response = getattr(
-                competition_context,
-                "standings_response",
-                None,
-            )
-            if _standings_response is not None:
-                _debug_line("Fuente utilizada: standings_response (API Fallback)")
-                _standings_list = _collect_unique_standings(_standings_response)
-            else:
-                _debug_line("Fuente utilizada: Reconstrucción desde el historial de partidos (Resultados Fallback)")
-                _standings_list = _gather_full_league_standings_from_results(home_results, away_results)
+            _debug_line("Fuente utilizada: Reconstrucción desde el historial de partidos (Resultados Fallback)")
+            _standings_list = _gather_full_league_standings_from_results(home_results, away_results)
 
         def _sort_key(record):
             rank = _extract_int_field(record, ("rank", "position", "pos"))
@@ -1315,11 +1295,6 @@ def calculate_base_strength(
         streak_analysis,
         home_results,
         away_results,
-        competition_standings_response=getattr(
-            competition_context,
-            "standings_response",
-            None,
-        ),
         expected_league_size=expected_league_size,
         debug_mode=debug_mode,
     )
@@ -1428,10 +1403,8 @@ def calculate_base_strength(
         "competition_id": competition_id,
         "competition_display_name": competition_display_name,
         "competition_number_of_teams": competition_number_of_teams,
-        "competition_number_of_teams_source": competition_number_of_teams_source,
         "total_regular_season_games": total_regular_season_games,
-        "standings_grouping": standings_grouping,
-        "competition_config_source": competition_config_source,
+        "grouping_method": grouping_method,
         "expected_league_size": expected_league_size,
         "home_season_record": home_record,
         "away_season_record": away_record,

@@ -13,6 +13,7 @@ from modules.competition import competition_ids
 from modules.competition.berth_allocation_engine.models import (
     AllocatedBerth, BerthAllocation, QualificationDestination,
 )
+from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.rule_terms import BerthResolution, BerthType
 from modules.pillars.context import CompetitionContext, EventContext, ParticipantContext
@@ -73,12 +74,7 @@ def _event_context() -> EventContext:
             unique_slug="league",
             category_id=1,
             category_name="Country",
-            number_of_teams=20,
-            number_of_teams_source="test",
-            total_regular_season_games=38,
-            standings_grouping="league",
-            competition_config_source="test",
-            has_standings_source_endpoint=True,
+            competitive_rules=COMPETITION_PROFILES[competition_ids.LALIGA],
         ),
         participants_label="Home vs Away",
         round="regular_season",

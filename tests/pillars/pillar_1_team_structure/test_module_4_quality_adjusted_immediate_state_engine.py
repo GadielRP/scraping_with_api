@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from modules.competition import competition_ids
+from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.pillars.context import CompetitionContext, EventContext, ParticipantContext
 from modules.pillars.pillar_1_team_structure.module_4.quality_adjusted_immediate_state_engine import (
     calculate_quality_adjusted_immediate_state_engine,
@@ -13,7 +15,6 @@ from modules.pillars.pillar_1_team_structure.module_4.quality_adjusted_immediate
 
 def _build_event_context(
     *,
-    number_of_teams: int = 20,
     home_name: str = "Celta Vigo",
     away_name: str = "Levante UD",
 ) -> EventContext:
@@ -44,12 +45,7 @@ def _build_event_context(
         unique_slug="la-liga",
         category_id=1,
         category_name="Spain",
-        number_of_teams=number_of_teams,
-        number_of_teams_source="db_cache",
-        total_regular_season_games=38,
-        standings_grouping="league",
-        competition_config_source="test",
-        has_standings_source_endpoint=True,
+        competitive_rules=COMPETITION_PROFILES[competition_ids.LALIGA],
     )
     return EventContext(
         event_id=999,
@@ -224,7 +220,7 @@ def test_m4_celta_levante_blueprint_exact_values():
     assert result.module_name == "Quality-Adjusted Immediate State Engine"
     assert result.raw["engine_profile"] == "quality_adjusted_immediate_state_v2_asymmetric_quality_adjustment"
     assert result.raw["n_liga"] == 20
-    assert result.raw["n_liga_source"] == "competition_context.number_of_teams"
+    assert result.raw["n_liga_source"] == "competitive_rules.number_of_teams"
     assert result.raw["m4_status"] == "ACTIVE"
     assert result.raw["m4_status_reason"] == "active"
     assert result.bias == "AWAY"

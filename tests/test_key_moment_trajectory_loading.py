@@ -74,18 +74,13 @@ def _configure_pipeline(monkeypatch, *, alerts: bool, pillars: bool) -> None:
         "_hydrate_missing_tennis_metadata",
         lambda *_args: None,
     )
-    monkeypatch.setattr(
-        key_moment_evaluation,
-        "flush_missing_standings_endpoints",
-        lambda *_args: None,
-    )
 
 
 def test_trajectory_uses_validated_pillar_payloads_after_alerts(monkeypatch):
     _configure_pipeline(monkeypatch, alerts=True, pillars=True)
     calls = []
 
-    def build_payloads(_scheduler, _plan, _event_ids, _missing_ids):
+    def build_payloads(_scheduler, _plan, _event_ids):
         # Event 2 represents a candidate rejected during normalized context
         # construction. It must never reach the trajectory repository.
         return [{"event_id": 1, "odds_trajectory": []}]
@@ -147,7 +142,7 @@ def test_alert_only_pipeline_does_not_load_trajectory(monkeypatch):
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, _event_ids, _missing_ids: [
+        lambda _scheduler, _plan, _event_ids: [
             {"event_id": 1, "odds_trajectory": []}
         ],
     )
@@ -197,7 +192,7 @@ def test_pillar_pipeline_execution_moments_gate(monkeypatch):
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, _event_ids, _missing_ids: [
+        lambda _scheduler, _plan, _event_ids: [
             _pillar_context(1, 30),
             _pillar_context(2, 0),
         ],

@@ -110,7 +110,7 @@ Each match record must supply:
     opponent_score    : float (points scored by the opponent)
     startTimestamp    : int   (Unix timestamp, used for recency ordering)
 
-League size (n_liga) comes only from competition_context.number_of_teams.
+League size (n_liga) comes only from competition_context.competitive_rules.number_of_teams.
 Available table rows and observed opponent ranks do not redefine competition size.
 """
 
@@ -349,10 +349,11 @@ def _resolve_n_liga(
     competition_context: CompetitionContext,
     all_matches: List[dict],
 ) -> Tuple[Optional[int], str]:
-    """Use the competition size resolved centrally for this event."""
-    value = _coerce_int(competition_context.number_of_teams)
+    """Use the competition size from the profile bound to this event."""
+    rules = competition_context.competitive_rules
+    value = _coerce_int(rules.number_of_teams) if rules else None
     if value is not None and value > 1:
-        return value, "competition_context.number_of_teams"
+        return value, "competitive_rules.number_of_teams"
     return None, "unresolved"
 
 

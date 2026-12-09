@@ -50,15 +50,6 @@ def _normalized_context_is_complete(event_context: EventContext) -> Tuple[bool, 
     return len(missing) == 0, missing
 
 
-def _resolve_preloaded_standings_response(event_context: Optional[EventContext]):
-    if event_context is None:
-        return None
-    competition = getattr(event_context, "competition", None)
-    if competition is not None:
-        return getattr(competition, "standings_response", None)
-    return None
-
-
 def resolve_matchup_streak_analysis(
     event_context: EventContext,
     debug_mode: bool = False,
@@ -162,7 +153,6 @@ def resolve_matchup_streak_analysis(
             observations=observations,
             home_team_id=event_context.home.source_participant_id,
             away_team_id=event_context.away.source_participant_id,
-            standings_response=_resolve_preloaded_standings_response(event_context),
             competition_context=event_context.competition,
             event_odds=dual_process_odds,
             debug_mode=debug_mode,

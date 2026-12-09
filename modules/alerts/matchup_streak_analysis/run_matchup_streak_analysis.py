@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from modules.sofascore import api_client
 from infrastructure.persistence.repositories import SeasonRepository
 from infrastructure.settings import Config
 
@@ -80,8 +79,6 @@ class MatchupStreakContext:
     home_team_final_real_ranking: float = 0  # Final real ranking for home team
     away_team_final_real_ranking: float = 0  # Final real ranking for away team
     # Standings snapshots
-    home_team_standing: Optional[Dict] = None
-    away_team_standing: Optional[Dict] = None
     home_team_current_standing: Optional[Dict] = None
     away_team_current_standing: Optional[Dict] = None
     home_team_current_rank: Optional[int] = None # home team standing as of starting time of event
@@ -177,7 +174,6 @@ def build_matchup_streak_context(
     home_team_id: int = None,
     away_team_id: int = None,
     event_odds: Optional[Any] = None,
-    standings_response: Optional[List[Dict]] = None,
     competition_context=None,
     debug_mode: bool = False,
 ) -> Optional[MatchupStreakContext]:
@@ -412,8 +408,6 @@ def build_matchup_streak_context(
         current_standings_source = None
         sofascores_snapshot_home_team_ranking = None
         sofascores_snapshot_away_team_ranking = None
-        home_team_standing = None
-        away_team_standing = None
         current_standings = None
         league_totals_context = None
 
@@ -502,63 +496,6 @@ def build_matchup_streak_context(
                 current_standings = None
                 league_totals_context = None
 
-        if sport not in ['Tennis', 'Tennis Doubles'] and season_id and standings_api_unique_tournament_id and (home_team_id or away_team_id):
-            raw_standings = standings_response
-            if raw_standings is None:
-                # Determine if we should skip the API fetch based on existing metadata
-                should_skip_fetch = False
-                skip_reason = ""
-
-                if competition_context:
-                    if competition_context.has_standings_source_endpoint is False:
-                        should_skip_fetch = True
-                        skip_reason = "standings endpoint is explicitly disabled"
-                    elif competition_context.number_of_teams is not None:
-                        should_skip_fetch = True
-                        skip_reason = f"number_of_teams ({competition_context.number_of_teams}) is already known"
-
-                if should_skip_fetch:
-                    logger.info(
-                        "⏭️ Skipping standings fetch for event %s: %s (competition_id=%s)",
-                        event_id, skip_reason, getattr(competition_context, "competition_id", None)
-                    )
-                else:
-                    logger.info(
-                        "No preloaded standings response for event %s; falling back to SofaScore API (season_id=%s, source_unique_tournament_id=%s, source_tournament_id=%s)",
-                        event_id,
-                        season_id,
-                        source_unique_tournament_id,
-                        source_tournament_id,
-                    )
-                    raw_standings = api_client.get_standings_response(
-                        season_id,
-                        standings_api_unique_tournament_id,
-                        competition_context=competition_context,
-                    )
-            else:
-                logger.info(
-                    "Using preloaded standings response for event %s from pre-start payload",
-                    event_id,
-                )
-            home_team_standing, away_team_standing = api_client.process_standings_response(
-                raw_standings,
-                home_team_id,
-                away_team_id
-            )
-
-            if home_team_standing and sofascores_snapshot_home_team_ranking is None:
-                sofascores_snapshot_home_team_ranking = home_team_standing.get('position')
-            if away_team_standing and sofascores_snapshot_away_team_ranking is None:
-                sofascores_snapshot_away_team_ranking = away_team_standing.get('position')
-
-            if home_team_standing or away_team_standing:
-                logger.debug(
-                    f"Extracted standings snapshots for event {event_id}: "
-                    f"home={home_team_standing}, away={away_team_standing}"
-                )
-            else:
-                logger.debug(f"No standings found for event {event_id}")
-
         if observations:
             rankings_obs = next(
                 (obs for obs in observations if isinstance(obs, dict) and obs.get('type') == 'rankings'),
@@ -640,9 +577,6 @@ def build_matchup_streak_context(
             # Final real rankings
             home_team_final_real_ranking=home_team_final_real_ranking,
             away_team_final_real_ranking=away_team_final_real_ranking,
-            # Standings snapshots
-            home_team_standing=home_team_standing,
-            away_team_standing=away_team_standing,
             # Current event odds
             one_open=one_open,
             x_open=x_open,

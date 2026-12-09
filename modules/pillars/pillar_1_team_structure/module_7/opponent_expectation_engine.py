@@ -173,10 +173,11 @@ def _resolve_max_rank(
     competition_context: CompetitionContext,
     debug_mode: bool = False,
 ) -> Tuple[Optional[int], str]:
-    """Use the competition size resolved centrally for this event."""
-    value = _coerce_int(competition_context.number_of_teams)
+    """Use the competition size from the profile bound to this event."""
+    rules = competition_context.competitive_rules
+    value = _coerce_int(rules.number_of_teams) if rules else None
     if value is not None and value > 1:
-        return value, "competition_context.number_of_teams"
+        return value, "competitive_rules.number_of_teams"
     return None, "unresolved"
 
 

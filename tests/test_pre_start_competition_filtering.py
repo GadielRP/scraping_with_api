@@ -180,11 +180,6 @@ def test_pipeline_gate_filters_before_alerts_and_pillars(monkeypatch):
             )
         ),
     )
-    monkeypatch.setattr(
-        key_moment_evaluation,
-        "flush_missing_standings_endpoints",
-        lambda _competition_ids: None,
-    )
 
     key_moment_evaluation.evaluate_pre_start_key_moments(
         SimpleNamespace(event_repo=SimpleNamespace()),
@@ -255,11 +250,6 @@ def test_legacy_alert_pipeline_does_not_load_pillar_trajectory(monkeypatch):
         key_moment_evaluation,
         "evaluate_and_dispatch_alerts_batch",
         lambda *_args, **_kwargs: calls.append("alerts"),
-    )
-    monkeypatch.setattr(
-        key_moment_evaluation,
-        "flush_missing_standings_endpoints",
-        lambda *_args: None,
     )
 
     key_moment_evaluation.evaluate_pre_start_key_moments(

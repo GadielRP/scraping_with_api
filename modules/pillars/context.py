@@ -38,13 +38,6 @@ class CompetitionContext:
     unique_slug: Optional[str]
     category_id: Optional[int]
     category_name: Optional[str]
-    number_of_teams: Optional[int]
-    number_of_teams_source: Optional[str]
-    total_regular_season_games: Optional[int]
-    standings_grouping: Optional[str]
-    competition_config_source: Optional[str]
-    has_standings_source_endpoint: Optional[bool]
-    standings_response: Optional[list] = field(default=None, repr=False)
     source_tournament_name: Optional[str] = None
     source_unique_tournament_name: Optional[str] = None
     created_at: Optional[datetime] = None
@@ -234,13 +227,6 @@ def build_competition_context(competition_ref, raw_metadata: Optional[dict] = No
         unique_slug=_clean_text(competition_ref.unique_slug),
         category_id=competition_ref.category_id,
         category_name=competition_ref.category_name,
-        number_of_teams=competition_ref.number_of_teams,
-        number_of_teams_source=competition_ref.competition_config_source
-        or ("db_cache" if competition_ref.number_of_teams is not None else "missing"),
-        total_regular_season_games=competition_ref.total_regular_season_games,
-        standings_grouping=competition_ref.standings_grouping,
-        competition_config_source=competition_ref.competition_config_source or "missing",
-        has_standings_source_endpoint=competition_ref.has_standings_source_endpoint,
         source_tournament_name=raw_metadata.get("tournament_name"),
         source_unique_tournament_name=raw_metadata.get("unique_tournament_name"),
         created_at=competition_ref.created_at,

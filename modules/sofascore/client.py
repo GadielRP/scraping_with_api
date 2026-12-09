@@ -65,7 +65,7 @@ from .exceptions import (
 from .h2h import get_h2h_events_for_event
 from .results_parser import extract_results_from_response
 from .schedule_feeds import get_live_events_response_per_sport
-from .standings import get_standings_response, process_standings_response
+from .standings import get_standings_response
 from .team_history import get_nearest_event_for_team, get_team_last_results_response
 from .winning_odds import get_winning_odds_response
 
@@ -789,28 +789,8 @@ class SofaScoreAPI:
     def get_winning_odds_response(self, event_id: int) -> Optional[Dict]:
         return get_winning_odds_response(self, event_id)
 
-    def get_standings_response(
-        self,
-        season_id: int,
-        unique_tournament_id: int,
-        competition_context=None,
-        standings_endpoint_missing_competition_ids=None,
-    ) -> Optional[Dict]:
-        return get_standings_response(
-            self,
-            season_id,
-            unique_tournament_id,
-            competition_context=competition_context,
-            standings_endpoint_missing_competition_ids=standings_endpoint_missing_competition_ids,
-        )
-
-    def process_standings_response(
-        self,
-        standings: Optional[List[Dict]],
-        home_team_id: Optional[int],
-        away_team_id: Optional[int],
-    ) -> Tuple[Optional[Dict], Optional[Dict]]:
-        return process_standings_response(standings, home_team_id, away_team_id)
+    def get_standings_response(self, season_id: int, unique_tournament_id: int) -> Optional[Dict]:
+        return get_standings_response(self, season_id, unique_tournament_id)
 
     def extract_events_from_high_value_streaks(
         self,

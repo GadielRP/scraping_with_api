@@ -95,16 +95,9 @@ Las banderas de alertas y preparación no representan probabilidades ni pesos de
 | `canonical_name`, `display_name` | Nombre común normalizado y nombre presentado. |
 | `slug`, `unique_slug` | Identidades textuales de torneo y agrupación. |
 | `category_id`, `category_name` | Identificador y nombre de categoría. |
-| `number_of_teams` | Cantidad de equipos. |
-| `number_of_teams_source` | De dónde proviene esa cantidad. |
-| `total_regular_season_games` | Partidos previstos por equipo en temporada regular. P1 Totales construye sus ventanas con este dato. |
-| `standings_grouping` | Organización de clasificación, por ejemplo grupos o tabla conjunta. |
-| `competition_config_source` | Procedencia de las reglas descriptivas de la liga. |
-| `has_standings_source_endpoint` | Si la fuente dispone de una consulta de clasificación conocida. |
-| `standings_response` | Clasificación disponible para construir el contexto deportivo. |
 | `source_tournament_name`, `source_unique_tournament_name` | Nombres originales del torneo y su agrupación. |
 | `created_at`, `updated_at` | Fechas del registro. |
-| `competitive_rules` | Copia del perfil deportivo vigente con el que se calculó todo: formato, puntuación, desempates, objetivos y fuentes de plazas. `None` si la competición no tiene perfil. |
+| `competitive_rules` | Copia del perfil deportivo vigente con el que se calculó todo: formato, puntuación, desempates, objetivos y fuentes de plazas. `None` si la competición no tiene perfil. Es la única fuente del tamaño (`number_of_teams`), de la duración de cada edición (`regular_season_games(season_year)`, con la que P1 Totales construye sus ventanas) y de la agrupación (`grouping_method`). |
 | `berth_allocation` | Único resultado de clasificación: las plazas resueltas en orden de prioridad, cada una con destino, titular, puesto, resolución, complicación y la final que la decidió, más la tabla compartida cuando existe (Argentina). `None` si el perfil no asigna plazas. |
 
 ## 4. EventIdentity: ficha breve para P2–P5

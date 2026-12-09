@@ -216,20 +216,19 @@ def test_m5_diagnostic_preserves_destination_id_and_readable_name():
 def test_canonical_id_resolves_current_profile_independently_of_season_label(label):
     event = _configured_event("serie_a")
     identity = replace(event.to_identity(), event_id=447123, season_name=label)
-    original = replace(event.competition, number_of_teams=18,
-                       total_regular_season_games=34, competitive_rules=None)
+    original = replace(event.competition, competitive_rules=None)
     resolved = resolve_p1_competition_context(identity, original)
     assert resolved.competitive_rules is COMPETITION_PROFILES[IDENTITIES[88]]
-    assert resolved.number_of_teams == 20
-    assert resolved.total_regular_season_games == 38
+    assert resolved.competitive_rules.number_of_teams == 20
+    assert resolved.competitive_rules.total_regular_season_games == 38
     assert original.competitive_rules is None
-    assert original.number_of_teams == 18
 
 
-def test_resolver_overrides_complete_cached_metadata_with_current_profile():
+def test_profile_is_the_only_competition_format_source():
     event = _configured_event("nhl", "2025/26")
-    assert event.competition.total_regular_season_games == 84
-    assert event.competition.number_of_teams_source == "competition_rules"
+    assert event.competition.competitive_rules.regular_season_games(2025) == 82
+    assert event.competition.competitive_rules.regular_season_games(2026) == 84
+    assert not hasattr(event.competition, "number_of_teams")
     assert asdict(event.competition)["competitive_rules"]["scoring"]["regulation_win"] == 2
     assert not hasattr(event.competition, "current_standings")
 
@@ -277,7 +276,7 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
     from modules.jobs.pre_start_check_job import pillar_pipeline as pipeline
 
     event = _configured_event("nhl")
-    event.competition = replace(event.competition, total_regular_season_games=82, competitive_rules=None)
+    event.competition = replace(event.competition, competitive_rules=None)
     processor = object.__new__(pipeline.EventPillarProcessor)
     processor.debug_mode = debug_mode
     calls = []
@@ -290,8 +289,7 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
     def history(context, **kwargs):
         assert kwargs["debug_mode"] is debug_mode
         assert calls == [event.event_id]
-        assert context.competition.total_regular_season_games == 84
-        assert context.competition.competitive_rules is not None
+        assert context.competition.competitive_rules is PROFILES["nhl"]
         return streak, False
 
     monkeypatch.setattr(pipeline, "resolve_p1_competition_context", resolve)
@@ -399,7 +397,7 @@ def test_wild_card_is_not_a_global_top_eight_cutoff():
     analysis = _table(8, 75, 4, 5)
     for row in analysis.current_standings.values():
         row["division"] = "Atlantic"
-    result = _calculate_m5(analysis, _configured_event("nhl"))
+    result = _calculate_m5(analysis, replace(_configured_event("nhl"), season_year=2026))
     assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
     assert result.raw["m5_status_reason"] == "UNSUPPORTED_OBJECTIVE_SELECTION"
     assert result.raw["max_points_remaining"] == {"home": 18, "away": 18}
@@ -425,7 +423,10 @@ def test_m4_and_m7_use_context_size_without_inference_from_table(size, expected)
     from modules.pillars.pillar_1_team_structure.module_7.opponent_expectation_engine import _resolve_max_rank
 
     event = _configured_event("serie_a")
-    context = replace(event.competition, number_of_teams=size)
+    context = replace(
+        event.competition,
+        competitive_rules=replace(event.competition.competitive_rules, number_of_teams=size),
+    )
     analysis = _table(18, 8, 16, 17)
     assert _resolve_n_liga(analysis, context, [ {"opponent_ranking": 30} ])[0] == expected
     assert _resolve_max_rank(analysis, context)[0] == expected

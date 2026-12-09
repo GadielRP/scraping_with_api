@@ -56,7 +56,6 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `opponent_name`, `opponent_ranking` | Identidad y posición del rival. Un puesto 1 es mejor que un puesto 20. |
 | `event_id`, `startTimestamp` | Identidad y fecha del partido histórico. Permiten reconocerlo y ordenar la historia. |
 | `home_team_current_standing`, `away_team_current_standing` | Fila de clasificación actual de cada participante. |
-| `home_team_standing`, `away_team_standing` | Otros registros de clasificación disponibles en el contexto. |
 | `current_standings` | Clasificación conjunta, consultable por nombre de equipo. |
 | `standing`, `opponent_standing` dentro de un partido | Clasificaciones asociadas al equipo y a su rival en ese registro. |
 | `wins`, `games_played`, `goal_diff` en clasificación | Victorias, partidos disputados y diferencia de anotación acumulada. No confundir esta diferencia de temporada con la de un solo encuentro. |
@@ -67,8 +66,8 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `current_standings_source`, `current_standings_cutoff_timestamp` | Procedencia de la clasificación y fecha de corte. Explican qué información se utilizó. |
 | `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Sirven como referencia de anotación. |
 | `league_totals_context.teams` | Historias por equipo de la liga, con resultados y series de totales. Sirven para referencias de tendencia y variabilidad. |
-| `number_of_teams` | Tamaño de la liga. M1, M4 y M7 lo utilizan de formas distintas. |
-| `total_regular_season_games` | Partidos esperados por equipo en temporada regular. Es obligatorio para construir las ventanas de P1 Totales. |
+| `competitive_rules.number_of_teams` | Tamaño de la liga. M1, M4 y M7 lo utilizan de formas distintas. |
+| `competitive_rules.regular_season_games(season_year)` | Partidos esperados por equipo en la temporada regular de la edición del evento. Es obligatorio para construir las ventanas de P1 Totales. |
 
 El contexto también contiene conteos de victorias, derrotas, empates, rachas, lotes de resultados y rankings resumidos. Son antecedentes disponibles para otros recorridos; P1 vuelve a calcular las métricas que se explican aquí a partir de las entradas que cada módulo utiliza. Los precios de apertura y cierre que pueda incluir el contexto no intervienen en estas fórmulas deportivas.
 
@@ -286,7 +285,7 @@ M4 pregunta: **¿qué valor tienen los resultados recientes al considerar la pos
 
 Ordena los partidos del más reciente al más antiguo y busca hasta cinco válidos por equipo. Para esta selección necesita el resultado, ambos marcadores numéricos (`team_score` y `opponent_score`) y `opponent_ranking`. Calcula el margen restando los marcadores. Si un registro no permite el cálculo, continúa buscando en los anteriores; el reporte conserva los descartes y motivos.
 
-El tamaño `n_liga` se lee exclusivamente de `competition_context.number_of_teams`, resuelto antes del cálculo. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
+El tamaño `n_liga` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`, el perfil ligado antes del cálculo. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
 
 Con cinco válidos por lado queda ACTIVE. Con al menos tres por lado, pero menos de cinco en alguno, queda DEGRADED. Con menos de tres en alguno, queda INSUFFICIENT_DATA y no produce una aportación operativa.
 
@@ -338,7 +337,7 @@ M5 pregunta: **en la fase final de temporada, ¿qué presión comparativa repres
 
 Cuenta filas válidas de clasificación: posición positiva y puntos no negativos. Ese conteo es `n_league`. Para cada participante utiliza su clasificación directa válida o busca la fila por nombre.
 
-La duración se obtiene de `competition_context.total_regular_season_games`: el número de partidos de temporada regular por equipo definido para la competición. M5 ya no presupone 38 partidos por contar 18 o más equipos. Si falta una duración positiva y válida, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
+La duración se obtiene de `competition_context.competitive_rules.regular_season_games(season_year)`: el número de partidos de temporada regular por equipo definido para la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. M5 ya no presupone 38 partidos por contar 18 o más equipos. Si falta una duración positiva y válida, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
 
 `games_played_reference` es el mayor número de partidos disputados entre los participantes y los registros de liga disponibles. No utiliza una cantidad restante diferente para cada participante. Si ninguna fila permite conocer los partidos disputados, devuelve INSUFFICIENT_DATA con motivo MISSING_GAMES_PLAYED. Una referencia válida de cero partidos sí describe el inicio de temporada.
 
@@ -457,7 +456,7 @@ M7 responde: **¿el equipo consigue resultados y márgenes mejores o peores de l
 
 Retira un partido, el más antiguo, de cada equipo antes de evaluar. Cuando hay fechas ordena para identificarlo; sin ellas utiliza la posición esperada del último elemento de una lista de reciente a antiguo. El registro retirado queda identificado.
 
-El máximo de posiciones `max_rank` se lee exclusivamente de `competition_context.number_of_teams`. Si falta un tamaño válido, M7 devuelve `INSUFFICIENT_DATA` con motivo `MISSING_COMPETITION_SIZE`; no supone 20 equipos ni infiere otro tamaño desde las filas disponibles.
+El máximo de posiciones `max_rank` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`. Si falta un tamaño válido, M7 devuelve `INSUFFICIENT_DATA` con motivo `MISSING_COMPETITION_SIZE`; no supone 20 equipos ni infiere otro tamaño desde las filas disponibles.
 
 La posición del rival se busca primero en el campo explícito del partido, después en su clasificación incorporada, campos históricos alternativos o la clasificación actual por nombre. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto, pero **no interviene en la expectativa que se explica a continuación**.
 
@@ -677,7 +676,7 @@ Ordena de reciente a antiguo cuando dispone de fechas. Define:
 
 Con 18 partidos válidos del local y 12 del visitante, conserva los 12 más recientes de cada lado. Ese equilibrio afecta las series de estructura, temporalidad, tendencia y variabilidad del encuentro.
 
-Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.total_regular_season_games`.
+Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.competitive_rules.regular_season_games(season_year)`, la duración de la edición del evento.
 
 ### 12.2. Las cuatro ventanas
 
@@ -1009,7 +1008,7 @@ Esta sección conecta los conceptos de todo el documento. El orden general es **
 
 `EventContext` identifica local, visitante, competición, temporada e inicio. `streak_analysis` contiene el `MatchupStreakContext`: partidos de cada equipo, enfrentamientos directos, clasificación y referencias de liga.
 
-Antes de calcular, los marcadores se atribuyen al participante correcto. Un equipo que hoy es local conserva su anotación de un partido en el que fue visitante. Las fechas sitúan la historia; la clasificación aporta puestos, puntos, partidos y registros de temporada. `number_of_teams` ayuda a interpretar posiciones; `total_regular_season_games` permite construir las ventanas de totales.
+Antes de calcular, los marcadores se atribuyen al participante correcto. Un equipo que hoy es local conserva su anotación de un partido en el que fue visitante. Las fechas sitúan la historia; la clasificación aporta puestos, puntos, partidos y registros de temporada. El tamaño del perfil ayuda a interpretar posiciones; la duración de la edición permite construir las ventanas de totales.
 
 El expediente llega preparado por el recorrido anterior a P1, explicado en la [sección 2](#2-el-expediente-deportivo-de-entrada). P1 no convierte el historial de cuotas de los otros pilares en resultados deportivos.
 

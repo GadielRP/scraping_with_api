@@ -7,9 +7,7 @@ from shared.execution_context import WorkDeferred, check_execution_budget
 import logging
 import pprint
 
-from infrastructure.persistence.database import db_manager
 from infrastructure.persistence.repositories import (
-    CompetitionRepository,
     OddsTrajectoryLoadError,
     OddsTrajectoryPoint,
     OddsTrajectoryRepository,
@@ -30,31 +28,6 @@ from modules.sofascore import api_client
 from modules.sports.catalog import is_supported_sport_name
 
 logger = logging.getLogger(__name__)
-
-
-def flush_missing_standings_endpoints(missing_competition_ids: set[int]) -> None:
-    """Persist all confirmed missing standings endpoints in one update."""
-    if not missing_competition_ids:
-        return
-
-    competition_ids = sorted(missing_competition_ids)
-    logger.info(
-        "Flushing %d competition(s) with missing standings endpoint before "
-        "pillar evaluation: %s",
-        len(competition_ids),
-        competition_ids if len(competition_ids) <= 20 else competition_ids[:20],
-    )
-    with db_manager.get_session() as session:
-        updated_count = CompetitionRepository.update_has_standings_source_endpoints(
-            session=session,
-            competition_ids=competition_ids,
-            has_standings_source_endpoint=False,
-        )
-    logger.info(
-        "Completed standings endpoint flush for %d competition(s) (updated=%d)",
-        len(competition_ids),
-        updated_count,
-    )
 
 
 def _hydrate_missing_tennis_metadata(
@@ -193,7 +166,6 @@ def _build_evaluation_payloads(
     runtime,
     event_plan: PreStartEventPlan,
     key_event_ids: set[int],
-    missing_competition_ids: set[int],
 ) -> list[EventContext]:
     """Build event contexts; P1 resolves the shared sporting profile before history.
     """
@@ -378,12 +350,10 @@ def evaluate_pre_start_key_moments(
         "Evaluating %s events at key moments for alert and pillar pipelines",
         len(key_event_ids),
     )
-    missing_competition_ids: set[int] = set()
     contexts = _build_evaluation_payloads(
         runtime,
         event_plan,
         key_event_ids,
-        missing_competition_ids,
     )
     if not contexts:
         return
@@ -397,8 +367,6 @@ def evaluate_pre_start_key_moments(
             op_event_ids=oddsportal_context.event_ids,
             debug_mode=debug_mode,
         )
-
-    flush_missing_standings_endpoints(missing_competition_ids)
 
     if pillars_enabled:
         pillar_contexts = contexts
@@ -444,5 +412,4 @@ def evaluate_pre_start_key_moments(
 __all__ = [
     "enrich_event_context_competition_metadata",
     "evaluate_pre_start_key_moments",
-    "flush_missing_standings_endpoints",
 ]

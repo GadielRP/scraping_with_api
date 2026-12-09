@@ -36,7 +36,7 @@ def _event(total_games=38):
     # Explicit policy isolates the calculations from the production catalogue.
     rules = CompetitionRules(
         reference_season="2025", number_of_teams=20,
-        total_regular_season_games=total_games or 38,
+        total_regular_season_games=total_games,
         scoring=FOOTBALL_SCORING, standings=LALIGA,
         objectives=(
             ObjectiveRule(
@@ -52,9 +52,7 @@ def _event(total_games=38):
                           rank_selection=RankSelection(rank_start=18, rank_end=20, reference_rank=17)),
         ),
     )
-    event.competition = replace(
-        event.competition, total_regular_season_games=total_games, competitive_rules=rules,
-    )
+    event.competition = replace(event.competition, competitive_rules=rules)
     return event
 
 
@@ -180,6 +178,14 @@ def test_late_season_boundary_uses_configured_duration(total, played, expected):
     assert result.raw["total_season_games"] == total
     assert result.raw["games_remaining"] == {"home": total - played, "away": total - played}
     assert result.raw["season_applicability"]["minimum_completion_ratio"] == 0.7
+
+
+def test_late_season_duration_follows_the_event_edition():
+    event = _event(38)
+    rules = replace(event.competition.competitive_rules, regular_season_games_by_year=((2025, 50),))
+    event.competition = replace(event.competition, competitive_rules=rules)
+    assert event.season_year == 2025
+    assert _calculate_m5(_analysis(30), event).raw["total_season_games"] == 50
 
 
 def test_late_season_survival_preserves_original_cost_formulas():
