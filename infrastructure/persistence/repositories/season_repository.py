@@ -3,6 +3,7 @@ import re
 from typing import Optional
 from infrastructure.persistence.models import Season
 from infrastructure.persistence.database import db_manager
+from modules.sports.catalog import canonical_sport_label
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,8 @@ class SeasonRepository:
         """
         if not season_id:
             return None
-        
+        sport = canonical_sport_label(sport)
+
         try:
             with db_manager.get_session() as session:
                 # Check if season exists
@@ -115,6 +117,7 @@ class SeasonRepository:
         """Session-aware season upsert for callers that already own a transaction."""
         if not season_id:
             return None
+        sport = canonical_sport_label(sport)
 
         season = session.query(Season).filter(Season.id == season_id).first()
 

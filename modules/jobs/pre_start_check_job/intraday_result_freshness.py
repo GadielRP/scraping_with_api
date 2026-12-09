@@ -29,9 +29,8 @@ RESULT_FRESHNESS_WINDOWS_BY_SPORT = {
     "Futsal": [(120, 125), (155, 160)],
     "Basketball": [(135, 140), (180, 190)],
     "Baseball": [(190, 195), (250, 255), (315, 320), (375, 380)],
-    "American Football": [(195, 210), (255, 280)],
-    "Ice Hockey": [(135, 140), (185, 200)],
-    "Hockey": [(135, 140), (185, 200)],
+    "American football": [(195, 210), (255, 280)],
+    "Ice hockey": [(135, 140), (185, 200)],
 }
 
 DEFAULT_RESULT_FRESHNESS_WINDOWS = [(160, 165), (220, 230)]

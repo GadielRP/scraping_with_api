@@ -24,10 +24,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 def _sport_labels(sport_ids):
-    labels = {sport_display_name(value).casefold() for value in sport_ids if sport_display_name(value)}
-    if "ice_hockey" in sport_ids:
-        labels.add("hockey")  # Historical SofaScore classifier spelling.
-    return labels
+    return {sport_display_name(value).casefold() for value in sport_ids if sport_display_name(value)}
 
 
 class DiscoveryRepository:
@@ -87,10 +84,7 @@ def _sport_key(value: object) -> str:
 
 
 def _db_sport_names(sport_keys: set[str]) -> list[str]:
-    names = [sport_display_name(key) or key.title() for key in sorted(sport_keys) if key]
-    if "ice hockey" in sport_keys:
-        names.append("Hockey")
-    return names
+    return [sport_display_name(key) or key.title() for key in sorted(sport_keys) if key]
 
 
 class OddspapiCandidatePool:

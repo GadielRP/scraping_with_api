@@ -52,7 +52,8 @@ def allocate_phase_berths(rules, standings_by_scope, profile_identity, *, rank_p
     division_leaders = {
         row.participant for row in standings_by_scope.get(RankingScope.DIVISION, ()) if row.rank == 1
     }
-    selected = defaultdict(set)
+    # Clubs already given a phase berth, by any rule or scope: the remaining pools skip them.
+    taken = set()
     seed_counts = defaultdict(int)
     pending_winners = set()
     for rule in rules:
@@ -80,13 +81,13 @@ def allocate_phase_berths(rules, standings_by_scope, profile_identity, *, rank_p
             if method == SelectionMethod.DIVISION_WINNERS:
                 candidates = [row for row in rows if row.participant in division_leaders]
                 if len(candidates) == rule.places:
-                    selected[key].update(row.participant for row in candidates)
+                    taken.update(row.participant for row in candidates)
                     ranked = rank_pool(candidates) if rank_pool else ()
                 else:
                     pending_winners.add(key)
                     ranked = ()
             elif method == SelectionMethod.BEST_REMAINING:
-                candidates = [row for row in rows if row.participant not in selected[key]]
+                candidates = [row for row in rows if row.participant not in taken]
                 ranked = rank_pool(candidates) if rank_pool and key not in pending_winners else ()
             offset = seed_counts[key] if method == SelectionMethod.BEST_REMAINING else 0
             ranks = range(selection.rank_start or 1, (selection.rank_end or rule.places) + 1)
@@ -97,15 +98,15 @@ def allocate_phase_berths(rules, standings_by_scope, profile_identity, *, rank_p
                     row.ranking_reason or BerthIssue.RANKING_UNRESOLVED if row is not None
                     else BerthIssue.INSUFFICIENT_ELIGIBLE_PARTICIPANTS
                 )
-                if method == SelectionMethod.BEST_REMAINING and club is not None:
-                    selected[key].add(club)
+                if club is not None:
+                    taken.add(club)
                 table_rank = original_ranks[club] if seeded and club is not None else None
                 berths.append(AllocatedBerth(
                     destination=destination, source=profile_identity, participant=club,
                     berth_type=BerthType.PHASE,
                     table_rank=table_rank if seeded else rank,
                     resolution=(BerthResolution.UNRESOLVED if club is None else BerthResolution.CONFIRMED
-                                if seeded and season_complete else BerthResolution.PROJECTED),
+                                if season_complete else BerthResolution.PROJECTED),
                     issue=issue, seed=rank + offset if seeded else None, ranking_group=group,
                 ))
             if seeded:

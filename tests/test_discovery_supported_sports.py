@@ -225,6 +225,20 @@ def test_canonical_sports_resolve_to_each_providers_exact_scope(monkeypatch):
     }
 
 
+def test_provider_sport_aliases_are_stored_under_one_canonical_label():
+    from modules.sofascore.event_normalizer import normalize_event_payload
+    from modules.sports.catalog import canonical_sport_label
+
+    assert {canonical_sport_label(name) for name in ("Hockey", "Ice Hockey", "ice-hockey", " Ice hockey ")} == {"Ice hockey"}
+    assert canonical_sport_label("Soccer") == "Football"
+    assert canonical_sport_label("tennis doubles") == "Tennis Doubles"
+    assert canonical_sport_label(" Rugby ") == "Rugby"  # Outside the catalogue: the provider's name.
+    payload = {"id": 1, "startTimestamp": 0, "homeTeam": {"id": 1, "name": "Boston Bruins"},
+               "awayTeam": {"id": 2, "name": "Ottawa Senators"},
+               "tournament": {"id": 3, "category": {"sport": {"name": "Hockey"}}}}
+    assert normalize_event_payload(payload)["event"]["sport"] == "Ice hockey"
+
+
 def test_display_sport_labels_normalize_and_dropping_adapter_uses_provider_slug(
     monkeypatch, caplog
 ):

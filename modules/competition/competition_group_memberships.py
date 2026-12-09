@@ -186,6 +186,24 @@ _CURRENT_GROUPS = {
         "NFC South": ("Atlanta Falcons", "Carolina Panthers", "New Orleans Saints", "Tampa Bay Buccaneers"),
         "NFC West": ("Arizona Cardinals", "Los Angeles Rams", "San Francisco 49ers", "Seattle Seahawks"),
     },
+    GroupingMethod.NHL_DIVISION: {
+        "Atlantic": (
+            "Boston Bruins", "Buffalo Sabres", "Detroit Red Wings", "Florida Panthers", "Montréal Canadiens",
+            "MontrÃ©al Canadiens", "Ottawa Senators", "Tampa Bay Lightning", "Toronto Maple Leafs",
+        ),
+        "Metropolitan": (
+            "Carolina Hurricanes", "Columbus Blue Jackets", "New Jersey Devils", "New York Islanders",
+            "New York Rangers", "Philadelphia Flyers", "Pittsburgh Penguins", "Washington Capitals",
+        ),
+        "Central": (
+            "Chicago Blackhawks", "Colorado Avalanche", "Dallas Stars", "Minnesota Wild",
+            "Nashville Predators", "St. Louis Blues", "Utah Mammoth", "Winnipeg Jets",
+        ),
+        "Pacific": (
+            "Anaheim Ducks", "Calgary Flames", "Edmonton Oilers", "Los Angeles Kings",
+            "San Jose Sharks", "Seattle Kraken", "Vancouver Canucks", "Vegas Golden Knights",
+        ),
+    },
     GroupingMethod.MLS_CONFERENCE: {
         "Eastern": (
             "Atlanta United", "Charlotte FC", "Chicago Fire", "Columbus Crew", "DC United",

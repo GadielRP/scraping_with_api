@@ -843,6 +843,32 @@ def test_a_profile_cannot_repeat_a_tournament():
         QualificationSources(tournament_berths=(berth, berth))
 
 
+def test_nhl_wild_cards_skip_clubs_already_in_their_division_top_three():
+    from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_phase_berths
+    from modules.competition.standings_rows import TableRow
+    from modules.competition.rule_terms import RankingScope
+
+    atlantic, metropolitan = [f"A{i}" for i in range(1, 9)], [f"M{i}" for i in range(1, 9)]
+    conference = [*atlantic[:4], *metropolitan[:4], *atlantic[4:], *metropolitan[4:]]
+    tables = {
+        RankingScope.DIVISION: tuple(TableRow(team, rank, ranking_order=rank, ranking_group=group)
+                                     for group, teams in (("atlantic", atlantic), ("metropolitan", metropolitan))
+                                     for rank, team in enumerate(teams, start=1)),
+        RankingScope.CONFERENCE: tuple(TableRow(team, rank, ranking_order=rank, ranking_group="eastern")
+                                       for rank, team in enumerate(conference, start=1)),
+    }
+
+    def rank_pool(rows):
+        return [replace(row, rank=rank) for rank, row in enumerate(rows, start=1)]
+
+    rules = build_qualification_rules(COMPETITION_PROFILES[ids.NHL]).phase_berths
+    berths = allocate_phase_berths(rules, tables, ids.NHL, rank_pool=rank_pool, season_complete=True)
+    assert [(b.participant, b.table_rank, b.seed) for b in berths if b.ranking_group == "eastern"] == [
+        ("A4", 4, 1), ("M4", 8, 2),
+    ]
+    assert {b.resolution for b in berths} == {BerthResolution.CONFIRMED}
+
+
 def test_division_winner_objectives_cannot_omit_the_division_grouping():
     with pytest.raises(ValueError, match="phase_division_grouping"):
         replace(COMPETITION_PROFILES[ids.NFL], phase_division_grouping=None)

@@ -1258,6 +1258,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         reference_season="2026/27",
         number_of_teams=32,
         total_regular_season_games=84,
+        regular_season_games_by_year=((2025, 82),),  # 84 games from 2026/27 (2025 CBA).
+        phase_division_grouping=GroupingMethod.NHL_DIVISION,
         objectives=(
             create_phase_qualification_rule(
                 start=1,

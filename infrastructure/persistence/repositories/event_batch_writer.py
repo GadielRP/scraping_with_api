@@ -11,6 +11,7 @@ from infrastructure.persistence.models import Event, EventSourceMapping, Competi
 from infrastructure.persistence.event_identity_lock import lock_event_identities
 from modules.events.discards.settings import DiscardSettings
 from modules.events.round_policy import resolve_event_round
+from modules.sports.catalog import canonical_sport_label
 from shared.temporal import from_unix_timestamp, utc_now
 from shared.batching import chunks
 from .event_discard_repository import EventDiscardRepository
@@ -86,7 +87,7 @@ def _references(session, payloads):
             year = year or SeasonRepository._parse_year(p['season_name'])
             if year:
                 seasons[(int(p['season_id']),)] = dict(id=int(p['season_id']), name=p['season_name'],
-                                                       year=year, sport=p['sport'])
+                                                       year=year, sport=canonical_sport_label(p['sport']))
     # Deterministic order reduces conflicts when unrelated event batches share teams.
     participants.sort(key=lambda p: (str(p.get('source', 'sofascore')), str(p.get('source_participant_id'))))
     teams = ParticipantRepository.upsert_participants(session, participants)
@@ -165,7 +166,8 @@ def _write_chunk(session, data_by_id, source, match_method, confidence, settings
         obj.custom_id = p.get('customId')
         obj.slug = p.get('slug') or obj.slug or sid
         obj.starts_at = from_unix_timestamp(p['startTimestamp'])
-        for field_name, incoming in (('sport', 'sport'), ('competition', 'competition'),
+        obj.sport = canonical_sport_label(p.get('sport')) or obj.sport or 'Unknown'
+        for field_name, incoming in (('competition', 'competition'),
                                      ('home_team', 'homeTeam'), ('away_team', 'awayTeam')):
             setattr(obj, field_name, p.get(incoming) or getattr(obj, field_name) or 'Unknown')
         obj.country = p.get('country')

@@ -154,4 +154,20 @@ def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season()
     assert after[home]["season_completion_ratio"] == 1.0
     assert after[home]["standings_policy"] == "closing_projection"
     assert format_completion_ratio(2429 / 2430) == "99.96%"
+
+
+def test_completion_uses_the_length_of_the_season_edition():
+    profile = replace(se.get_competition_profile(competition_ids.NHL), number_of_teams=2,
+                      total_regular_season_games=2, regular_season_games_by_year=((2025, 1),))
+    home, away = "Boston Bruins", "Buffalo Sabres"
+    stats = {team: se._create_team_stats("Eastern") for team in (home, away)}
+    se._apply_game_result(stats, home, away, 3, 2, "1", "OT")
+    game = {"home_team": home, "away_team": away, "home_score": 3, "away_score": 2, "season_year": 2025}
+
+    previous = se._finalize_standings_snapshot(stats, profile, [game])
+    current = se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=2026)])
+
+    assert (previous[home]["season_completion_ratio"], previous[home]["standings_policy"]) == (1.0, "closing_projection")
+    assert current[home]["season_completion_ratio"] == 0.5
+    assert previous[away]["points"] == 1  # Overtime loss.
     assert format_completion_ratio(1.0) == "100.0%"

@@ -178,7 +178,7 @@ def create_dual_process_message(dual_report) -> str:
             message += f"🏀({competition})"
         elif sport == "Tennis":
             message += f"🎾({competition})"
-        elif sport == "Hockey":
+        elif sport == "Ice hockey":
             message += f"🏒({competition})"
         elif sport == "Baseball":
             message += f"⚾({competition})"
@@ -186,7 +186,7 @@ def create_dual_process_message(dual_report) -> str:
             message += f"🤾 {sport} ({competition})"
         elif sport == "Rugby":
             message += f"🏉({competition})"
-        elif sport == "American Football":
+        elif sport == "American football":
             message += f"🏈({competition})"
         elif sport == "Volleyball":
             message += f"🏐({competition})"

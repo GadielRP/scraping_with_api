@@ -174,10 +174,10 @@ def test_candidate_pool_applies_canonical_policy_before_fuzzy_matching(canonical
 
 
 @pytest.mark.parametrize("sport,raw_sport,home,away", [
-    ("Tennis doubles", "Tennis", "A/B", "C/D"),
-    ("Hockey", "Hockey", "Home", "Away"),
+    ("Tennis Doubles", "Tennis", "A/B", "C/D"),
+    ("Ice hockey", "Hockey", "Home", "Away"),
 ])
-def test_candidate_pool_reuses_catalog_for_doubles_and_historical_aliases(
+def test_candidate_pool_matches_provider_aliases_to_canonical_stored_sports(
     canonical_session, monkeypatch, sport, raw_sport, home, away,
 ):
     monkeypatch.setattr(Config, "SUPPORTED_SPORTS", ["tennis", "tennis_doubles", "ice_hockey"])

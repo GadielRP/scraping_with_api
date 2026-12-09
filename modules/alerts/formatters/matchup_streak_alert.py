@@ -185,7 +185,7 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
             message += "🏀 "
         elif streak.sport == "Tennis":
             message += f"⚜️ H~{streak.sofascores_snapshot_home_team_ranking} vs A~{streak.sofascores_snapshot_away_team_ranking}\n🎾 "
-        elif streak.sport == "Hockey":
+        elif streak.sport == "Ice hockey":
             message += "🏒 "
         elif streak.sport == "Baseball":
             message += "⚾ "
@@ -193,7 +193,7 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
             message += f"🤾 {streak.sport})"
         elif streak.sport == "Rugby":
             message += "🏉 "
-        elif streak.sport == "American Football":
+        elif streak.sport == "American football":
             message += "🏈 "
         elif streak.sport == "Volleyball":
             message += "🏐 "

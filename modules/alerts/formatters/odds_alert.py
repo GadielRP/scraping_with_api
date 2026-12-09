@@ -45,9 +45,9 @@ def create_odds_alert_message(
     """Format resolved values; source selection and persistence belong upstream."""
     sport_emojis = {
         "Football": "⚽", "Basketball": "🏀", "Tennis": "🎾",
-        "Hockey": "🏒", "Ice hockey": "🏒", "Baseball": "⚾", "Handball": "🤼",
-        "Rugby": "🏉", "American Football": "🏈", "American football": "🏈",
-        "Volleyball": "🏐", "Tennis doubles": "🎾",
+        "Ice hockey": "🏒", "Baseball": "⚾", "Handball": "🤼",
+        "Rugby": "🏉", "American football": "🏈",
+        "Volleyball": "🏐", "Tennis Doubles": "🎾",
     }
     sport_emoji = sport_emojis.get(event_data.get("sport"), "🏟️")
     message = "📊 <b>ODDS ALERT</b>\n\n"

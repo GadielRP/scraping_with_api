@@ -224,6 +224,7 @@ class GroupingMethod(StrEnum):
     MLB_LEAGUE = "mlb_league"
     MLB_DIVISION = "mlb_division"
     NHL_CONFERENCE = "nhl_conference"
+    NHL_DIVISION = "nhl_division"
     MLS_CONFERENCE = "mls_conference"
     AHL_DIVISION = "ahl_division"
     ARGENTINA_ZONES = "argentina_zones"

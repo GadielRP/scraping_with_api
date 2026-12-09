@@ -308,6 +308,12 @@ class CompetitionRules:
     division_seeded_table: bool = False
     # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
     regular_season_cancellations: tuple[tuple[int, str, int], ...] = ()
+    # (season year, games per team) for editions whose length differs from total_regular_season_games.
+    regular_season_games_by_year: tuple[tuple[int, int], ...] = ()
+
+    def regular_season_games(self, season_year: int | None) -> int | None:
+        """Games per team in the edition starting in ``season_year``."""
+        return dict(self.regular_season_games_by_year).get(season_year, self.total_regular_season_games)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "grouping_method", GroupingMethod(self.grouping_method))

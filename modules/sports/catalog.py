@@ -1,15 +1,35 @@
-"""Canonical sport identities with explicit provider request mappings."""
+"""Canonical sport identities with explicit provider request mappings.
+
+``SportLabel`` holds the single stored label of each catalogued sport. Every alias a provider
+sends (``Hockey``, ``Ice Hockey``, ``Soccer``...) is persisted as that label, see
+``canonical_sport_label``; sports outside the catalogue keep the provider's name.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Collection
+
+
+class SportLabel(StrEnum):
+    """The only label stored in ``events.sport`` and ``seasons.sport`` for a catalogued sport."""
+
+    FOOTBALL = "Football"
+    AMERICAN_FOOTBALL = "American football"
+    BASKETBALL = "Basketball"
+    VOLLEYBALL = "Volleyball"
+    TENNIS = "Tennis"
+    TENNIS_DOUBLES = "Tennis Doubles"
+    ICE_HOCKEY = "Ice hockey"
+    HANDBALL = "Handball"
+    BASEBALL = "Baseball"
 
 
 @dataclass(frozen=True, slots=True)
 class Sport:
     id: str
-    display_name: str
+    display_name: SportLabel
     aliases: tuple[str, ...]
     sofascore_slug: str | None
     oddspapi_slug: str | None
@@ -17,22 +37,22 @@ class Sport:
 
 
 _SPORTS = (
-    Sport("football", "Football", ("soccer",), "football", "soccer", 10),
+    Sport("football", SportLabel.FOOTBALL, ("soccer",), "football", "soccer", 10),
     Sport(
         "american_football",
-        "American football",
+        SportLabel.AMERICAN_FOOTBALL,
         ("american football",),
         "american-football",
         "american-football",
         14,
     ),
-    Sport("basketball", "Basketball", (), "basketball", "basketball", 11),
-    Sport("volleyball", "Volleyball", (), "volleyball", "volleyball", 23),
-    Sport("tennis", "Tennis", ("tennis singles",), "tennis", "tennis", 12),
-    Sport("tennis_doubles", "Tennis doubles", ("tennis doubles",), "tennis", "tennis", 12),
-    Sport("ice_hockey", "Ice hockey", ("hockey",), "ice-hockey", "ice-hockey", 15),
-    Sport("handball", "Handball", (), "handball", "handball", 22),
-    Sport("baseball", "Baseball", (), "baseball", "baseball", 13),
+    Sport("basketball", SportLabel.BASKETBALL, (), "basketball", "basketball", 11),
+    Sport("volleyball", SportLabel.VOLLEYBALL, (), "volleyball", "volleyball", 23),
+    Sport("tennis", SportLabel.TENNIS, ("tennis singles",), "tennis", "tennis", 12),
+    Sport("tennis_doubles", SportLabel.TENNIS_DOUBLES, ("tennis doubles",), "tennis", "tennis", 12),
+    Sport("ice_hockey", SportLabel.ICE_HOCKEY, ("hockey",), "ice-hockey", "ice-hockey", 15),
+    Sport("handball", SportLabel.HANDBALL, (), "handball", "handball", 22),
+    Sport("baseball", SportLabel.BASEBALL, (), "baseball", "baseball", 13),
 )
 _SPORTS_BY_ID = {sport.id: sport for sport in _SPORTS}
 
@@ -182,9 +202,18 @@ def oddspapi_sport_ids(
     }
 
 
-def sport_display_name(value: object) -> str | None:
+def sport_display_name(value: object) -> SportLabel | None:
     sport_id = canonical_sport_id(value)
     return _SPORTS_BY_ID[sport_id].display_name if sport_id else None
+
+
+def canonical_sport_label(value: object) -> str | None:
+    """Label to persist for a provider sport name: the catalogue label, else the trimmed name."""
+    label = sport_display_name(value)
+    if label is not None:
+        return label.value
+    text = str(value or "").strip()
+    return text or None
 
 
 _ODDSPAPI_IDS_TO_SPORT_IDS: dict[int, str] = {}

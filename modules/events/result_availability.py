@@ -18,7 +18,6 @@ SETTLEMENT_WINDOWS = {
     "Handball": timedelta(hours=2.5),
     "Basketball": timedelta(hours=3.5),
     "Volleyball": timedelta(hours=3.5),
-    "Hockey": timedelta(hours=4),
     "Ice hockey": timedelta(hours=4),
     "Tennis Doubles": timedelta(hours=4),
     "American football": timedelta(hours=4.5),

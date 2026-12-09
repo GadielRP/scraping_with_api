@@ -6,10 +6,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Dict
 
+from modules.sports.catalog import SportLabel, canonical_sport_label
+
 logger = logging.getLogger(__name__)
 
-SPORT_TENNIS = "Tennis"
-SPORT_TENNIS_DOUBLES = "Tennis Doubles"
+SPORT_TENNIS = SportLabel.TENNIS.value
+SPORT_TENNIS_DOUBLES = SportLabel.TENNIS_DOUBLES.value
 SPORT_UNKNOWN = "Unknown"
 
 
@@ -31,13 +33,13 @@ class SportClassifier:
                 home_team,
                 away_team,
             )
-            return sport or SPORT_UNKNOWN
+            return canonical_sport_label(sport) or SPORT_UNKNOWN
 
         if str(sport).lower() == "tennis":
             return self.classify_tennis_match_format(home_team, away_team)
 
         self.classification_stats["other_sports"] += 1
-        return sport
+        return canonical_sport_label(sport)
 
     def classify_tennis_match_format(self, home_team: str, away_team: str) -> str:
         try:

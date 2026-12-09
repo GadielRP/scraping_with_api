@@ -152,7 +152,7 @@ class EventRepository:
         Similar to get_events_started_recently but with sport/competition filtering.
 
         Args:
-            sport: Sport name (e.g., 'Basketball', 'Hockey', 'Football')
+            sport: Canonical sport label (``SportLabel``, e.g. 'Basketball', 'Ice hockey', 'Football')
             competition: Optional competition filter (e.g., 'NBA', 'NHL'). If None, returns all events for sport.
             min_minutes_ago: Minimum minutes since event started (e.g., 80)
             max_minutes_ago: Maximum minutes since event started (e.g., 100)

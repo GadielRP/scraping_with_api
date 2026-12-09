@@ -263,7 +263,7 @@ def _finalize_standings_snapshot(
     completion_ratio, standings_policy = select_standings_policy(
         (stats["games_played"] for stats in finalized_stats.values()),
         number_of_teams=profile.number_of_teams,
-        games_per_team=profile.total_regular_season_games,
+        games_per_team=profile.regular_season_games(season_year),
         cancelled_games=cancelled_games,
     )
     return build_standings_snapshot(
