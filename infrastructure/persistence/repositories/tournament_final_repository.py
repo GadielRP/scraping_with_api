@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from modules.competition import competition_ids
-from modules.competition.rule_terms import TournamentFinalStatus, TournamentRound
+from modules.competition.rule_terms import TournamentFinalStatus, CompetitionRound
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -186,7 +186,7 @@ def read_tournament_finals(
     historical_cutoff = as_of is not None
     read_at = as_utc(read_at or utc_now())
     cutoff = as_utc(as_of or read_at)
-    rows = _tournament_matches(session, competitions, season_year, (TournamentRound.FINAL,), cutoff)
+    rows = _tournament_matches(session, competitions, season_year, (CompetitionRound.FINAL,), cutoff)
     evidence = []
     for identity in competitions:
         matches = [
@@ -218,7 +218,7 @@ def read_tournament_eliminations(
     session: Session,
     competition: CompetitionIdentity,
     season_year: int,
-    rounds: tuple[tuple[TournamentRound, int], ...],
+    rounds: tuple[tuple[CompetitionRound, int], ...],
     as_of: datetime,
     *,
     read_at: datetime,

@@ -27,7 +27,7 @@ from modules.competition.final_outcome import TournamentFinalEvidence, Participa
 from modules.competition.rule_terms import (
     BerthIssue,
     BerthType,
-    DestinationRound,
+    CompetitionRound,
     Finalist,
     RankingIssue,
     RankingScope,
@@ -383,7 +383,7 @@ def _allocate_berths(
         if club is not None:
             if liga_mx_finals and destination.destination_round is None and concacaf_bye_holder is not None:
                 destination = replace(destination, destination_round=(
-                    DestinationRound.ROUND_OF_16 if club == concacaf_bye_holder else DestinationRound.ROUND_OF_32
+                    CompetitionRound.ROUND_OF_16 if club == concacaf_bye_holder else CompetitionRound.ROUND_OF_32
                 ))
             resolution = BerthResolution.PROJECTED if (eligibility_unconfirmed or earlier_berth_pending) else BerthResolution.CONFIRMED
             if liga_mx_finals:
@@ -393,7 +393,7 @@ def _allocate_berths(
             earlier_berth_pending = True
         elif rule.reallocate_to_table:
             if liga_mx_finals:
-                destination = replace(destination, destination_round=DestinationRound.ROUND_OF_32)
+                destination = replace(destination, destination_round=CompetitionRound.ROUND_OF_32)
             award_from_table(destination, source=rule.competition, berth_type=BerthType.TOURNAMENT, final_evidence=final_evidence,
                              issue=BerthIssue.TOURNAMENT_WINNER_ALREADY_QUALIFIED)
             continue

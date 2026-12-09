@@ -1,22 +1,25 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from modules.competition.competitive_rules import CompetitionRules, ObjectiveRule, RankSelection, FOOTBALL_SCORING
 from modules.competition.competitive_rules import QualificationDestination
 from modules.competition import competition_ids
-from modules.competition.rule_terms import ObjectiveType, QualificationPath, RelegationPath, DestinationPhase
+from modules.competition.rule_terms import ObjectiveType, AccessPath, DestinationPhase
 from modules.competition.standings_policies import LALIGA
 from modules.pillars.common import ModuleResult
 from modules.pillars.mining.adapters.pillar_1 import P1SideMiningAdapter
 from modules.pillars.mining.contracts import validate_mining_run
+from modules.pillars.pillar_1_team_structure import qualification_preparation
 from modules.pillars.pillar_1_team_structure.module_5 import contextual_competitive_cost_engine as m5_engine
 from modules.pillars.pillar_1_team_structure.side import side as side_engine
 from modules.pillars.pillar_1_team_structure.side.side import (
@@ -45,10 +48,10 @@ def _event(total_games=38):
                 qualification_destination=QualificationDestination(
                     destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE,
                     destination_phase=DestinationPhase.LEAGUE_PHASE,
-                    qualification_path=QualificationPath.DIRECT,
+                    qualification_path=AccessPath.DIRECT,
                 ),
             ),
-            ObjectiveRule(ObjectiveType.DIVISION_RETENTION, relegation_path=RelegationPath.DIRECT_RELEGATION,
+            ObjectiveRule(ObjectiveType.DIVISION_RETENTION, relegation_path=AccessPath.DIRECT,
                           rank_selection=RankSelection(rank_start=18, rank_end=20, reference_rank=17)),
         ),
     )
@@ -57,10 +60,18 @@ def _event(total_games=38):
 
 
 def _calculate_m5(analysis, event=None):
+    """M5 after the pipeline's berth allocation, without tournament evidence in storage."""
     event = event or _event()
-    return m5_engine.calculate_contextual_competitive_cost_engine(
-        analysis, event.to_identity(), event.competition
-    )
+    identity = event.to_identity()
+    with patch.object(qualification_preparation, "db_manager", SimpleNamespace(get_session=lambda: nullcontext(None))), \
+            patch.object(qualification_preparation, "read_tournament_finals", lambda *_a, **_k: ()), \
+            patch.object(qualification_preparation, "read_tournament_eliminations", lambda *_a, **_k: ()):
+        competition = qualification_preparation.prepare_qualification(identity, event.competition, analysis)
+    return m5_engine.calculate_contextual_competitive_cost_engine(analysis, identity, competition)
+
+
+def participant(number):
+    return {"source": "sofascore", "source_participant_id": number}
 
 
 def _analysis(games_played=35, home_rank=19, away_rank=15):
@@ -68,6 +79,7 @@ def _analysis(games_played=35, home_rank=19, away_rank=15):
     standings = {
         names.get(rank, f"Team {rank}"): {
             "rank": rank, "points": 60 - 2 * rank, "games_played": games_played,
+            "participant_identity": participant(rank),
         }
         for rank in range(1, 21)
     }
@@ -192,7 +204,9 @@ def test_late_season_survival_preserves_original_cost_formulas():
     result = _calculate_m5(_analysis())
     assert result.raw["m5_status"] == "ACTIVE"
     home = result.raw["home"]
+    # 19th chases the last safe club, two points ahead with nine still open.
     assert home["objective_type"] == "DIVISION_RETENTION"
+    assert home["boundary_side"] == "CHASE"
     assert home["regime_state"] == "DIRECT_RELEGATION_POSITION"
     assert home["points_cutoff"] == 26
     assert home["gap"] == 4
@@ -200,8 +214,13 @@ def test_late_season_survival_preserves_original_cost_formulas():
     assert home["base_severity"] == 1
     assert home["regime_multiplier"] == 1.25
     assert home["final_cost"] == pytest.approx(25 / 36)
-    assert result.raw["away"]["final_cost"] == 0
-    assert result.value == 1
+    # 15th is outside every zone but defends its safety against the best club in the drop.
+    away = result.raw["away"]
+    assert away["objective_type"] == "DIVISION_RETENTION"
+    assert away["boundary_side"] == "DEFEND"
+    assert away["points_cutoff"] == 24
+    assert away["final_cost"] == pytest.approx(1.25 * (1 - 6 / 9))
+    assert result.value == pytest.approx((25 / 36 - 5 / 12) / (25 / 36 + 5 / 12))
     assert result.bias == "HOME"
 
 
@@ -214,12 +233,14 @@ def test_late_season_europe_calculates_target_pressure():
     assert home["points_cutoff"] == 44
     assert home["gap"] == 2
     assert home["urgency_factor"] == pytest.approx(7 / 9)
+    assert home["boundary_side"] == "DEFEND"
     assert home["final_cost"] == pytest.approx(49 / 90)
-    assert result.value == 1
+    assert result.value == pytest.approx((49 / 90 - 5 / 12) / (49 / 90 + 5 / 12))
 
 
 def test_applicable_m5_with_no_pressure_is_distinct_from_inactive():
-    result = _calculate_m5(_analysis(home_rank=12))
+    # Both clubs are further from Europe and from the drop than the nine points still open.
+    result = _calculate_m5(_analysis(home_rank=12, away_rank=13))
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["m5_edge"] == 0
     assert result.value == 0

@@ -5,7 +5,7 @@ from modules.standings.calculator import (
 )
 from tests.competition_fixtures import profile as get_competition_profile, with_identity
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import resolve_p1_competition_context
-from tests.pillars.pillar_1_team_structure.test_module_5_late_season import _event, _calculate_m5
+from tests.pillars.pillar_1_team_structure.test_module_5_late_season import _event, _calculate_m5, participant
 
 
 def _resolved_event(cid):
@@ -31,35 +31,47 @@ def test_ahl_sixth_qualifies_in_north_but_not_atlantic():
         for rank in range(1, size + 1):
             name = ("Valencia" if division == "North" and rank == 6 else
                     "Real Sociedad" if division == "Atlantic" and rank == 6 else f"{division}{rank}")
-            table[name] = dict(rank=rank, points=100 - rank * 3, games_played=65, division=division)
+            table[name] = dict(rank=rank, points=100 - rank * 3, games_played=65, division=division,
+                               participant_identity=participant(len(table) + 1))
     result = _calculate_m5(SimpleNamespace(current_standings=table), _resolved_event(554))
     assert result.raw["m5_status"] == "ACTIVE"
-    assert result.raw["home"]["objective_rule"]["rank_selection"]["ranking_group"] == "North"
+    # Sixth holds the last North place; sixth in the Atlantic, where five qualify, chases fifth.
+    assert (result.raw["home"]["boundary_side"], result.raw["home"]["rival"]) == ("DEFEND", "North7")
     assert result.raw["home"]["points_cutoff"] == 79
-    assert result.raw["away"]["objective_type"] == "NO_APPLICABLE_OBJECTIVE"
-    assert result.bias == "HOME"
+    assert (result.raw["away"]["boundary_side"], result.raw["away"]["rival"]) == ("CHASE", "Atlantic5")
     for row in table.values():
         row.pop("division")
     result = _calculate_m5(SimpleNamespace(current_standings=table), _resolved_event(554))
-    assert result.raw["m5_status_reason"] == "MISSING_RANKING_GROUP"
+    assert result.raw["m5_status_reason"] == "MISSING_BERTH_ALLOCATION"
 
 
 def test_mls_direct_and_wild_card_match_use_the_correct_conference():
     table = {}
-    for conference in ("Eastern", "Western"):
+    # Odd and even points keep the league-wide table, used for CONCACAF places, free of ties.
+    for offset, conference in enumerate(("Eastern", "Western")):
         for rank in range(1, 16):
             name = ("Valencia" if conference == "Eastern" and rank == 7 else
                     "Real Sociedad" if conference == "Western" and rank == 8 else f"{conference}{rank}")
-            table[name] = dict(rank=rank, points=100-rank*2, games_played=30, conference=conference)
+            table[name] = dict(rank=rank, points=100 - offset - rank * 2, games_played=30, conference=conference,
+                               participant_identity=participant(len(table) + 1))
     result = _calculate_m5(SimpleNamespace(current_standings=table), _resolved_event(76))
     assert result.raw["m5_status"] == "ACTIVE"
-    assert result.raw["home"]["objective_rule"]["qualification_destination"]["destination_phase"] == "PLAYOFFS"
-    assert result.raw["away"]["objective_rule"]["qualification_destination"]["destination_phase"] == "PLAY_IN"
+
+    def defended(side):
+        return {b["outcome"] for b in result.raw[side]["boundaries"]
+                if b["objective_type"] == "PHASE_QUALIFICATION" and b["boundary_side"] == "DEFEND"}
+    # Seventh in the East holds a direct playoff place; eighth in the West holds a play-in place.
+    assert any("PLAYOFFS" in outcome for outcome in defended("home"))
+    assert any("PLAY_IN" in outcome for outcome in defended("away"))
 
 
 def test_cba_classification_points_make_its_declared_retention_computable():
     # CBA ranks by classification points (2 per win, 1 per ordinary loss), a metric M5 supports.
-    table = {name: dict(rank=rank, points=10, games_played=40)
-             for name, rank in (("Valencia", 19), ("Real Sociedad", 20))}
+    names = {19: "Valencia", 20: "Real Sociedad"}
+    table = {names.get(rank, f"Club {rank}"): dict(rank=rank, points=100 - 2 * rank, games_played=40,
+                                                   participant_identity=participant(rank))
+             for rank in range(1, 21)}
     result = _calculate_m5(SimpleNamespace(current_standings=table), _resolved_event(174))
     assert result.raw["m5_status"] == "ACTIVE"
+    assert result.raw["home"]["objective_type"] == "DIVISION_RETENTION"
+    assert result.raw["home"]["regime_state"] == "RELEGATION_PLAYOFF_POSITION"

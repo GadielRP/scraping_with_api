@@ -134,7 +134,7 @@ def test_liga_mx_uses_annual_table_and_reassigns_duplicate_finalists():
     assert outcome.destination_season_year == 2028
     assert len(outcome.berths) == 6
     assert {b.participant for b in outcome.berths} == {identity(rank) for rank in range(1, 7)}
-    assert [b.participant for b in outcome.berths if b.destination.destination_round == "ROUND_OF_16"] == [identity(1)]
+    assert [b.participant for b in outcome.berths if b.destination.destination_round == "round_of_16"] == [identity(1)]
     assert all(b.resolution is BerthResolution.PROJECTED for b in outcome.berths)
 
 
@@ -191,7 +191,7 @@ def test_mls_qualification_keeps_conference_leaders_and_reallocates_overlaps(
     assert [berth.participant.source_participant_id if berth.participant else None
             for berth in outcome.berths] == expected_clubs
     assert [berth.destination.destination_round for berth in outcome.berths] == [
-        "ROUND_OF_16", "ROUND_OF_32", "ROUND_OF_32", "ROUND_OF_32", "ROUND_OF_32", "ROUND_OF_32",
+        "round_of_16", "round_of_32", "round_of_32", "round_of_32", "round_of_32", "round_of_32",
     ]
     assert all(berth.destination.destination_competition_identity == ids.CONCACAF_CHAMPIONS_CUP
                for berth in outcome.berths)
@@ -529,7 +529,7 @@ def test_table_objectives_allocate_with_no_tournament_sources(monkeypatch):
     report = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
     assert report.destination_season_year == 2026
     assert [(b.table_rank, b.destination.destination_round) for b in report.berths] == [
-        (rank, "QUARTER_FINALS" if rank <= 4 else "ROUND_OF_16") for rank in range(1, 13)
+        (rank, "quarterfinal" if rank <= 4 else "round_of_16") for rank in range(1, 13)
     ]
 
     # The same club can earn a domestic phase and an external berth.
@@ -904,10 +904,10 @@ def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
         (4, "New York Yankees"), (5, "Boston Red Sox"), (6, "Chicago White Sox"),
     ]
     assert [b.participant.source_participant_name for b in berths if b.ranking_group == "nl"] == list(leagues["NL"][:6])
-    assert all(b.destination.destination_round == ("DIVISION_SERIES" if b.seed <= 2 else "WILD_CARD_SERIES") for b in berths)
+    assert all(b.destination.destination_round == ("quarterfinal" if b.seed <= 2 else "wild_card_round") for b in berths)
     assert next(b.table_rank for b in berths if b.participant.source_participant_name == "Houston Astros") == 6
     report = format_berth_allocation_for_telegram(outcome.berth_allocation, "MLB")
-    wild_card_al = report.split("<b>MLB Postseason (WILD_CARD_SERIES) · AL</b>\n", 1)[1]
+    wild_card_al = report.split("<b>MLB Postseason (wild_card_round) · AL</b>\n", 1)[1]
     assert wild_card_al.split("\n\n", 1)[0].splitlines() == [
         "#2 New York Yankees · sembrado 4 ✓",
         "#3 Boston Red Sox · sembrado 5 ✓",

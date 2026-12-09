@@ -11,7 +11,7 @@ from typing import Protocol
 from modules.competition.competitive_rules import CompetitionRules, RankSelection
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.rule_terms import (
-    AggregationScope, ObjectiveType, RankingScope, RelegationIssue, RelegationPath,
+    AggregationScope, ObjectiveType, RankingScope, RelegationIssue, AccessPath,
     RelegationResolution, RuleStatus, SelectionMethod,
 )
 from modules.competition.standings_rows import TableRow, table_rows
@@ -42,7 +42,7 @@ def direct_relegation_table_rows(
         rank
         for rule in profile.objectives or ()
         if rule.objective_type == ObjectiveType.DIVISION_RETENTION
-        and rule.relegation_path == RelegationPath.DIRECT_RELEGATION
+        and rule.relegation_path == AccessPath.DIRECT
         and rule.status == RuleStatus.CONFIGURED
         and rule.rank_selection.selection_method == SelectionMethod.RANK_RANGE
         and rule.rank_selection.aggregation_scope == AggregationScope.TOURNAMENT

@@ -22,7 +22,7 @@ La captura existente de `p1` incluye identidad, contexto y análisis antes del c
 
 Cada regla hereda la temporada de referencia de `CompetitionRules`; incorpora destino, temporada de destino cuando es otra competición, vía, ámbito de tabla, alcance temporal, selección, zona y referencia cuando están resueltas. Los campos vacíos expresan información pendiente; no activan valores por defecto deportivos.
 
-Los valores canónicos son `COMPETITION_QUALIFICATION`, `PHASE_QUALIFICATION` y `DIVISION_RETENTION`. `NO_APPLICABLE_OBJECTIVE` es el resultado para un equipo fuera de las zonas de la política, siempre que ninguna regla pendiente necesaria impida decidirlo. Se mantienen `objective_type`, `points_cutoff`, `gap`, `n_league`, `base_severity`, `regime_multiplier` y `final_cost`.
+Los valores canónicos son `COMPETITION_QUALIFICATION`, `PHASE_QUALIFICATION` y `DIVISION_RETENTION`. M5 devuelve `NO_APPLICABLE_OBJECTIVE` solo para un equipo sin ninguna frontera en las escaleras de su competición. Se mantienen `objective_type`, `points_cutoff`, `gap`, `n_league`, `base_severity`, `regime_multiplier` y `final_cost`.
 
 ## Catálogo y revisión deportiva
 
@@ -30,22 +30,33 @@ Los 25 perfiles se conservan en `competition_profiles.py`. La migración de voca
 
 ## Cálculo y diagnósticos de M5
 
-Se conserva la activación al 70 %, con partidos regulares restantes, y un solo objetivo por equipo seleccionado por zona. No se suman objetivos; título y siembra quedan fuera. La severidad es 0.70 para otra competición, 0.85 para otra fase y 1.00 para permanencia. La clasificación conserva multiplicador 1.00; descenso directo y eliminatoria de permanencia usan 1.25. Un equipo sin objetivo aplicable aporta cero.
+Se conserva la activación al 70 %, con partidos regulares restantes. M5 no reinterpreta los objetivos: lee las fronteras de `modules/competition/competitive_boundaries.py`, que traduce `berth_allocation.berths` y los objetivos de permanencia a escaleras de resultados ordenadas de mejor a peor:
 
-Las fórmulas de corte, distancia, urgencia y comparación relativa permanecen iguales. Los cortes usan la zona y referencia de la regla en lugar de deducirse de `n_league`. El máximo restante se deriva de `profile.scoring.maximum_per_game`: la misma regla que calcula los puntos de las tablas generales y los desempates. NBA, MLB y NFL registran máximo 1 y NFL empate 0.5, pero no se calculan por aproximación sus tablas ordenadas por porcentaje.
+- **Externa:** plazas TABLE y TOURNAMENT, en el orden de prioridad del motor (por ejemplo UCL > UEL > UECL).
+- **De fase:** plazas PHASE (por ejemplo PLAYOFFS > PLAY_IN).
+- **Permanencia:** salvado > playoff de descenso > descenso directo, desde los objetivos `DIVISION_RETENTION` de rango sobre la tabla general del torneo.
 
-Una zona confirmada de permanencia se selecciona antes de las reglas internacionales pendientes. Cuando cualquiera de los dos equipos necesita información no resuelta, ambos costes operativos se anulan, el estado es `INSUFFICIENT_DATA` y el lado es `NONE`; los demás módulos continúan.
+En cada escalera el equipo **defiende** el resultado que ocupa frente al rival más cercano que no lo tiene ni uno mejor, y **persigue** el siguiente mejor frente a su titular más cercano por tabla. El `gap` se mide en puntos de `scoring`; el horizonte es lo que aún puede sumar quien debe cerrar la distancia: el rival al defender, el propio equipo al perseguir. `urgency = clamp(1 − max(gap, 0) / horizonte, 0, 1)` y un horizonte cerrado vale 0.
+
+La severidad es 0.70 para otra competición, 0.85 para otra fase y 1.00 para permanencia; la clasificación usa multiplicador 1.00 y el descenso, directo o por playoff, 1.25. El coste del equipo es el de su frontera más cara (en empate, defender). Las tablas por porcentaje guardan victorias como puntos y, con el mismo número de partidos por equipo, ordenan igual que las victorias: se calculan con la misma medida.
+
+Las copas se usan así: el titular de una copa ganada tiene su destino asegurado y no es rival para ese destino ni para los peores, pero sí para los mejores; una plaza de copa reasignada a la tabla amplía la zona; una plaza de copa pendiente no define frontera y el motor ya proyecta los titulares de tabla.
+
+Cuando cualquiera de los dos equipos tiene una frontera indeterminada, ambos costes operativos se anulan, el estado es `INSUFFICIENT_DATA` y el lado es `NONE`; los demás módulos continúan.
 
 | Motivo | Significado |
 |---|---|
 | `MISSING_COMPETITION_RULES` | No hay perfil vigente para el ID canónico del evento. |
-| `UNRESOLVED_OBJECTIVE_BOUNDARY` | Falta una frontera efectiva, tabla anual, promedios o reasignaciones necesarias. |
-| `UNSUPPORTED_RANKING_METRIC` | El orden depende de porcentaje; no se sustituye por puntos o victorias. |
-| `UNSUPPORTED_OBJECTIVE_SELECTION` | La selección requiere campeones divisionales, Wild Cards o elegibilidad compuesta. |
-| `MISSING_RANKING_GROUP` / `INCOMPLETE_RANKING_GROUP` | No se identifica la tabla de grupo/división/conferencia o no tiene la población prevista con rangos compatibles. |
-| `UNSUPPORTED_AGGREGATION_SCOPE` | La regla configurada exige otra tabla temporal que M5 no puede calcular. |
+| `MISSING_OBJECTIVE_RULES` | El perfil no declara objetivos. |
+| `MISSING_BERTH_ALLOCATION` | El perfil declara plazas, pero el evento no tiene asignación. |
+| `MISSING_COMPETITION_QUALIFICATION_BERTHS` / `MISSING_PHASE_QUALIFICATION_BERTHS` | El perfil declara ese tipo de plaza y no se asignó ninguna a la tabla del equipo, por ejemplo por grupo desconocido. |
+| `MISSING_PARTICIPANT_IDENTITY` | La fila del equipo no tiene identidad de proveedor para encontrar sus plazas. |
+| `UNRESOLVED_OBJECTIVE_BOUNDARY` | El perfil tiene un objetivo `PENDING`: sus fronteras no se omiten en silencio. |
+| Incidencia de la plaza (`SHARED_POSITION`, `OFFICIAL_TIEBREAK_PENDING`, …) | Una plaza de tabla de la población del equipo no tiene titular. |
 
-Los regímenes y el diagnóstico por equipo se conservan en `raw`, junto con la regla seleccionada, la temporada, la unidad y el estado. `NO_APPLICABLE_OBJECTIVE` con estado `ACTIVE` distingue presión calculada cero de información insuficiente.
+Las escaleras que dependen de otra tabla no se evalúan y se listan en `unsupported_boundaries`: la clasificación por tabla anual (`external:season_aggregate`, Argentina y Liga MX) y la permanencia por promedio o acumulado anual. Las escaleras de fase de esas competiciones sí se evalúan.
+
+Cada equipo conserva en `raw` la frontera elegida (`boundary_side`, `outcome`, `rival`, `points_cutoff`, `gap`, `horizon`) y todas las candidatas en `boundaries`. `NO_APPLICABLE_OBJECTIVE` con estado `ACTIVE` distingue presión calculada cero de información insuficiente.
 
 ## Límites y mantenimiento
 
@@ -79,13 +90,13 @@ El flujo propaga `debug_mode` al motor de tablas como `send_debug_standings`. Cu
 
 Todos los perfiles comparten los tipos de `rule_terms.py`. PFL conserva `objectives=None`; WNBA conserva sus reglas actuales hasta la revisión deportiva. Ninguna de estas decisiones implica validar sus fronteras.
 
-La agrupación argentina está declarada como grupos. Si los datos no permiten asignar un equipo a su grupo, queda identificado como `UNKNOWN`; no se inventa su pertenencia. M5 exige los grupos y poblaciones correctos para operar. Porcentajes, promedios y Wild Cards siguen teniendo las limitaciones de cálculo documentadas.
+La agrupación argentina está declarada como grupos. Si los datos no permiten asignar un equipo a su grupo, queda identificado como `UNKNOWN`; no se inventa su pertenencia. M5 exige los grupos y poblaciones correctos para operar. Los promedios y la tabla anual siguen fuera del cálculo de M5.
 
 ## Identidades y términos canónicos
 
 [`competition_ids.py`](../../modules/competition/competition_ids.py) declara identidades de proveedor y nombres. Cada referencia distingue la fila concreta, incluida una previa, mediante `source`, `source_unique_tournament_id` y `source_tournament_id`. `destination_phase` expresa la fase deportiva con vocabulario común.
 
-[`rule_terms.py`](../../modules/competition/rule_terms.py) documenta los campos y el vocabulario general: objetivos, vías, fases destino, estados, selección, ámbitos, agrupación y métrica. `DestinationPhase` contiene `LEAGUE_PHASE`, `GROUP_STAGE`, `QUALIFICATION_ROUND`, `PLAY_IN` y `PLAYOFFS`. Cuartos, octavos, primera ronda y nombres comerciales se describen en `note` y no se interpretan para calcular resultados.
+[`rule_terms.py`](../../modules/competition/rule_terms.py) documenta los campos y el vocabulario general: objetivos, vías, fases destino, estados, selección, ámbitos, agrupación y métrica. `DestinationPhase` contiene `LEAGUE_PHASE`, `GROUP_STAGE`, `QUALIFICATION_ROUND`, `PLAY_IN` y `PLAYOFFS`; la etapa previa al inicio de una competición es `QUALIFICATION_ROUND`. `CompetitionRound` precisa la ronda de entrada y las rondas de los cuadros de copa con los valores de `events.round`; las rondas equivalentes entre ligas comparten valor (la serie de división de MLB y la ronda divisional de NFL son `quarterfinal`). `AccessPath` (`DIRECT` o `PLAYOFF`) describe tanto la vía de clasificación como la de descenso. Los nombres comerciales se describen en `note`.
 
 `COMPETITION_QUALIFICATION` usa `destination_competition_identity` y `destination_phase`. `PHASE_QUALIFICATION` usa `destination_phase` y puede añadir una identidad cuando SofaScore tiene un torneo separado para esa fase, como NBA Playoffs o NBA Play-In. `DIVISION_RETENTION` usa `relegation_path`, no una fase de clasificación. Las dataclasses rechazan destinos de fase ausentes en reglas configuradas, combinaciones contradictorias, vías incompatibles y reglas configuradas por rango sin puestos.
 

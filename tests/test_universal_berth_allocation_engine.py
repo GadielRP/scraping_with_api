@@ -13,7 +13,7 @@ from modules.competition.berth_allocation_engine.models import (
 )
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.final_outcome import TournamentFinalEvidence, ParticipantIdentity
-from modules.competition.rule_terms import DestinationPhase, QualificationPath, RankingScope, SelectionMethod
+from modules.competition.rule_terms import DestinationPhase, AccessPath, RankingScope, SelectionMethod
 from modules.competition.standings_rows import TableRow
 from modules.competition.competitive_rules import RankSelection
 from modules.competition.season_aggregate import SeasonStanding
@@ -21,11 +21,11 @@ from modules.competition.season_aggregate import SeasonStanding
 
 UCL_DEST = QualificationDestination(
     destination_phase=DestinationPhase.GROUP_STAGE,
-    qualification_path=QualificationPath.DIRECT,
+    qualification_path=AccessPath.DIRECT,
 )
 UEL_DEST = QualificationDestination(
     destination_phase=DestinationPhase.GROUP_STAGE,
-    qualification_path=QualificationPath.DIRECT,
+    qualification_path=AccessPath.DIRECT,
 )
 FA_CUP_ID = CompetitionIdentity(source="sofascore", source_unique_tournament_id=19)
 

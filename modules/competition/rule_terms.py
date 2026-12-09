@@ -15,12 +15,14 @@ destination_phase: fase a la que se accede en el destino: interno o externo.
     Solo puede ser None en una asignación PENDING cuya fase no se conoce.
 destination_round: ronda concreta de entrada dentro de destination_phase, si se
     conoce y distingue el límite deportivo; por ejemplo ROUND_OF_16 o
-    QUARTER_FINALS. No reemplaza destination_phase ni qualification_path.
-qualification_path: vía para llegar a una competición externa o fase interna.
-    Debe ser conocida en reglas CONFIGURED; None se reserva a vías desconocidas
-    PENDING. No describe la fase destino.
-relegation_path: mecanismo de riesgo de descenso, separado de la vía de
-    clasificación: directo o playoff de permanencia.
+    QUARTERFINAL. No reemplaza destination_phase ni qualification_path. La etapa
+    previa al inicio de una competición es destination_phase QUALIFICATION_ROUND
+    (o PLAY_IN antes de unos playoffs); la ronda solo precisa cuál.
+qualification_path: AccessPath para llegar a una competición externa o fase
+    interna: DIRECT o PLAYOFF (eliminatoria doméstica previa). Debe ser conocida
+    en reglas CONFIGURED; None se reserva a vías desconocidas PENDING. No
+    describe la fase destino.
+relegation_path: AccessPath del descenso: DIRECT o PLAYOFF de permanencia.
 RankSelection.ranking_scope: población cuya tabla decide la selección. GLOBAL abarca toda la
     competición; LEAGUE es una subliga, como AL/NL dentro de MLB.
 RankSelection.aggregation_scope: periodo de resultados que cuenta: torneo actual, acumulado
@@ -127,37 +129,37 @@ class DestinationPhase(StrEnum):
     PLAYOFFS = "PLAYOFFS"
 
 
-class DestinationRound(StrEnum):
-    """Ronda concreta de entrada dentro de la fase de destino."""
+class CompetitionRound(StrEnum):
+    """Ronda concreta: la de entrada a un destino o la de un cuadro de copa.
 
-    PRELIMINARY_ROUND = "PRELIMINARY_ROUND"
-    SECOND_QUALIFYING_ROUND = "SECOND_QUALIFYING_ROUND"
-    THIRD_QUALIFYING_ROUND = "THIRD_QUALIFYING_ROUND"
-    QUALIFYING_PLAYOFF = "QUALIFYING_PLAYOFF"
-    ROUND_OF_16 = "ROUND_OF_16"
-    ROUND_OF_32 = "ROUND_OF_32"
-    QUARTER_FINALS = "QUARTER_FINALS"
-    DIVISION_SERIES = "DIVISION_SERIES"
-    WILD_CARD_SERIES = "WILD_CARD_SERIES"
-    DIVISIONAL_ROUND = "DIVISIONAL_ROUND"
-    WILD_CARD_ROUND = "WILD_CARD_ROUND"
-    FINAL = "FINAL"
+    Los valores coinciden con ``events.round`` (``modules/events/round_policy.py``),
+    así que un cuadro de copa se compara directamente con los eventos guardados.
+    Las rondas equivalentes de distintas ligas comparten valor: la serie de
+    división de MLB y la ronda divisional de NFL son QUARTERFINAL; sus rondas de
+    comodines son WILD_CARD_ROUND.
+    """
+
+    SECOND_QUALIFYING_ROUND = "second_qualifying_round"
+    THIRD_QUALIFYING_ROUND = "third_qualifying_round"
+    QUALIFYING_PLAYOFF = "qualifying_playoff"
+    WILD_CARD_ROUND = "wild_card_round"
+    ROUND_OF_64 = "round_of_64"
+    ROUND_OF_32 = "round_of_32"
+    ROUND_OF_16 = "round_of_16"
+    QUARTERFINAL = "quarterfinal"
+    SEMIFINAL = "semifinal"
+    FINAL = "final"
 
 
-class QualificationPath(StrEnum):
-    """Vía relativa al destino declarado; el destino conserva su propio campo."""
+class AccessPath(StrEnum):
+    """Cómo se cruza una frontera: directamente o a través de un playoff.
 
-    # The stated ranking grants entry to destination_phase without an
-    # intermediary domestic playoff. It does not imply a main competition phase.
+    En clasificación, PLAYOFF es la eliminatoria doméstica previa al destino; en
+    permanencia, el playoff de descenso. La dirección la da objective_type.
+    """
+
     DIRECT = "DIRECT"
-    VIA_DOMESTIC_PLAYOFF = "VIA_DOMESTIC_PLAYOFF"
-
-
-class RelegationPath(StrEnum):
-    """Vía de salida de la división por la frontera de permanencia."""
-
-    DIRECT_RELEGATION = "DIRECT_RELEGATION"
-    RELEGATION_PLAYOFF = "RELEGATION_PLAYOFF"
+    PLAYOFF = "PLAYOFF"
 
 
 class RuleStatus(StrEnum):
@@ -201,8 +203,6 @@ class SelectionMethod(StrEnum):
     CHAMPION = "CHAMPION"  # Campeón del torneo; no líder provisional.
     LOWEST_POINTS_AVERAGE = "LOWEST_POINTS_AVERAGE"  # Menor cociente puntos/partidos entre temporadas.
     LOWEST_POINTS = "LOWEST_POINTS" # Menor cantidad de puntos para una temporada.
-    # Declara una asignación compuesta pendiente, no un algoritmo implementado.
-    MULTIPLE_QUALIFICATION_PATHS = "MULTIPLE_QUALIFICATION_PATHS"
 
 
 class StandingsMetric(StrEnum):
@@ -408,15 +408,6 @@ class RestartSequence(StrEnum):
     PAIR_AFTER_REAPPLY = "pair_after_reapply"
     PAIR = "pair"
     COMPLETE_MEETINGS = "complete_meetings"
-
-
-class TournamentRound(StrEnum):
-    FINAL = "final"
-    SEMIFINAL = "semifinal"
-    QUARTERFINAL = "quarterfinal"
-    ROUND_OF_16 = "round_of_16"
-    ROUND_OF_32 = "round_of_32"
-    ROUND_OF_64 = "round_of_64"
 
 
 class FairPlayMetric(StrEnum):

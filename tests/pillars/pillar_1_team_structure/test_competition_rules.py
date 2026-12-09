@@ -10,14 +10,14 @@ from modules.competition import competition_ids
 from modules.competition.competitive_rules import ObjectiveRule, QualificationDestination, RankSelection
 from modules.competition.rule_terms import (
     AggregationScope, DestinationPhase, GroupingMethod, ObjectiveType,
-    QualificationPath, RelegationPath, RankingScope, RuleStatus, SelectionMethod, StandingsMetric,
+    AccessPath, RankingScope, RuleStatus, SelectionMethod, StandingsMetric,
 )
 from modules.competition.tracked_competitions import TRACKED_COMPETITION_IDENTITIES
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import (
     resolve_p1_competition_context,
 )
 from tests.pillars.pillar_1_team_structure.test_module_5_late_season import (
-    _calculate_m5, _event,
+    _calculate_m5, _event, participant,
 )
 
 
@@ -47,6 +47,7 @@ def _table(size, played, home_rank, away_rank):
     return SimpleNamespace(current_standings={
         names.get(rank, f"Team {rank}"): {
             "rank": rank, "points": 100 - 2 * rank, "games_played": played,
+            "participant_identity": participant(rank),
         }
         for rank in range(1, size + 1)
     })
@@ -91,7 +92,7 @@ def test_rank_selection_and_destination_validate_their_own_fields():
     with pytest.raises(ValueError, match="invalid objective rank range"):
         RankSelection(rank_start=4, rank_end=2)
     with pytest.raises(ValueError, match="destination_round requires destination_phase"):
-        QualificationDestination(destination_round="ROUND_OF_16")
+        QualificationDestination(destination_round="round_of_16")
     with pytest.raises(ValueError, match="competition_name must be a non-empty string"):
         replace(competition_ids.LALIGA, competition_name=" ")
 
@@ -102,7 +103,7 @@ def test_canonical_terms_remain_immutable_and_serialize_as_plain_strings():
     assert rule.objective_type is ObjectiveType.PHASE_QUALIFICATION
     assert rule.qualification_destination.destination_phase is DestinationPhase.PLAYOFFS
     assert rule.qualification_destination.destination_competition_identity == competition_ids.NBA_PLAYOFFS
-    assert rule.qualification_destination.qualification_path is QualificationPath.DIRECT
+    assert rule.qualification_destination.qualification_path is AccessPath.DIRECT
     assert rule.rank_selection.ranking_scope is RankingScope.CONFERENCE
     assert rule.rank_selection.aggregation_scope is AggregationScope.TOURNAMENT
     assert rule.status is RuleStatus.CONFIGURED
@@ -178,11 +179,11 @@ def test_tournament_berths_are_unique_per_profile_and_carry_registered_names():
 @pytest.mark.parametrize("cid,index,changes", [
     (167, 0, {"destination_phase": None}),
     (167, 0, {"destination_competition_identity": None}),
-    (167, 0, {"relegation_path": RelegationPath.DIRECT_RELEGATION}),
+    (167, 0, {"relegation_path": AccessPath.DIRECT}),
     (167, 0, {"rank_start": None, "rank_end": None}),
     (176, 0, {"destination_phase": None}),
     (167, 3, {"destination_competition_identity": competition_ids.UEFA_CHAMPIONS_LEAGUE}),
-    (167, 3, {"qualification_path": QualificationPath.DIRECT}),
+    (167, 3, {"qualification_path": AccessPath.DIRECT}),
 ])
 def test_objective_fields_must_describe_a_coherent_destination(cid, index, changes):
     with pytest.raises(ValueError):
@@ -205,11 +206,12 @@ def test_objective_fields_must_describe_a_coherent_destination(cid, index, chang
         replace(rule, **direct_changes)
 
 
-def test_m5_diagnostic_preserves_destination_id_and_readable_name():
+def test_m5_diagnostic_names_the_destination_at_stake():
     result = _calculate_m5(_table(20, 35, 2, 5), _configured_event("laliga"))
-    rule = result.raw["home"]["objective_rule"]
-    assert rule["qualification_destination"]["destination_competition_identity"] == asdict(competition_ids.UEFA_CHAMPIONS_LEAGUE)
-    assert rule["qualification_destination"]["destination_competition_identity"]["competition_name"] == "UEFA Champions League"
+    home = result.raw["home"]
+    assert home["outcome"] == "UEFA Champions League · LEAGUE_PHASE"
+    assert home["boundary_side"] == "DEFEND"
+    assert home["rival"] == "Real Sociedad"
 
 
 @pytest.mark.parametrize("label", ["Serie A 26/27", "2026/2027", "2025/26", None, "unknown"])
@@ -301,10 +303,11 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
 
 @pytest.mark.parametrize("code,size,played,home,away,cutoff,regime", [
     ("laliga", 20, 35, 18, 19, 66, "DIRECT_RELEGATION_POSITION"),
-    ("bundesliga", 18, 30, 16, 17, 70, "RELEGATION_PLAYOFF_POSITION"),
+    # 16th is as close to safety as to direct relegation: defending the play-off place wins the tie.
+    ("bundesliga", 18, 30, 16, 17, 66, "DIRECT_RELEGATION_POSITION"),
     ("shl", 14, 45, 13, 14, 76, "RELEGATION_PLAYOFF_POSITION"),
 ])
-def test_confirmed_retention_wins_over_pending_international_qualification(
+def test_retention_boundary_follows_each_relegation_zone(
     code, size, played, home, away, cutoff, regime,
 ):
     result = _calculate_m5(_table(size, played, home, away), _configured_event(code))
@@ -315,32 +318,34 @@ def test_confirmed_retention_wins_over_pending_international_qualification(
     assert result.raw["home"]["base_severity"] == 1
 
 
-def test_one_unresolved_team_suppresses_operational_pressure_for_both_teams():
-    # The group table can evaluate playoff places. Annual selection needs separate inputs.
+def test_argentina_evaluates_group_playoffs_and_reports_annual_boundaries_as_unsupported():
+    # The group table decides the playoff places; annual qualification and relegation need the annual table.
     analysis = _table(15, 14, 5, 12)
     for row in analysis.current_standings.values():
         row["group"] = "A"
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
+    assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["home"]["objective_type"] == "PHASE_QUALIFICATION"
-    assert result.raw["home"]["rule_reason"] is None
-    assert result.raw["away"]["rule_reason"] == "UNSUPPORTED_OBJECTIVE_SELECTION"
-    assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
-    assert result.value == 0 and result.bias == "NONE"
-    assert result.raw["home"]["final_cost"] == result.raw["away"]["final_cost"] == 0
+    assert result.raw["home"]["boundary_side"] == "DEFEND"
+    assert result.raw["away"]["boundary_side"] == "CHASE"
+    assert result.raw["away"]["unsupported_boundaries"] == [
+        "external:season_aggregate",
+        "retention:LOWEST_POINTS_AVERAGE:MULTISEASON_RECORD",
+        "retention:LOWEST_POINTS:SEASON_AGGREGATE",
+    ]
 
 
-def test_configured_european_profile_resolves_safe_zone_for_midtable_teams():
-    # In LaLiga, rank 19 is DIVISION_RETENTION and rank 15 is in the confirmed safe zone (NO_APPLICABLE_OBJECTIVE).
+def test_midtable_team_defends_its_safety():
+    # In LaLiga, 19th chases safety and 15th, outside every zone, defends it against 18th.
     result = _calculate_m5(_table(20, 35, 19, 15), _configured_event("laliga"))
     assert result.raw["home"]["objective_type"] == "DIVISION_RETENTION"
-    assert result.raw["home"]["rule_reason"] is None
-    assert result.raw["away"]["objective_type"] == "NO_APPLICABLE_OBJECTIVE"
-    assert result.raw["away"]["rule_reason"] is None
+    assert result.raw["home"]["boundary_side"] == "CHASE"
+    assert result.raw["away"]["objective_type"] == "DIVISION_RETENTION"
+    assert result.raw["away"]["boundary_side"] == "DEFEND"
+    assert result.raw["away"]["rival"] == "Team 18"
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["m5_pressure_side"] == "HOME"
-    assert result.bias == "HOME"
-    assert result.raw["home"]["final_cost"] > 0
-    assert result.raw["away"]["final_cost"] == 0
+    assert 0 < result.raw["away"]["final_cost"] < result.raw["home"]["final_cost"]
 
 
 def test_phase_qualification_and_absent_relegation_use_one_win_unit():
@@ -350,7 +355,9 @@ def test_phase_qualification_and_absent_relegation_use_one_win_unit():
     assert result.raw["max_points_remaining"] == {"home": 3, "away": 3}
     assert result.raw["home"]["objective_type"] == "PHASE_QUALIFICATION"
     assert result.raw["home"]["base_severity"] == 0.85
-    assert result.raw["away"]["objective_type"] == "NO_APPLICABLE_OBJECTIVE"
+    # 19th still chases the play-in, but eighteen wins behind with three games left.
+    assert result.raw["away"]["objective_type"] == "PHASE_QUALIFICATION"
+    assert result.raw["away"]["boundary_side"] == "CHASE"
     assert result.raw["away"]["final_cost"] == 0
 
 
@@ -359,8 +366,10 @@ def test_mexico_qualifies_top_eight_without_play_in():
     assert result.raw["m5_status"] == "ACTIVE"
     for side in ("home", "away"):
         assert result.raw[side]["objective_type"] == "PHASE_QUALIFICATION"
-        assert result.raw[side]["objective_rule"]["qualification_destination"]["qualification_path"] == "DIRECT"
-        assert result.raw[side]["objective_rule"]["qualification_destination"]["destination_phase"] == "PLAYOFFS"
+        assert result.raw[side]["outcome"].endswith("quarterfinal")
+    # Seventh holds a playoff place; eighth holds the last one too and defends it against ninth.
+    assert result.raw["home"]["boundary_side"] == result.raw["away"]["boundary_side"] == "DEFEND"
+    assert result.raw["home"]["rival"] == result.raw["away"]["rival"] == "Team 9"
 
 
 def test_argentina_uses_each_groups_boundary_and_never_group_relegation():
@@ -373,35 +382,79 @@ def test_argentina_uses_each_groups_boundary_and_never_group_relegation():
         name = "Real Sociedad" if rank == 8 else f"B{rank}"
         analysis.current_standings[name] = {
             "rank": rank, "points": 70 - 2 * rank, "games_played": 14, "group": "B",
+            "participant_identity": participant(100 + rank),
         }
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
     assert result.raw["m5_status"] == "ACTIVE"
-    assert result.raw["home"]["points_cutoff"] == 84
+    # Each club defends its playoff place against the first club outside its own group's top eight.
+    assert result.raw["home"]["points_cutoff"] == 82
     assert result.raw["away"]["points_cutoff"] == 52
     for row in analysis.current_standings.values():
         row.pop("group")
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
     assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
-    assert result.raw["m5_status_reason"] == "MISSING_RANKING_GROUP"
+    assert result.raw["m5_status_reason"] == "MISSING_PHASE_QUALIFICATION_BERTHS"
 
 
-@pytest.mark.parametrize("code,size,played", [("nba", 30, 75), ("mlb", 30, 150), ("nfl", 32, 15)])
-def test_percentage_tables_are_not_treated_as_points(code, size, played):
-    result = _calculate_m5(_table(size, played, 5, 8), _configured_event(code))
-    assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
-    assert result.raw["m5_status_reason"] == "UNSUPPORTED_RANKING_METRIC"
-    assert result.raw["m5_edge"] is None and result.bias == "NONE"
+def _with_teams(event, home, away):
+    return replace(event, home=replace(event.home, name=home), away=replace(event.away, name=away))
+
+
+def _conference_table(conferences, played, value):
+    """Rows ranked inside each conference, from best to worst, with provider identities."""
+    rows, number = {}, 0
+    for conference, teams in conferences.items():
+        for rank, team in enumerate(teams, 1):
+            number += 1
+            rows[team] = {
+                "rank": rank, "games_played": played, "group": conference,
+                "participant_identity": participant(number), **value(rank),
+            }
+    return SimpleNamespace(current_standings=rows)
+
+
+def test_percentage_tables_measure_the_gap_in_wins():
+    from modules.competition.competition_group_memberships import NBA_EASTERN_CONFERENCE, NBA_WESTERN_CONFERENCE
+
+    east, west = sorted(NBA_EASTERN_CONFERENCE), sorted(NBA_WESTERN_CONFERENCE)
+    analysis = _conference_table(
+        {"Eastern": east, "Western": west}, 75,
+        lambda rank: {"wins": 60 - 2 * rank, "losses": 15 + 2 * rank, "points": 60 - 2 * rank,
+                      "pct": (60 - 2 * rank) / 75},
+    )
+    event = _with_teams(_configured_event("nba"), east[5], west[11])
+    result = _calculate_m5(analysis, event)
+    assert result.raw["m5_status"] == "ACTIVE"
+    assert result.raw["max_points_remaining"] == {"home": 7, "away": 7}
+    home, away = result.raw["home"], result.raw["away"]
+    # Sixth defends the last playoff place against seventh of its own conference.
+    assert home["boundary_side"] == "DEFEND" and home["rival"] == east[6]
+    assert home["urgency_factor"] == pytest.approx(5 / 7)
+    # Twelfth chases the play-in, four wins behind tenth.
+    assert away["boundary_side"] == "CHASE" and away["rival"] == west[9]
+    assert away["urgency_factor"] == pytest.approx(3 / 7)
+    assert result.bias == "HOME"
 
 
 def test_wild_card_is_not_a_global_top_eight_cutoff():
-    analysis = _table(8, 75, 4, 5)
-    for row in analysis.current_standings.values():
-        row["division"] = "Atlantic"
-    result = _calculate_m5(analysis, replace(_configured_event("nhl"), season_year=2026))
-    assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
-    assert result.raw["m5_status_reason"] == "UNSUPPORTED_OBJECTIVE_SELECTION"
+    from modules.competition.competition_group_memberships import get_team_group, NHL_EASTERN_CONFERENCE
+
+    # The membership set also carries a mis-encoded spelling of Montréal; one name per club here.
+    teams = sorted(team for team in NHL_EASTERN_CONFERENCE if "\u00c3" not in team)
+    atlantic = [team for team in teams if get_team_group(team, GroupingMethod.NHL_DIVISION) == "Atlantic"]
+    metropolitan = [team for team in teams if team not in atlantic]
+    # The whole Atlantic is above the Metropolitan: three Metropolitan clubs still win their division.
+    order = atlantic + metropolitan
+    analysis = _conference_table({"Eastern": order}, 75, lambda rank: {"points": 100 - 2 * rank, "wins": 50 - rank})
+    event = _with_teams(replace(_configured_event("nhl"), season_year=2026), atlantic[4], atlantic[5])
+    result = _calculate_m5(analysis, event)
+    assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["max_points_remaining"] == {"home": 18, "away": 18}
-    assert result.bias == "NONE"
+    home, away = result.raw["home"], result.raw["away"]
+    # Fifth holds the last wild card: sixth is its closest threat, not a club ranked outside the top eight.
+    assert home["boundary_side"] == "DEFEND" and home["rival"] == atlantic[5]
+    # Sixth is inside the conference top eight but chases that wild card.
+    assert away["boundary_side"] == "CHASE" and away["rival"] == atlantic[4]
 
 
 def test_missing_rules_cannot_produce_ordinary_zero_pressure():
@@ -445,4 +498,4 @@ def test_unknown_group_from_history_is_not_treated_as_a_real_group():
     for row in analysis.current_standings.values():
         row["group"] = "UNKNOWN"
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
-    assert result.raw["m5_status_reason"] == "MISSING_RANKING_GROUP"
+    assert result.raw["m5_status_reason"] == "MISSING_PHASE_QUALIFICATION_BERTHS"

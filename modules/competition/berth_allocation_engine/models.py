@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.final_outcome import ParticipantIdentity, TournamentFinalEvidence
 from modules.competition.rule_terms import (
-    BerthIssue, BerthResolution, BerthType, DestinationPhase, DestinationRound,
-    Finalist, QualificationPath, RankingIssue, TournamentFinalStatus, TournamentRound,
+    AccessPath, BerthIssue, BerthResolution, BerthType, CompetitionRound, DestinationPhase,
+    Finalist, RankingIssue, TournamentFinalStatus,
 )
 
 if TYPE_CHECKING:
@@ -22,8 +22,8 @@ class QualificationDestination:
     """The competition phase reached and the route used to reach it."""
     destination_competition_identity: CompetitionIdentity | None = None
     destination_phase: DestinationPhase | None = None
-    destination_round: DestinationRound | None = None
-    qualification_path: QualificationPath | None = None
+    destination_round: CompetitionRound | None = None
+    qualification_path: AccessPath | None = None
 
     def __post_init__(self) -> None:
         identity = self.destination_competition_identity
@@ -35,11 +35,11 @@ class QualificationDestination:
         if self.destination_phase is not None:
             object.__setattr__(self, "destination_phase", DestinationPhase(self.destination_phase))
         if self.destination_round is not None:
-            object.__setattr__(self, "destination_round", DestinationRound(self.destination_round))
+            object.__setattr__(self, "destination_round", CompetitionRound(self.destination_round))
             if self.destination_phase is None:
                 raise ValueError("destination_round requires destination_phase")
         if self.qualification_path is not None:
-            object.__setattr__(self, "qualification_path", QualificationPath(self.qualification_path))
+            object.__setattr__(self, "qualification_path", AccessPath(self.qualification_path))
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,7 +56,7 @@ class TournamentBerthRule:
     destination: QualificationDestination
     competition: CompetitionIdentity
     finalists: tuple[Finalist, ...] = (Finalist.WINNER,)
-    replacement_rounds: tuple[tuple[TournamentRound, int], ...] = ()
+    replacement_rounds: tuple[tuple[CompetitionRound, int], ...] = ()
     reallocate_to_table: bool = False
     before_table_slot: int | None = 1
     open_to_outsiders: bool = False

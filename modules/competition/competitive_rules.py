@@ -18,8 +18,7 @@ from .rule_terms import (
     RestartSequence,
     GroupingMethod,
     ObjectiveType,
-    QualificationPath,
-    RelegationPath,
+    AccessPath,
     RankingScope,
     RuleStatus,
     SelectionMethod,
@@ -70,7 +69,7 @@ class ObjectiveRule:
     objective_type: ObjectiveType
     rank_selection: RankSelection = RankSelection()
     qualification_destination: QualificationDestination | None = None
-    relegation_path: RelegationPath | None = None
+    relegation_path: AccessPath | None = None
     status: RuleStatus = RuleStatus.CONFIGURED
     note: str = ""
 
@@ -108,7 +107,7 @@ class ObjectiveRule:
         elif self.objective_type == ObjectiveType.PHASE_QUALIFICATION:
             if destination is None or destination.destination_phase is None:
                 raise ValueError("phase qualification requires destination_phase")
-            if path is not None and path != QualificationPath.DIRECT:
+            if path is not None and path != AccessPath.DIRECT:
                 raise ValueError("phase qualification must use the direct path to its destination")
             if self.relegation_path is not None:
                 raise ValueError("phase qualification cannot have a relegation path")
@@ -119,7 +118,7 @@ class ObjectiveRule:
                 raise ValueError("division retention cannot have a qualification path")
         if self.objective_type == ObjectiveType.DIVISION_RETENTION:
             if self.relegation_path is not None:
-                object.__setattr__(self, "relegation_path", RelegationPath(self.relegation_path))
+                object.__setattr__(self, "relegation_path", AccessPath(self.relegation_path))
             if self.relegation_path is None and self.status != RuleStatus.PENDING:
                 raise ValueError("configured division retention requires relegation_path")
         elif self.relegation_path is not None:
