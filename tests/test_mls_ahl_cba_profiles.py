@@ -74,4 +74,4 @@ def test_cba_classification_points_make_its_declared_retention_computable():
     result = _calculate_m5(SimpleNamespace(current_standings=table), _resolved_event(174))
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["home"]["objective_type"] == "DIVISION_RETENTION"
-    assert result.raw["home"]["regime_state"] == "RELEGATION_PLAYOFF_POSITION"
+    assert result.raw["home"]["worse_outcome"] == "RELEGATION_PLAYOFF"

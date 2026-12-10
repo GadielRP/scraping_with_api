@@ -8,9 +8,14 @@ outcomes ordered from best to worst, and gives each team its neighbouring
 boundaries on every ladder:
 
 - DEFEND: the team holds the better outcome; the threat is the closest team of
-  its population that holds neither that outcome nor a better one.
-- CHASE: the team holds the worse outcome; the target is the closest holder of
-  the next better outcome won through the table.
+  its population that holds neither that outcome nor a better one, and the
+  worse outcome is the one that rival holds now (or no berth).
+- CHASE: the team holds the worse outcome (or no berth); the target is the
+  closest holder of the next better outcome won through the table.
+
+Every boundary carries both outcomes, typed: a ``QualificationDestination`` or a
+``SportingOutcome`` (no berth, retained, relegation playoff, direct relegation).
+Destinations are compared by identity, phase, round and path, never by name.
 
 Each ladder is measured on the table that decides it: the event's own table,
 the annual table shared by several tournaments (Argentina, Liga MX), or the
@@ -22,23 +27,28 @@ tables rank by wins once every team has played the same number of games, and
 their rows carry wins as points, so one measure serves every competition.
 
 A ladder whose table is missing or incomplete is left out and listed in
-``unsupported`` with the reason; the other ladders are still measured.
+``unsupported`` with the reason; the other ladders are still measured. Who is
+relegated by the lowest annual points or average comes from the berth engine's
+``resolve_relegation``; a tie at its cut leaves the boundary undetermined.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from modules.competition.berth_allocation_engine.models import AllocatedBerth, BerthAllocation
+from modules.competition.berth_allocation_engine.models import (
+    AllocatedBerth, BerthAllocation, QualificationDestination,
+)
+from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.competition_group_memberships import get_team_group
 from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
     AccessPath, AggregationScope, BerthIssue, BerthType, GroupingMethod, ObjectiveType, RankingScope,
-    RuleStatus, SelectionMethod,
+    RelegationIssue, RuleStatus, SelectionMethod, SportingOutcome,
 )
-from modules.competition.standings_rows import standing_group, standing_identity
+from modules.competition.standings_rows import standing_group, standing_identity, standing_measures
 
 DEFEND = "DEFEND"
 CHASE = "CHASE"
@@ -46,22 +56,40 @@ TOURNAMENT_TABLE = "tournament"
 ANNUAL_TABLE = "annual"
 AVERAGE_TABLE = "multiseason_average"
 _GROUP_SCOPES = (RankingScope.GROUP, RankingScope.CONFERENCE, RankingScope.DIVISION, RankingScope.LEAGUE)
+_DECIDER_ISSUES = (RelegationIssue.RELEGATION_DECIDER_REQUIRED, RelegationIssue.AVERAGE_RELEGATION_DECIDER_REQUIRED)
+
+Outcome = QualificationDestination | SportingOutcome
+
+
+def outcome_label(outcome: Outcome) -> str:
+    """A readable name for an outcome; never used to tell outcomes apart."""
+    if not isinstance(outcome, QualificationDestination):
+        return str(outcome)
+    identity = outcome.destination_competition_identity
+    parts = (identity.competition_name if identity is not None else None,
+             outcome.destination_phase, outcome.destination_round)
+    return " · ".join(str(part) for part in parts if part)
 
 
 @dataclass(frozen=True, slots=True)
 class Boundary:
-    """One boundary of a team, measured against its closest rival on the ladder's table."""
+    """One boundary of a team: the two outcomes it separates and the closest rival on the ladder's table."""
 
     objective_type: ObjectiveType
     side: str
-    outcome: str
+    better_outcome: Outcome
+    worse_outcome: Outcome
     rival: str
     gap: float
     horizon: float
-    relegation_path: AccessPath | None = None
     table: str = TOURNAMENT_TABLE
     # The rival's standing on that table: its points, or its average.
     cutoff: float | None = None
+
+    @property
+    def outcome(self) -> str:
+        """The place defended or chased, for reading."""
+        return outcome_label(self.better_outcome)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,16 +129,14 @@ class _Ladder:
     """Outcomes from best to worst; ``holders[i]`` hold outcome i, ``table_holders[i]`` won it through the table."""
 
     objective_type: ObjectiveType
-    outcomes: tuple[str, ...]
+    outcomes: tuple[Outcome, ...]
     holders: tuple[frozenset[str], ...]
     table_holders: tuple[frozenset[str], ...]
     population: frozenset[str]
     table: _Table
-    paths: tuple[AccessPath | None, ...] = ()
 
-
-def _number(value) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    def held(self, club: str) -> int | None:
+        return next((i for i, group in enumerate(self.holders) if club in group), None)
 
 
 def _groups(name: str, row: Mapping, rules: CompetitionRules) -> frozenset[str]:
@@ -121,16 +147,12 @@ def _groups(name: str, row: Mapping, rules: CompetitionRules) -> frozenset[str]:
     return frozenset(group for group in groups if group)
 
 
-def _destination_label(berth: AllocatedBerth) -> str:
-    destination = berth.destination
-    identity = destination.destination_competition_identity
-    name = identity.competition_name if identity is not None else None
-    parts = (name, destination.destination_phase, destination.destination_round)
-    return " · ".join(str(part) for part in parts if part)
-
-
 def _won_through_table(berth: AllocatedBerth) -> bool:
     return berth.berth_type != BerthType.TOURNAMENT or berth.issue == BerthIssue.TOURNAMENT_WINNER_ALREADY_QUALIFIED
+
+
+def _relegation_outcome(path: AccessPath | None) -> SportingOutcome:
+    return SportingOutcome.RELEGATION_PLAYOFF if path == AccessPath.PLAYOFF else SportingOutcome.DIRECT_RELEGATION
 
 
 def _annual_table(rules, allocation, remaining, names, maximum):
@@ -178,43 +200,94 @@ def _berth_ladder(berths, objective_type, team_groups, names_by_identity, groups
     for berth in relevant:
         if berth.participant is None and _won_through_table(berth):
             return None, str(berth.issue or BerthIssue.RANKING_UNRESOLVED)
-    outcomes, holders, table_holders = [], {}, {}
+    holders: dict[QualificationDestination, set[str]] = {}
+    table_holders: dict[QualificationDestination, set[str]] = {}
     for berth in berths:
-        label = _destination_label(berth)
-        if label not in holders:
-            outcomes.append(label)
-            holders[label], table_holders[label] = set(), set()
+        holders.setdefault(berth.destination, set())
+        table_holders.setdefault(berth.destination, set())
         name = names_by_identity.get(berth.participant)
         if name is not None:
-            holders[label].add(name)
+            holders[berth.destination].add(name)
             if berth in relevant and _won_through_table(berth):
-                table_holders[label].add(name)
+                table_holders[berth.destination].add(name)
     berth_groups = {berth.ranking_group.casefold() for berth in relevant if berth.ranking_group is not None}
     whole_table = any(berth.ranking_group is None for berth in relevant)
     population = frozenset(
         name for name, groups in groups_by_team.items() if whole_table or groups & berth_groups
     )
+    outcomes = tuple(holders)
     return _Ladder(
-        objective_type, tuple(outcomes),
-        tuple(frozenset(holders[label]) for label in outcomes),
-        tuple(frozenset(table_holders[label]) for label in outcomes),
+        objective_type, outcomes,
+        tuple(frozenset(holders[outcome]) for outcome in outcomes),
+        tuple(frozenset(table_holders[outcome]) for outcome in outcomes),
         population, table,
     ), None
 
 
-def _retention_ladders(rules: CompetitionRules, ranks, tournament: _Table, annual, average):
-    """Safe or relegated on every configured relegation rule, each on the table that decides it.
+def _rank_zone_ladder(zones, ranks, tournament):
+    """Retained, then each configured relegation zone of the global table from best to worst."""
+    holders: dict[Outcome, set[str]] = {SportingOutcome.DIVISION_RETAINED: set()}
+    for _, _, path in sorted(zones):
+        holders.setdefault(_relegation_outcome(path), set())
+    for name, rank in ranks.items():
+        if rank is None:
+            continue
+        zone = next(((path,) for start, end, path in sorted(zones) if start <= rank <= end), None)
+        holders[SportingOutcome.DIVISION_RETAINED if zone is None else _relegation_outcome(zone[0])].add(name)
+    outcomes = tuple(holders)
+    frozen = tuple(frozenset(holders[outcome]) for outcome in outcomes)
+    return _Ladder(ObjectiveType.DIVISION_RETENTION, outcomes, frozen, frozen, frozenset(ranks), tournament)
 
-    Rules that pick the lowest clubs run in order, and each leaves out the clubs a
-    previous one already relegates, as the berth engine does.
+
+def _lowest_ladders(lowest, allocation, annual, average, names):
+    """One ladder per rule that relegates the lowest clubs, as the berth engine selects them.
+
+    Returns the ladders, the rules left out with their reason, and the issue of a
+    tie at a cut, which leaves the boundary undetermined.
     """
-    tables = {
-        (SelectionMethod.LOWEST_POINTS, AggregationScope.SEASON_AGGREGATE): annual,
-        (SelectionMethod.LOWEST_POINTS_AVERAGE, AggregationScope.MULTISEASON_RECORD): average,
+    if isinstance(annual, str):
+        return [], [f"{key}:{annual}" for _, key in lowest], None
+    tables = {SelectionMethod.LOWEST_POINTS: annual, SelectionMethod.LOWEST_POINTS_AVERAGE: average}
+    averages = None if isinstance(average, str) else {
+        record.participant: record.average for record in allocation.multiseason_records
     }
-    ladders, unsupported, zones = [], [], []
-    excluded: set[str] = set()
-    blocked = None
+    outcome = resolve_relegation(
+        [rule.rank_selection for rule, _ in lowest], allocation.table, multiseason_averages=averages,
+    )
+    relegated = list(outcome.participants)
+    ladders, unsupported, excluded = [], [], set()
+    for index, (rule, key) in enumerate(lowest):
+        places = rule.rank_selection.places or 0
+        table = tables[rule.rank_selection.selection_method]
+        if len(relegated) < places:
+            if outcome.issue in _DECIDER_ISSUES:
+                return ladders, unsupported, str(outcome.issue)
+            # Missing data: this rule and those that depend on it are left out.
+            reason = table if isinstance(table, str) else str(outcome.issue)
+            unsupported.extend(f"{later}:{reason}" for _, later in lowest[index:])
+            break
+        chosen = frozenset(names[participant] for participant in relegated[:places])
+        relegated = relegated[places:]
+        population = frozenset(name for name in table.points if name not in excluded)
+        excluded |= chosen
+        holders = (population - chosen, chosen)
+        ladders.append(_Ladder(
+            ObjectiveType.DIVISION_RETENTION,
+            (SportingOutcome.DIVISION_RETAINED, _relegation_outcome(rule.relegation_path)),
+            holders, holders, population, table,
+        ))
+    return ladders, unsupported, None
+
+
+_LOWEST_RULES = {
+    (SelectionMethod.LOWEST_POINTS, AggregationScope.SEASON_AGGREGATE),
+    (SelectionMethod.LOWEST_POINTS_AVERAGE, AggregationScope.MULTISEASON_RECORD),
+}
+
+
+def _retention_ladders(rules, allocation, ranks, tournament, annual, average, names):
+    """Every configured relegation rule on the table that decides it."""
+    zones, lowest, unsupported = [], [], []
     for rule in rules.objectives or ():
         if rule.objective_type != ObjectiveType.DIVISION_RETENTION or rule.status != RuleStatus.CONFIGURED:
             continue
@@ -224,44 +297,20 @@ def _retention_ladders(rules: CompetitionRules, ranks, tournament: _Table, annua
                 and selection.aggregation_scope == AggregationScope.TOURNAMENT
                 and selection.ranking_scope == RankingScope.GLOBAL):
             zones.append((selection.rank_start, selection.rank_end, rule.relegation_path))
-            continue
-        table = tables.get((selection.selection_method, selection.aggregation_scope))
-        if table is None:
+        elif (selection.selection_method, selection.aggregation_scope) in _LOWEST_RULES:
+            lowest.append((rule, key))
+        else:
             unsupported.append(key)
-            continue
-        # A later rule depends on who an earlier one relegates.
-        blocked = blocked or (table if isinstance(table, str) else None)
-        if blocked:
-            unsupported.append(f"{key}:{blocked}")
-            continue
-        population = frozenset(name for name in table.points if name not in excluded)
-        relegated = frozenset(sorted(population, key=lambda name: (table.value(name), name))[:selection.places or 0])
-        excluded |= relegated
-        holders = (population - relegated, relegated)
-        method = selection.selection_method
-        ladders.append(_Ladder(
-            ObjectiveType.DIVISION_RETENTION,
-            (f"SAFE_{method}", f"RELEGATION_{rule.relegation_path}_{method}"),
-            holders, holders, population, table, paths=(None, rule.relegation_path),
-        ))
+    ladders, issue = [], None
+    if lowest:
+        ladders, left_out, issue = _lowest_ladders(lowest, allocation, annual, average, names)
+        unsupported.extend(left_out)
     if zones:
-        zones.sort()
         if rules.grouping_method != GroupingMethod.LEAGUE_WIDE:
             unsupported.append("retention:grouped_table")
         else:
-            outcomes = ["SAFE", *(f"RELEGATION_{path}_{start}-{end}" for start, end, path in zones)]
-            holders = [set() for _ in outcomes]
-            for name, rank in ranks.items():
-                if rank is None:
-                    continue
-                index = next((i + 1 for i, (start, end, _) in enumerate(zones) if start <= rank <= end), 0)
-                holders[index].add(name)
-            frozen = tuple(frozenset(group) for group in holders)
-            ladders.append(_Ladder(
-                ObjectiveType.DIVISION_RETENTION, tuple(outcomes), frozen, frozen, frozenset(ranks), tournament,
-                paths=(None, *(path for _, _, path in zones)),
-            ))
-    return ladders, unsupported
+            ladders.append(_rank_zone_ladder(zones, ranks, tournament))
+    return ladders, unsupported, issue
 
 
 def _closest(team, rivals, gap_of, horizon_of):
@@ -278,7 +327,7 @@ def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
     # A club outside the ladder, such as one an earlier relegation rule already takes down, has no boundary on it.
     if team not in table.points or team not in ladder.population:
         return []
-    held = next((i for i, group in enumerate(ladder.holders) if team in group), None)
+    held = ladder.held(team)
     boundaries = []
     # Defend what was won through the table: a tournament winner keeps its place whatever the table says.
     if held is not None and team in ladder.table_holders[held]:
@@ -286,10 +335,12 @@ def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
         rivals = [name for name in ladder.population if name not in safe and name in table.points]
         rival = _closest(team, rivals, lambda r: table.gap(r, team), table.horizon)
         if rival is not None:
-            path = ladder.paths[held + 1] if ladder.paths and held + 1 < len(ladder.paths) else None
+            # Losing the boundary leaves the team with what that rival holds now.
+            rival_held = ladder.held(rival)
+            worse = ladder.outcomes[rival_held] if rival_held is not None else SportingOutcome.NO_BERTH
             boundaries.append(Boundary(
-                ladder.objective_type, DEFEND, ladder.outcomes[held], rival,
-                table.gap(rival, team), table.horizon(rival), path, table.name, table.value(rival),
+                ladder.objective_type, DEFEND, ladder.outcomes[held], worse, rival,
+                table.gap(rival, team), table.horizon(rival), table.name, table.value(rival),
             ))
     better = range((held if held is not None else len(ladder.outcomes)) - 1, -1, -1)
     target = next((i for i in better if ladder.table_holders[i]), None)
@@ -297,12 +348,104 @@ def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
         holders = [name for name in ladder.table_holders[target] if name in table.points]
         rival = _closest(team, holders, lambda r: table.gap(team, r), lambda r: table.horizon(team))
         if rival is not None:
-            path = ladder.paths[held] if ladder.paths and held is not None else None
+            worse = ladder.outcomes[held] if held is not None else SportingOutcome.NO_BERTH
             boundaries.append(Boundary(
-                ladder.objective_type, CHASE, ladder.outcomes[target], rival,
-                table.gap(team, rival), table.horizon(team), path, table.name, table.value(rival),
+                ladder.objective_type, CHASE, ladder.outcomes[target], worse, rival,
+                table.gap(team, rival), table.horizon(team), table.name, table.value(rival),
             ))
     return boundaries
+
+
+def fixture_boundaries(
+    team_names: Iterable[str],
+    standings: Mapping[str, Mapping],
+    rules: CompetitionRules,
+    berth_allocation: BerthAllocation | None,
+    *,
+    games_per_team: int,
+) -> dict[str, TeamBoundaries]:
+    """The boundaries of every named team, preparing the shared tables and ladders once."""
+    team_names = tuple(team_names)
+    measures = {name: standing_measures(row) for name, row in standings.items()}
+    rows = {name: row for name, row in standings.items() if measures[name] is not None}
+    result = {name: TeamBoundaries(issue="MISSING_TEAM_STANDING") for name in team_names if name not in rows}
+    if any(rule.status == RuleStatus.PENDING for rule in rules.objectives or ()):
+        # A boundary still being configured cannot be left out silently.
+        result.update({name: TeamBoundaries(issue="UNRESOLVED_OBJECTIVE_BOUNDARY")
+                       for name in team_names if name not in result})
+    teams = [name for name in team_names if name not in result]
+    if not teams:
+        return result
+
+    maximum = rules.scoring.maximum_per_game
+    remaining = {name: float(max(games_per_team - measures[name].games_played, 0)) for name in rows}
+    tournament = _Table(TOURNAMENT_TABLE, {name: measures[name].points for name in rows}, remaining, maximum)
+    groups_by_team = {name: _groups(name, row, rules) for name, row in rows.items()}
+    names_by_identity = {standing_identity(row, name): name for name, row in rows.items()}
+    # Clubs of a foreign table keep the event's names; a club absent from the event keeps its own.
+    foreign_names = {
+        **{row.participant: row.name for row in (berth_allocation.table if berth_allocation is not None else None) or ()},
+        **names_by_identity,
+    }
+    annual = _annual_table(rules, berth_allocation, remaining, foreign_names, maximum)
+    average = _average_table(berth_allocation, annual, foreign_names)
+    ranks = {name: measures[name].rank for name in rows}
+    retention, unsupported, retention_issue = _retention_ladders(
+        rules, berth_allocation, ranks, tournament, annual, average, foreign_names,
+    )
+
+    declared = build_qualification_rules(rules)
+    expects_external = declared is not None and bool(declared.table_berths or declared.tournament_berths)
+    expects_phase = declared is not None and bool(declared.phase_berths)
+    berth_sets = []
+    external_unsupported = []
+    if berth_allocation is not None:
+        external = [b for b in berth_allocation.berths if b.berth_type != BerthType.PHASE]
+        phase = [b for b in berth_allocation.berths if b.berth_type == BerthType.PHASE]
+        external_table, external_groups = tournament, groups_by_team
+        if berth_allocation.table is not None or any(
+            rule.objective_type == ObjectiveType.COMPETITION_QUALIFICATION
+            and rule.rank_selection.aggregation_scope != AggregationScope.TOURNAMENT
+            for rule in rules.objectives or ()
+        ):
+            # Ranked by a table that spans other tournaments, not by these standings.
+            if isinstance(annual, str):
+                external_unsupported.append(f"external:season_aggregate:{annual}")
+                external, expects_external = [], False
+            else:
+                external_table = annual
+                external_groups = {name: frozenset() for name in annual.points}
+        berth_sets = [
+            (external, ObjectiveType.COMPETITION_QUALIFICATION, expects_external, external_table, external_groups),
+            (phase, ObjectiveType.PHASE_QUALIFICATION, expects_phase, tournament, groups_by_team),
+        ]
+    unsupported = (*external_unsupported, *unsupported)
+
+    for team in teams:
+        if berth_allocation is None:
+            if expects_external or expects_phase:
+                result[team] = TeamBoundaries(issue="MISSING_BERTH_ALLOCATION")
+                continue
+        elif standing_identity(rows[team], team) is None:
+            result[team] = TeamBoundaries(issue="MISSING_PARTICIPANT_IDENTITY")
+            continue
+        ladders, issue = [], None
+        for berths, objective_type, expected, table, groups in berth_sets:
+            if not berths and not expected:
+                continue
+            ladder, issue = _berth_ladder(
+                berths, objective_type, groups.get(team, frozenset()), names_by_identity, groups, table,
+            )
+            if issue is not None:
+                break
+            ladders.append(ladder)
+        issue = issue or retention_issue
+        if issue is not None:
+            result[team] = TeamBoundaries(unsupported=tuple(external_unsupported), issue=issue)
+            continue
+        boundaries = [boundary for ladder in (*ladders, *retention) for boundary in _ladder_boundaries(team, ladder)]
+        result[team] = TeamBoundaries(tuple(boundaries), unsupported)
+    return result
 
 
 def team_boundaries(
@@ -314,75 +457,12 @@ def team_boundaries(
     games_per_team: int,
 ) -> TeamBoundaries:
     """Every boundary of ``team_name`` on the competition's ladders, or why one is undetermined."""
-    rows = {name: row for name, row in standings.items()
-            if isinstance(row, Mapping) and _number(row.get("points")) is not None
-            and _number(row.get("games_played")) is not None}
-    if team_name not in rows:
-        return TeamBoundaries(issue="MISSING_TEAM_STANDING")
-    if any(rule.status == RuleStatus.PENDING for rule in rules.objectives or ()):
-        # A boundary still being configured cannot be left out silently.
-        return TeamBoundaries(issue="UNRESOLVED_OBJECTIVE_BOUNDARY")
-    maximum = rules.scoring.maximum_per_game
-    remaining = {name: max(games_per_team - _number(row["games_played"]), 0) for name, row in rows.items()}
-    tournament = _Table(TOURNAMENT_TABLE, {name: _number(row["points"]) for name, row in rows.items()},
-                        remaining, maximum)
-    groups_by_team = {name: _groups(name, row, rules) for name, row in rows.items()}
-    names_by_identity = {standing_identity(row, name): name for name, row in rows.items()}
-    # Clubs of a foreign table keep the event's names; a club absent from the event keeps its own.
-    foreign_names = {
-        **{row.participant: row.name for row in (berth_allocation.table if berth_allocation is not None else None) or ()},
-        **names_by_identity,
-    }
-    annual = _annual_table(rules, berth_allocation, remaining, foreign_names, maximum)
-    average = _average_table(berth_allocation, annual, foreign_names)
-
-    ladders, unsupported = [], []
-    declared = build_qualification_rules(rules)
-    expects_external = declared is not None and bool(declared.table_berths or declared.tournament_berths)
-    expects_phase = declared is not None and bool(declared.phase_berths)
-    if berth_allocation is None:
-        if expects_external or expects_phase:
-            return TeamBoundaries(issue="MISSING_BERTH_ALLOCATION")
-    else:
-        if standing_identity(rows[team_name], team_name) is None:
-            return TeamBoundaries(issue="MISSING_PARTICIPANT_IDENTITY")
-        external = [b for b in berth_allocation.berths if b.berth_type != BerthType.PHASE]
-        phase = [b for b in berth_allocation.berths if b.berth_type == BerthType.PHASE]
-        external_table, external_groups = tournament, groups_by_team
-        if berth_allocation.table is not None or any(
-            rule.objective_type == ObjectiveType.COMPETITION_QUALIFICATION
-            and rule.rank_selection.aggregation_scope != AggregationScope.TOURNAMENT
-            for rule in rules.objectives or ()
-        ):
-            # Ranked by a table that spans other tournaments, not by these standings.
-            if isinstance(annual, str):
-                unsupported.append(f"external:season_aggregate:{annual}")
-                external, expects_external = [], False
-            else:
-                external_table = annual
-                external_groups = {name: frozenset() for name in annual.points}
-        for berths, objective_type, expected, table, groups in (
-            (external, ObjectiveType.COMPETITION_QUALIFICATION, expects_external, external_table, external_groups),
-            (phase, ObjectiveType.PHASE_QUALIFICATION, expects_phase, tournament, groups_by_team),
-        ):
-            if not berths and not expected:
-                continue
-            ladder, issue = _berth_ladder(
-                berths, objective_type, groups.get(team_name, frozenset()), names_by_identity, groups, table,
-            )
-            if issue is not None:
-                return TeamBoundaries(unsupported=tuple(unsupported), issue=issue)
-            ladders.append(ladder)
-
-    # A tie keeps its order without a rank; the order still places the club in or out of a zone.
-    ranks = {name: next((row[key] for key in ("rank", "ranking_order") if isinstance(row.get(key), int)), None)
-             for name, row in rows.items()}
-    retention, retention_unsupported = _retention_ladders(rules, ranks, tournament, annual, average)
-    ladders.extend(retention)
-    unsupported.extend(retention_unsupported)
-
-    boundaries = [boundary for ladder in ladders for boundary in _ladder_boundaries(team_name, ladder)]
-    return TeamBoundaries(tuple(boundaries), tuple(unsupported))
+    return fixture_boundaries(
+        (team_name,), standings, rules, berth_allocation, games_per_team=games_per_team,
+    )[team_name]
 
 
-__all__ = ["Boundary", "CHASE", "DEFEND", "TeamBoundaries", "team_boundaries"]
+__all__ = [
+    "Boundary", "CHASE", "DEFEND", "Outcome", "TeamBoundaries", "fixture_boundaries", "outcome_label",
+    "team_boundaries",
+]

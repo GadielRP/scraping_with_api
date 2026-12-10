@@ -11,6 +11,7 @@ from modules.competition.berth_allocation_engine.models import (
 )
 from .rule_terms import (
     AggregationScope,
+    CompetitiveValueCategory,
     FairPlayMetric,
     IncompleteMeetingsAction,
     RankingIssue,
@@ -292,6 +293,41 @@ class QualificationSources:
 
 
 @dataclass(frozen=True, slots=True)
+class CompetitiveValue:
+    """What reaching a destination is worth on M5's common scale, from 0 (no berth) to 1.
+
+    A declaration sets either a shared ``category`` or its own ``value``. It
+    matches a destination when every field of ``destination`` it sets is equal;
+    unset fields match any value, and the declaration that sets more fields wins.
+    """
+
+    destination: QualificationDestination
+    category: CompetitiveValueCategory | None = None
+    value: float | None = None
+
+    def __post_init__(self) -> None:
+        if (self.category is None) == (self.value is None):
+            raise ValueError("a competitive value sets exactly one of category or value")
+        if self.category is not None:
+            object.__setattr__(self, "category", CompetitiveValueCategory(self.category))
+        if self.value is not None and not (
+            isinstance(self.value, (int, float)) and not isinstance(self.value, bool) and 0.0 <= self.value <= 1.0
+        ):
+            raise ValueError("a competitive value must be a number between 0 and 1")
+
+    def specificity(self, destination: QualificationDestination) -> int | None:
+        """How many declared fields match ``destination``, or None when one differs."""
+        pairs = (
+            (self.destination.destination_competition_identity, destination.destination_competition_identity),
+            (self.destination.destination_phase, destination.destination_phase),
+            (self.destination.destination_round, destination.destination_round),
+            (self.destination.qualification_path, destination.qualification_path),
+        )
+        declared = [(mine, theirs) for mine, theirs in pairs if mine is not None]
+        return len(declared) if all(mine == theirs for mine, theirs in declared) else None
+
+
+@dataclass(frozen=True, slots=True)
 class CompetitionRules:
     """The single sporting configuration for a canonical competition.
 
@@ -320,6 +356,8 @@ class CompetitionRules:
     regular_season_cancellations: tuple[tuple[int, str, int], ...] = ()
     # (season year, games per team) for editions whose length differs from total_regular_season_games.
     regular_season_games_by_year: tuple[tuple[int, int], ...] = ()
+    # What each reachable destination is worth to M5; separate from the berth allocation priority.
+    competitive_values: tuple[CompetitiveValue, ...] = ()
 
     def regular_season_games(self, season_year: int | None) -> int | None:
         """Games per team in the edition starting in ``season_year``."""
@@ -327,6 +365,9 @@ class CompetitionRules:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "grouping_method", GroupingMethod(self.grouping_method))
+        declared = [item.destination for item in self.competitive_values]
+        if len(declared) != len(set(declared)):
+            raise ValueError("a destination can declare only one competitive value")
         if self.number_of_teams is not None and self.number_of_teams <= 1:
             raise ValueError("competition size must exceed one")
         if self.total_regular_season_games is not None and self.total_regular_season_games <= 0:

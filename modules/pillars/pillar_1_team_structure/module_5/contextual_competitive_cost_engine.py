@@ -6,14 +6,16 @@ It does not use recent form, goal difference, odds, H2H, PPG, streaks, or market
 signals.
 
 The boundaries come from ``modules.competition.competitive_boundaries``: each
-team defends the outcome it holds, chases the next one or avoids relegation, and
-is priced at the most expensive of those boundaries.
+separates two sporting outcomes (a better and a worse one) and names the closest
+rival. A boundary costs what changes between those outcomes, scaled by how open
+it still is: ``cost = (value_better - value_worse) * urgency``. Each team is
+priced at its most expensive boundary, and the edge compares both costs against
+a fixed reference, so a mild one-sided pressure stays smaller than a strong one.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict
 import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -23,9 +25,12 @@ from modules.pillars.common import (
     clamp,
     classify_strength,
 )
-from modules.competition.competitive_boundaries import DEFEND, Boundary, team_boundaries
+from modules.competition.competitive_boundaries import (
+    DEFEND, Boundary, Outcome, TeamBoundaries, fixture_boundaries, outcome_label,
+)
 from modules.competition.competitive_rules import CompetitionRules
-from modules.competition.rule_terms import AccessPath, ObjectiveType
+from modules.competition.rule_terms import CompetitiveValueCategory, SportingOutcome
+from modules.competition.standings_rows import StandingMeasures, standing_measures
 from modules.pillars.context import CompetitionContext, EventIdentity
 
 logger = logging.getLogger(__name__)
@@ -33,18 +38,35 @@ logger = logging.getLogger(__name__)
 LATE_SEASON_MIN_COMPLETION_RATIO = 0.70
 NO_APPLICABLE_OBJECTIVE = "NO_APPLICABLE_OBJECTIVE"
 
-BASE_SEVERITY = {
-    ObjectiveType.COMPETITION_QUALIFICATION: 0.70,
-    ObjectiveType.PHASE_QUALIFICATION: 0.85,
-    ObjectiveType.DIVISION_RETENTION: 1.00,
-    NO_APPLICABLE_OBJECTIVE: 0.00,
+# The common value scale, from 0 (no berth, direct relegation) to 1 (keeping the division).
+# Initial anchors keep the former severities: the best continental destination is
+# worth 0.70 and the best postseason place 0.85; the rest are fractions of them.
+# Pending calibration against live boundaries.
+_CONTINENTAL_TOP = 0.70
+_POSTSEASON_TOP = 0.85
+CATEGORY_VALUES = {
+    CompetitiveValueCategory.CONTINENTAL_ELITE: _CONTINENTAL_TOP,
+    CompetitiveValueCategory.CONTINENTAL_ELITE_QUALIFYING: 0.75 * _CONTINENTAL_TOP,
+    CompetitiveValueCategory.CONTINENTAL_SECOND: 0.65 * _CONTINENTAL_TOP,
+    CompetitiveValueCategory.CONTINENTAL_SECOND_QUALIFYING: 0.50 * _CONTINENTAL_TOP,
+    CompetitiveValueCategory.CONTINENTAL_THIRD: 0.40 * _CONTINENTAL_TOP,
+    CompetitiveValueCategory.PLAYOFFS_BYE: _POSTSEASON_TOP,
+    CompetitiveValueCategory.PLAYOFFS: 0.85 * _POSTSEASON_TOP,
+    CompetitiveValueCategory.PLAY_IN: 0.55 * _POSTSEASON_TOP,
 }
+OUTCOME_VALUES = {
+    SportingOutcome.NO_BERTH: 0.0,
+    SportingOutcome.DIVISION_RETAINED: 1.0,
+    SportingOutcome.RELEGATION_PLAYOFF: 0.45,
+    SportingOutcome.DIRECT_RELEGATION: 0.0,
+}
+# Both costs are compared against this fixed reference, not against their own sum.
+EDGE_REFERENCE = 1.0
 
-REGIME_MULTIPLIER = {
-    "QUALIFYING_POSITION": 1.00,
-    "DIRECT_RELEGATION_POSITION": 1.25,
-    "RELEGATION_PLAYOFF_POSITION": 1.25,
-    NO_APPLICABLE_OBJECTIVE: 0.00,
+FORMULAS = {
+    "urgency_factor": "clamp(1 - max(GAP, 0) / HORIZON, 0, 1); 0 with a closed horizon",
+    "final_cost": "(VALUE_BETTER - VALUE_WORSE) * URGENCY_FACTOR",
+    "m5_edge": "clamp((FINAL_COST_HOME - FINAL_COST_AWAY) / EDGE_REFERENCE, -1, 1)",
 }
 
 # ---------------------------------------------------------------------------
@@ -151,40 +173,18 @@ def _extract_record_name(record: Any) -> Optional[str]:
     return None
 
 
-def _extract_points(record: Any) -> Optional[float]:
-    if not isinstance(record, dict):
-        return None
-    for key in ("points", "pts"):
-        value = _coerce_float(record.get(key))
-        if value is not None:
-            return value
-    return None
+def _measures(record: Any) -> Optional[StandingMeasures]:
+    return standing_measures(record)
 
 
-def _extract_rank(record: Any) -> Optional[int]:
-    if not isinstance(record, dict):
-        return None
-    for key in ("rank", "position", "current_rank", "standing_rank"):
-        value = _coerce_int(record.get(key))
-        if value is not None and value > 0:
-            return value
-    return None
-
-
-def _extract_games_played(record: Any) -> Optional[int]:
-    if not isinstance(record, dict):
-        return None
-    for key in ("games_played", "gp", "matches"):
-        value = _coerce_int(record.get(key))
-        if value is not None and value >= 0:
-            return value
-    return None
+def _games_played(record: Any) -> Optional[int]:
+    measures = _measures(record)
+    return measures.games_played if measures is not None else None
 
 
 def _standing_is_valid(record: Any) -> bool:
-    points = _extract_points(record)
-    rank = _extract_rank(record)
-    return points is not None and rank is not None and points >= 0 and rank > 0
+    measures = _measures(record)
+    return measures is not None and measures.rank is not None and measures.points >= 0
 
 
 def _count_valid_standings(current_standings: Any) -> Optional[int]:
@@ -215,59 +215,76 @@ def _resolve_team_standing(
     team_name: Optional[str],
     direct_standing: Any,
 ) -> Optional[Dict[str, Any]]:
-    if isinstance(direct_standing, dict) and _extract_points(direct_standing) is not None and _extract_rank(direct_standing) is not None:
+    if isinstance(direct_standing, dict) and _standing_is_valid(direct_standing):
         return direct_standing
     return _find_standing_by_team(current_standings, team_name)
 
 
-def _regime_state(boundary: Boundary) -> str:
-    if boundary.objective_type != ObjectiveType.DIVISION_RETENTION:
-        return "QUALIFYING_POSITION"
-    return ("RELEGATION_PLAYOFF_POSITION" if boundary.relegation_path == AccessPath.PLAYOFF
-            else "DIRECT_RELEGATION_POSITION")
-
-
-def _calculate_urgency_factor(gap: Optional[float], horizon: Optional[float]) -> Tuple[float, float, float]:
+def _calculate_urgency_factor(gap: Optional[float], horizon: Optional[float]) -> float:
     """Share of the horizon still open: 1 at a level gap, 0 once the gap cannot be closed."""
     if horizon is None or horizon <= 0:
-        return 0.0, 0.0, 0.0
-
-    gap_for_urgency = max(gap or 0.0, 0.0)
-    raw_value = 1.0 - (gap_for_urgency / float(horizon))
-    urgency_factor = clamp(raw_value, 0.0, 1.0)
-    return urgency_factor, gap_for_urgency, raw_value
+        return 0.0
+    return clamp(1.0 - max(gap or 0.0, 0.0) / float(horizon), 0.0, 1.0)
 
 
-def _calculate_final_cost(
-    base_severity: float,
-    regime_multiplier: float,
-    urgency_factor: float,
-) -> float:
-    return base_severity * regime_multiplier * urgency_factor
+def _outcome_value(outcome: Outcome, rules: CompetitionRules) -> Tuple[Optional[float], str]:
+    """The value of an outcome and where it comes from, or None and why it has none."""
+    if isinstance(outcome, SportingOutcome):
+        return OUTCOME_VALUES[outcome], "m5_scale"
+    matches = [(item.specificity(outcome), item) for item in rules.competitive_values]
+    matches = [(score, item) for score, item in matches if score is not None]
+    if not matches:
+        return None, "MISSING_COMPETITIVE_VALUE"
+    best = max(score for score, _ in matches)
+    chosen = [item for score, item in matches if score == best]
+    resolved = {(item.category, item.value) for item in chosen}
+    if len(resolved) > 1:
+        return None, "AMBIGUOUS_COMPETITIVE_VALUE"
+    item = chosen[0]
+    if item.category is not None:
+        return CATEGORY_VALUES[item.category], f"category:{item.category}"
+    return float(item.value), "declared"
 
 
-def _price_boundary(boundary: Boundary) -> Dict[str, Any]:
-    regime_state = _regime_state(boundary)
-    base_severity = BASE_SEVERITY[boundary.objective_type]
-    regime_multiplier = REGIME_MULTIPLIER[regime_state]
-    urgency_factor, gap_for_urgency, urgency_raw = _calculate_urgency_factor(boundary.gap, boundary.horizon)
+def _price_boundary(boundary: Boundary, rules: CompetitionRules) -> Dict[str, Any]:
+    """What the team stands to win or lose across this boundary, scaled by how open it is."""
+    urgency_factor = _calculate_urgency_factor(boundary.gap, boundary.horizon)
+    value_better, source_better = _outcome_value(boundary.better_outcome, rules)
+    value_worse, source_worse = _outcome_value(boundary.worse_outcome, rules)
+    value_issue = None
+    if value_better is None or value_worse is None:
+        value_issue = source_better if value_better is None else source_worse
+    elif value_better < value_worse:
+        value_issue = "INVERTED_COMPETITIVE_VALUE"
+    final_cost = 0.0 if value_issue else (value_better - value_worse) * urgency_factor
     return {
         "objective_type": boundary.objective_type,
         "boundary_side": boundary.side,
         "outcome": boundary.outcome,
+        "better_outcome": boundary.better_outcome,
+        "worse_outcome": boundary.worse_outcome,
+        "worse_outcome_label": outcome_label(boundary.worse_outcome),
+        "value_better": value_better,
+        "value_worse": value_worse,
+        "value_source": {"better": source_better, "worse": source_worse},
+        # A boundary already decided costs nothing, whatever its configuration.
+        "value_issue": value_issue if urgency_factor > 0 else None,
         "rival": boundary.rival,
-        "regime_state": regime_state,
         "table": boundary.table,
         "points_cutoff": boundary.cutoff,
         "gap": boundary.gap,
         "horizon": boundary.horizon,
-        "gap_for_urgency": gap_for_urgency,
         "urgency_factor": urgency_factor,
-        "urgency_formula_raw": urgency_raw,
-        "base_severity": base_severity,
-        "regime_multiplier": regime_multiplier,
-        "final_cost": _calculate_final_cost(base_severity, regime_multiplier, urgency_factor),
+        "final_cost": final_cost,
     }
+
+
+_EMPTY_CHOICE = {
+    "boundary_side": None, "outcome": None, "better_outcome": None, "worse_outcome": None,
+    "worse_outcome_label": None, "value_better": None, "value_worse": None, "value_source": None,
+    "value_issue": None, "rival": None, "table": None, "points_cutoff": None, "gap": None,
+    "horizon": None, "urgency_factor": 0.0, "final_cost": 0.0,
+}
 
 
 def _build_team_metrics(
@@ -275,59 +292,58 @@ def _build_team_metrics(
     team_label: str,
     team_name: Optional[str],
     standing: Optional[Dict[str, Any]],
-    standings_by_name: Dict[str, Any],
+    found: Optional[TeamBoundaries],
     rules: CompetitionRules,
-    berth_allocation: Any,
-    total_season_games: Optional[int],
     games_remaining: Optional[int],
     max_points_remaining: Optional[float],
     debug_mode: bool = False,
 ) -> Dict[str, Any]:
     """The most expensive boundary of the team: defending its place, chasing the next or avoiding relegation."""
-    points = _extract_points(standing)
-    rank = _extract_rank(standing)
-    games_played = _extract_games_played(standing)
-    found = team_boundaries(
-        team_name, standings_by_name, rules, berth_allocation, games_per_team=total_season_games,
-    ) if team_name in standings_by_name and total_season_games else None
+    measures = _measures(standing)
     rule_reason = found.issue if found is not None else None
-    priced = [] if found is None or rule_reason else [_price_boundary(b) for b in found.boundaries]
+    priced = [] if found is None or rule_reason else [_price_boundary(b, rules) for b in found.boundaries]
+    # A live boundary without a usable value cannot be priced: no misleading zero.
+    unvalued = next((item for item in priced if item["value_issue"]), None)
+    if unvalued is not None:
+        rule_reason = unvalued["value_issue"]
     # Ties go to defending: losing a place already held weighs more than missing the next one.
-    chosen = max(priced, key=lambda item: (item["final_cost"], item["boundary_side"] == DEFEND), default=None)
+    chosen = None if rule_reason else max(
+        priced, key=lambda item: (item["final_cost"], item["boundary_side"] == DEFEND), default=None,
+    )
     if chosen is None:
-        chosen = {
-            "objective_type": None if rule_reason else NO_APPLICABLE_OBJECTIVE,
-            "boundary_side": None, "outcome": None, "rival": None,
-            "regime_state": None if rule_reason else NO_APPLICABLE_OBJECTIVE,
-            "table": None, "points_cutoff": None, "gap": None, "horizon": None, "gap_for_urgency": 0.0,
-            "urgency_factor": 0.0, "urgency_formula_raw": 0.0,
-            "base_severity": 0.0, "regime_multiplier": 0.0, "final_cost": 0.0,
-        }
-    if debug_mode:
-        _debug_section(f"Métricas del equipo: {team_label} ({team_name})")
-        _debug_line("rank=%s points=%s games_played=%s objective_type=%s side=%s outcome=%s rival=%s reason=%s",
-                    rank, points, games_played, chosen["objective_type"], chosen["boundary_side"],
-                    chosen["outcome"], chosen["rival"], rule_reason)
-        for item in priced:
-            _debug_line("  frontera %s %s %s vs %s (%s): gap=%s horizon=%s cost=%s", item["objective_type"],
-                        item["boundary_side"], item["outcome"], item["rival"], item["table"], item["gap"], item["horizon"],
-                        _fmt(item["final_cost"]))
-        if found is not None and found.unsupported:
-            _debug_line("  escaleras omitidas: %s", ", ".join(found.unsupported))
-        _debug_formula("URGENCY_FACTOR", "clamp(1 - max(gap, 0) / horizon, 0, 1)",
-                       f"gap={chosen['gap']}, horizon={chosen['horizon']}", chosen["urgency_factor"])
-        _debug_formula("FINAL_COMPETITIVE_COST", "base_severity * regime_multiplier * urgency_factor",
-                       f"{chosen['base_severity']} * {chosen['regime_multiplier']} * {chosen['urgency_factor']}",
-                       chosen["final_cost"])
-    return {
+        chosen = {**_EMPTY_CHOICE, "objective_type": None if rule_reason else NO_APPLICABLE_OBJECTIVE}
+    metrics = {
         **chosen,
         "team": team_name, "team_label": team_label,
-        "points": points, "rank": rank, "games_played": games_played,
+        "points": measures.points if measures else None,
+        "rank": measures.rank if measures else None,
+        "games_played": measures.games_played if measures else None,
         "games_remaining": games_remaining, "max_points_remaining": max_points_remaining,
         "rule_reason": rule_reason,
+        "unvalued_boundary": None if unvalued is None else {
+            "outcome": unvalued["outcome"], "worse_outcome": unvalued["worse_outcome_label"],
+            "value_source": unvalued["value_source"],
+        },
         "boundaries": priced,
         "unsupported_boundaries": list(found.unsupported) if found is not None else [],
     }
+    if debug_mode:
+        _debug_section(f"Métricas del equipo: {team_label} ({team_name})")
+        _debug_line("rank=%s points=%s games_played=%s objective_type=%s side=%s outcome=%s -> %s rival=%s reason=%s",
+                    metrics["rank"], metrics["points"], metrics["games_played"], metrics["objective_type"],
+                    metrics["boundary_side"], metrics["outcome"], metrics["worse_outcome_label"],
+                    metrics["rival"], rule_reason)
+        for item in priced:
+            _debug_line("  frontera %s %s %s (%s) -> %s (%s) vs %s (%s): gap=%s horizon=%s urgency=%s cost=%s",
+                        item["objective_type"], item["boundary_side"], item["outcome"], _fmt(item["value_better"]),
+                        item["worse_outcome_label"], _fmt(item["value_worse"]), item["rival"], item["table"],
+                        item["gap"], item["horizon"], _fmt(item["urgency_factor"]), _fmt(item["final_cost"]))
+        if found is not None and found.unsupported:
+            _debug_line("  escaleras omitidas: %s", ", ".join(found.unsupported))
+        _debug_formula("FINAL_COMPETITIVE_COST", FORMULAS["final_cost"],
+                       f"({metrics['value_better']} - {metrics['value_worse']}) * {_fmt(metrics['urgency_factor'])}",
+                       metrics["final_cost"])
+    return metrics
 
 
 def _build_component(name: str, edge: float, weight: float, raw: Dict[str, Any]) -> ModuleComponentResult:
@@ -362,51 +378,31 @@ def _determine_status(
         return "INSUFFICIENT_DATA", "missing_team_standing"
     if home_metrics["points"] is None or away_metrics["points"] is None or home_metrics["rank"] is None or away_metrics["rank"] is None:
         return "INSUFFICIENT_DATA", "missing_points_or_rank"
-    if home_metrics["rank"] <= 0 or away_metrics["rank"] <= 0:
-        return "INVALID", "invalid_team_rank"
     if home_metrics["points"] < 0 or away_metrics["points"] < 0:
         return "INVALID", "invalid_team_rank"
     for metrics in (home_metrics, away_metrics):
         if metrics["rule_reason"]:
             return "INSUFFICIENT_DATA", metrics["rule_reason"]
-    if (
-        home_metrics["objective_type"] != NO_APPLICABLE_OBJECTIVE
-        and home_metrics["points_cutoff"] is None
-    ) or (
-        away_metrics["objective_type"] != NO_APPLICABLE_OBJECTIVE
-        and away_metrics["points_cutoff"] is None
-    ):
-        return "INSUFFICIENT_DATA", "missing_points_or_rank"
     for metrics in (home_metrics, away_metrics):
         if metrics["max_points_remaining"] is None or metrics["max_points_remaining"] <= 0:
             return "INSUFFICIENT_DATA", "no_remaining_points_window"
     return "ACTIVE", "active"
 
 
-def _serialize_team_raw(metrics: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "team": metrics["team"],
-        "points": metrics["points"],
-        "rank": metrics["rank"],
-        "games_played": metrics["games_played"],
-        "games_remaining": metrics["games_remaining"],
-        "max_points_remaining": metrics["max_points_remaining"],
-        "objective_type": metrics["objective_type"],
-        "regime_state": metrics["regime_state"],
-        "boundary_side": metrics["boundary_side"],
-        "outcome": metrics["outcome"],
-        "rival": metrics["rival"],
-        "rule_reason": metrics["rule_reason"],
-        "points_cutoff": metrics["points_cutoff"],
-        "gap": metrics["gap"],
-        "horizon": metrics["horizon"],
-        "urgency_factor": metrics["urgency_factor"],
-        "base_severity": metrics["base_severity"],
-        "regime_multiplier": metrics["regime_multiplier"],
-        "final_cost": metrics["final_cost"],
-        "boundaries": metrics["boundaries"],
-        "unsupported_boundaries": metrics["unsupported_boundaries"],
-    }
+_TEAM_RAW_KEYS = (
+    "team", "points", "rank", "games_played", "games_remaining", "max_points_remaining",
+    "objective_type", "boundary_side", "outcome", "better_outcome", "worse_outcome", "worse_outcome_label",
+    "value_better", "value_worse", "value_source", "rival", "table", "rule_reason", "unvalued_boundary",
+    "points_cutoff", "gap", "horizon", "urgency_factor", "final_cost", "boundaries", "unsupported_boundaries",
+)
+_COMPONENT_RAW_KEYS = (
+    "objective_type", "boundary_side", "outcome", "worse_outcome_label", "value_better", "value_worse",
+    "points", "rank", "points_cutoff", "gap", "horizon", "urgency_factor", "final_cost",
+)
+
+
+def _project(metrics: Dict[str, Any], keys: Tuple[str, ...]) -> Dict[str, Any]:
+    return {key: metrics[key] for key in keys}
 
 
 def _games_played_reference(values: Iterable[Optional[int]]) -> Optional[int]:
@@ -464,12 +460,12 @@ def calculate_contextual_competitive_cost_engine(
     total_season_games = _coerce_int(
         rules.regular_season_games(event_identity.season_year) if rules else None
     )
-    games_played_home = _extract_games_played(home_standing)
-    games_played_away = _extract_games_played(away_standing)
+    games_played_home = _games_played(home_standing)
+    games_played_away = _games_played(away_standing)
     games_played_reference = _games_played_reference([
         games_played_home,
         games_played_away,
-        *(_extract_games_played(standing) for _, standing in _standings_items(current_standings)),
+        *(_games_played(standing) for _, standing in _standings_items(current_standings)),
     ])
 
     games_remaining = {
@@ -547,7 +543,6 @@ def calculate_contextual_competitive_cost_engine(
                 "m5_edge": None,
                 "m5_abs_edge": None,
                 "m5_pressure_side": "NONE",
-                "m5_strength": season_status,
                 "m5_status": season_status,
                 "m5_status_reason": season_reason,
             },
@@ -560,8 +555,9 @@ def calculate_contextual_competitive_cost_engine(
 
         _debug_section("Parámetros Globales y Constantes")
         _debug_line("points_per_win: %s", _fmt(points_per_win))
-        _debug_line("BASE_SEVERITY: %s", _fmt(BASE_SEVERITY))
-        _debug_line("REGIME_MULTIPLIER: %s", _fmt(REGIME_MULTIPLIER))
+        _debug_line("CATEGORY_VALUES: %s", _fmt({str(key): value for key, value in CATEGORY_VALUES.items()}))
+        _debug_line("OUTCOME_VALUES: %s", _fmt({str(key): value for key, value in OUTCOME_VALUES.items()}))
+        _debug_line("EDGE_REFERENCE: %s", _fmt(EDGE_REFERENCE))
 
         _debug_section("Datos del Evento")
         _debug_line("Event ID: %s", _fmt(event_id))
@@ -580,13 +576,10 @@ def calculate_contextual_competitive_cost_engine(
         for _, record in _standings_items(current_standings):
             if not isinstance(record, dict):
                 continue
-            rank = _extract_rank(record)
-            points = _extract_points(record)
-            if rank is not None and points is not None:
+            measures = _measures(record)
+            if measures is not None and measures.rank is not None:
                 name = _extract_record_name(record) or "Unknown"
-                gp = _extract_games_played(record)
-                gp_str = str(gp) if gp is not None else "N/A"
-                valid_records.append((rank, name, points, gp_str))
+                valid_records.append((measures.rank, name, measures.points, str(measures.games_played)))
 
         if valid_records:
             valid_records.sort(key=lambda x: x[0])
@@ -602,29 +595,20 @@ def calculate_contextual_competitive_cost_engine(
         key if isinstance(key, str) else (_extract_record_name(record) or str(key)): record
         for key, record in _standings_items(current_standings)
     }
-    home_metrics = _build_team_metrics(
-        team_label="HOME",
-        team_name=home_team,
-        standing=home_standing,
-        standings_by_name=standings_by_name,
-        rules=rules,
-        berth_allocation=competition_context.berth_allocation,
-        total_season_games=total_season_games,
-        games_remaining=games_remaining["home"],
-        max_points_remaining=max_points_remaining["home"],
-        debug_mode=debug_mode,
-    )
-    away_metrics = _build_team_metrics(
-        team_label="AWAY",
-        team_name=away_team,
-        standing=away_standing,
-        standings_by_name=standings_by_name,
-        rules=rules,
-        berth_allocation=competition_context.berth_allocation,
-        total_season_games=total_season_games,
-        games_remaining=games_remaining["away"],
-        max_points_remaining=max_points_remaining["away"],
-        debug_mode=debug_mode,
+    # Both teams read the same snapshot, prepared once for the fixture.
+    found = fixture_boundaries(
+        [team for team in (home_team, away_team) if team in standings_by_name],
+        standings_by_name, rules, competition_context.berth_allocation, games_per_team=total_season_games,
+    ) if total_season_games else {}
+    home_metrics, away_metrics = (
+        _build_team_metrics(
+            team_label=label, team_name=team, standing=standing, found=found.get(team), rules=rules,
+            games_remaining=games_remaining[side], max_points_remaining=max_points_remaining[side],
+            debug_mode=debug_mode,
+        )
+        for label, side, team, standing in (
+            ("HOME", "home", home_team, home_standing), ("AWAY", "away", away_team, away_standing),
+        )
     )
 
     m5_status, m5_status_reason = _determine_status(
@@ -647,125 +631,53 @@ def calculate_contextual_competitive_cost_engine(
 
     final_cost_home = float(home_metrics["final_cost"])
     final_cost_away = float(away_metrics["final_cost"])
-
     m5_numerator = final_cost_home - final_cost_away
-    m5_denominator = abs(final_cost_home) + abs(final_cost_away)
-    if m5_denominator == 0:
-        m5_edge = 0.0
-    else:
-        m5_edge = clamp(m5_numerator / m5_denominator)
-    m5_abs_edge = abs(m5_edge)
+    m5_edge = clamp(m5_numerator / EDGE_REFERENCE)
     m5_pressure_side = _pressure_side_from_edge(m5_edge)
-    m5_strength = classify_strength(m5_edge) if m5_status == "ACTIVE" else m5_status
+    # The module's generic strength; P1 classifies the pressure with its own thresholds.
+    module_strength = classify_strength(m5_edge) if m5_status == "ACTIVE" else m5_status
 
     if debug_mode:
-        _debug_section("Cálculo de Relación y Ventaja (M5_EDGE)")
-        _debug_line("Costo Local (final_cost_home): %s", _fmt(final_cost_home))
-        _debug_line("Costo Visitante (final_cost_away): %s", _fmt(final_cost_away))
-
-        # formula for relative edge
+        _debug_section("Cálculo de la presión (M5_EDGE)")
         _debug_formula(
-            "M5_RELATIVE_EDGE",
-            "(final_cost_home - final_cost_away) / (abs(final_cost_home) + abs(final_cost_away))",
-            f"({_fmt(final_cost_home)} - {_fmt(final_cost_away)}) / (abs({_fmt(final_cost_home)}) + abs({_fmt(final_cost_away)}))",
-            _fmt(m5_edge),
-            f"Diferencia de costo competitivo relativo, bias hacia {m5_pressure_side} con fuerza {m5_strength}"
+            "M5_EDGE", FORMULAS["m5_edge"],
+            f"({_fmt(final_cost_home)} - {_fmt(final_cost_away)}) / {_fmt(EDGE_REFERENCE)}",
+            _fmt(m5_edge), f"Presión hacia {m5_pressure_side}",
         )
-
         _debug_section("Resumen del Output")
         _debug_line("M5_EDGE: %s", _fmt(m5_edge))
         _debug_line("M5_PRESSURE_SIDE: %s", _fmt(m5_pressure_side))
-        _debug_line("M5_STRENGTH: %s", _fmt(m5_strength))
         _debug_line("M5_STATUS: %s (%s)", _fmt(m5_status), _fmt(m5_status_reason))
-        _debug_line("Componentes:")
-        _debug_line("  - HOME_COMPETITIVE_COST: edge=%s, weight=0.50", _fmt(final_cost_home))
-        _debug_line("  - AWAY_COMPETITIVE_COST: edge=%s, weight=0.50", _fmt(-final_cost_away))
-        _debug_line("  - M5_RELATIVE_EDGE: edge=%s, weight=1.00", _fmt(m5_edge))
-
-    home_component_raw = {
-        "objective_type": home_metrics["objective_type"],
-        "regime_state": home_metrics["regime_state"],
-        "points": home_metrics["points"],
-        "rank": home_metrics["rank"],
-        "points_cutoff": home_metrics["points_cutoff"],
-        "gap": home_metrics["gap"],
-        "urgency_factor": home_metrics["urgency_factor"],
-        "base_severity": home_metrics["base_severity"],
-        "regime_multiplier": home_metrics["regime_multiplier"],
-        "final_cost": home_metrics["final_cost"],
-    }
-    away_component_raw = {
-        "objective_type": away_metrics["objective_type"],
-        "regime_state": away_metrics["regime_state"],
-        "points": away_metrics["points"],
-        "rank": away_metrics["rank"],
-        "points_cutoff": away_metrics["points_cutoff"],
-        "gap": away_metrics["gap"],
-        "urgency_factor": away_metrics["urgency_factor"],
-        "base_severity": away_metrics["base_severity"],
-        "regime_multiplier": away_metrics["regime_multiplier"],
-        "final_cost": away_metrics["final_cost"],
-    }
 
     components = [
-        _build_component(
-            "HOME_COMPETITIVE_COST",
-            float(home_metrics["final_cost"]),
-            0.50,
-            home_component_raw,
-        ),
-        _build_component(
-            "AWAY_COMPETITIVE_COST",
-            -float(away_metrics["final_cost"]),
-            0.50,
-            away_component_raw,
-        ),
-        _build_component(
-            "M5_RELATIVE_EDGE",
-            m5_edge,
-            1.00,
-            {
-                "formula": "(FINAL_COST_HOME - FINAL_COST_AWAY) / (abs(FINAL_COST_HOME) + abs(FINAL_COST_AWAY))",
-                "numerator": m5_numerator,
-                "denominator": m5_denominator,
-                "final_cost_home": final_cost_home,
-                "final_cost_away": final_cost_away,
-            },
-        ),
+        _build_component("HOME_COMPETITIVE_COST", final_cost_home, 0.50, _project(home_metrics, _COMPONENT_RAW_KEYS)),
+        _build_component("AWAY_COMPETITIVE_COST", -final_cost_away, 0.50, _project(away_metrics, _COMPONENT_RAW_KEYS)),
+        _build_component("M5_RELATIVE_EDGE", m5_edge, 1.00, {
+            "formula": FORMULAS["m5_edge"], "numerator": m5_numerator, "reference": EDGE_REFERENCE,
+            "final_cost_home": final_cost_home, "final_cost_away": final_cost_away,
+        }),
     ]
 
     raw = {
         **context_raw,
-        "home": _serialize_team_raw(home_metrics),
-        "away": _serialize_team_raw(away_metrics),
+        "home": _project(home_metrics, _TEAM_RAW_KEYS),
+        "away": _project(away_metrics, _TEAM_RAW_KEYS),
         "m5_numerator": m5_numerator,
-        "m5_denominator": m5_denominator,
+        "m5_reference": EDGE_REFERENCE,
         "m5_edge": m5_edge,
-        "m5_abs_edge": m5_abs_edge,
+        "m5_abs_edge": abs(m5_edge),
         "m5_pressure_side": m5_pressure_side,
-        "m5_strength": m5_strength,
         "m5_status": m5_status,
         "m5_status_reason": m5_status_reason,
-        "formula": {
-            "urgency_factor": "1 - (GAP / HORIZON)",
-            "final_cost": "BASE_SEVERITY * REGIME_MULTIPLIER * URGENCY_FACTOR",
-            "m5_edge": "(FINAL_COST_HOME - FINAL_COST_AWAY) / (abs(FINAL_COST_HOME) + abs(FINAL_COST_AWAY))",
-        },
+        "formula": FORMULAS,
         "sealed_rules": [
             "M5 applies only after at least 70% of the regular season, with games remaining.",
-            "M5 measures contextual competitive cost.",
-            "M5 does not measure emotional motivation.",
-            "M5 does not measure team strength.",
-            "M5 does not use PPG.",
-            "M5 does not use goal difference.",
-            "M5 does not use recent form.",
+            "M5 measures contextual competitive cost, not motivation, team strength, PPG, goal difference or form.",
             "Boundaries come from the berth allocation and the retention objectives.",
-            "Each team is priced at its most expensive boundary: defending its outcome or chasing the next.",
-            "The cutoff is the closest rival in points; the horizon is what the side closing the gap can still add.",
-            "FINAL_COST = BASE_SEVERITY * REGIME_MULTIPLIER * URGENCY_FACTOR.",
-            "M5_EDGE uses the relative formula.",
-            "M5 emits M5_PRESSURE_SIDE, not M5_BIAS.",
-            "The side with greater FINAL_COST has greater measurable competitive pressure.",
+            "A boundary costs the value that changes between its two outcomes, scaled by its urgency.",
+            "Values come from the profile's competitive values and M5's scale; a live boundary without one is INSUFFICIENT_DATA.",
+            "Each team is priced at its most expensive boundary; ties go to defending.",
+            "M5_EDGE compares both costs against a fixed reference; it emits M5_PRESSURE_SIDE, not M5_BIAS.",
         ],
     }
 
@@ -777,7 +689,7 @@ def calculate_contextual_competitive_cost_engine(
         participants=participants,
         value=m5_edge if m5_status == "ACTIVE" else 0.0,
         bias=m5_pressure_side,
-        strength=m5_strength,
+        strength=module_strength,
         components=components,
         raw=raw,
     )

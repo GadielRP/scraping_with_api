@@ -14,13 +14,14 @@ from modules.competition import competition_ids, standings_policies
 from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import QualificationDestination, TournamentBerthRule
 from modules.competition.competitive_rules import (
-    CompetitionRules, DisciplineRules, ObjectiveRule, QualificationSources, RankSelection,
+    CompetitionRules, CompetitiveValue, DisciplineRules, ObjectiveRule, QualificationSources, RankSelection,
     SeasonAggregateProfile, SeasonAggregateSource, SeasonFormat, FOOTBALL_SCORING, WINS_SCORING,
     NFL_SCORING, NHL_SCORING, HOCKEY_SCORING, CBA_SCORING,
 )
 from modules.competition.rule_terms import (
     AggregationScope,
     CompetitionRound,
+    CompetitiveValueCategory,
     DestinationPhase,
     Finalist,
     GroupingMethod,
@@ -303,12 +304,57 @@ def apply_european_performance_spot(
     return _with_european_performance_spot(rules)
 
 
+# What each reachable destination is worth to M5 (``CompetitiveValue``). Categories are
+# shared across sports; M5 fixes their scale. Unset destination fields match any value.
+def _value(identity=None, phase=None, round_=None, category=None):
+    return CompetitiveValue(QualificationDestination(identity, phase, round_), category=category)
+
+
+_Category = CompetitiveValueCategory
+UEFA_VALUES = (
+    _value(competition_ids.UEFA_CHAMPIONS_LEAGUE, DestinationPhase.LEAGUE_PHASE, category=_Category.CONTINENTAL_ELITE),
+    _value(competition_ids.UEFA_CHAMPIONS_LEAGUE_QUALIFICATION, category=_Category.CONTINENTAL_ELITE_QUALIFYING),
+    _value(competition_ids.UEFA_EUROPA_LEAGUE, DestinationPhase.LEAGUE_PHASE, category=_Category.CONTINENTAL_SECOND),
+    _value(competition_ids.UEFA_EUROPA_LEAGUE_QUALIFICATION, category=_Category.CONTINENTAL_SECOND_QUALIFYING),
+    _value(competition_ids.UEFA_CONFERENCE_LEAGUE, category=_Category.CONTINENTAL_THIRD),
+    _value(competition_ids.UEFA_CONFERENCE_LEAGUE_QUALIFICATION, category=_Category.CONTINENTAL_THIRD),
+)
+CONMEBOL_VALUES = (
+    _value(competition_ids.CONMEBOL_LIBERTADORES, category=_Category.CONTINENTAL_ELITE),
+    _value(competition_ids.CONMEBOL_LIBERTADORES_QUALIFICATION, category=_Category.CONTINENTAL_ELITE_QUALIFYING),
+    _value(competition_ids.CONMEBOL_SUDAMERICANA, category=_Category.CONTINENTAL_SECOND),
+)
+AFC_VALUES = (
+    _value(competition_ids.AFC_CHAMPIONS_LEAGUE_ELITE, category=_Category.CONTINENTAL_ELITE),
+    _value(competition_ids.AFC_CHAMPIONS_LEAGUE_ELITE_QUALIFICATION, category=_Category.CONTINENTAL_ELITE_QUALIFYING),
+    _value(competition_ids.AFC_CHAMPIONS_LEAGUE_TWO, category=_Category.CONTINENTAL_SECOND),
+    _value(competition_ids.AFC_CHAMPIONS_LEAGUE_TWO_QUALIFICATION, category=_Category.CONTINENTAL_SECOND_QUALIFYING),
+)
+# The round of 16 skips the first round; champions without a declared round enter there.
+CONCACAF_VALUES = (
+    _value(competition_ids.CONCACAF_CHAMPIONS_CUP, category=_Category.CONTINENTAL_ELITE),
+    _value(competition_ids.CONCACAF_CHAMPIONS_CUP, DestinationPhase.PLAYOFFS, CompetitionRound.ROUND_OF_32,
+           category=_Category.CONTINENTAL_ELITE_QUALIFYING),
+)
+
+
+def _postseason_values(playoffs, play_in=None, *, bye_round=None):
+    """A postseason: its playoffs, an optional play-in and, when the top seeds skip a round, that round."""
+    values = [_value(playoffs, DestinationPhase.PLAYOFFS, category=_Category.PLAYOFFS)]
+    if bye_round is not None:
+        values.append(_value(playoffs, DestinationPhase.PLAYOFFS, bye_round, category=_Category.PLAYOFFS_BYE))
+    if play_in is not None:
+        values.append(_value(play_in, DestinationPhase.PLAY_IN, category=_Category.PLAY_IN))
+    return tuple(values)
+
+
 # One current profile per provider tournament identity.
 # reference_season documents these facts; it is not a lookup key.
 COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingProxyType({
     # laliga (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
     competition_ids.LALIGA: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=20,
         total_regular_season_games=38,
         scoring=FOOTBALL_SCORING,
@@ -361,6 +407,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # premier league (1-4 Champions League, 5 Europa League; Conference otorgada a campeón de EFL Cup; 18-20 Descenso directo)
     competition_ids.PREMIER_LEAGUE: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=20,
         total_regular_season_games=38,
         scoring=FOOTBALL_SCORING,
@@ -410,6 +457,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # serie_a (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
     competition_ids.SERIE_A: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=20,
         total_regular_season_games=38,
         scoring=FOOTBALL_SCORING,
@@ -460,6 +508,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # bundesliga (1-4 Champions League, 5 Europa League, 6 Conference League; 16 Playoff, 17-18 Descenso directo)
     competition_ids.BUNDESLIGA: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=18,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -515,6 +564,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # ligue_1 (1-3 Champions directa, 4-5 Europa League, 6 Conference League; 16 Playoff, 17-18 Descenso directo)
     competition_ids.LIGUE_1: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=18,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -577,6 +627,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # liga portugal (1-2 Champions League, 3 Europa League, 4-5 Conference League; 16 Playoff, 17-18 Descenso directo)
     competition_ids.LIGA_PORTUGAL: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=18,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -642,6 +693,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Eredivisie 2026/27. The domestic playoff decides one Conference League berth.
     competition_ids.EREDIVISIE: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=UEFA_VALUES,
         number_of_teams=18,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -711,6 +763,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Saudi Pro League: AFC qualification and domestic relegation.
     competition_ids.SAUDI_PRO_LEAGUE: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=AFC_VALUES,
         number_of_teams=18,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -754,6 +807,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # brasileirao (base: 1-4 Libertadores grupos, 5 previa, 6-11 Sudamericana; 17-20 descenso)
     competition_ids.BRASILEIRAO: CompetitionRules(
         reference_season="2026",
+        competitive_values=CONMEBOL_VALUES,
         number_of_teams=20,
         total_regular_season_games=38,
         scoring=FOOTBALL_SCORING,
@@ -824,6 +878,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Liga MX Apertura: top eight to Liguilla; Clausura owns the shared season sources.
     competition_ids.LIGA_MX_APERTURA: CompetitionRules(
         reference_season="2026",
+        competitive_values=_postseason_values(competition_ids.LIGA_MX_APERTURA_PLAYOFFS),
         number_of_teams=18,
         total_regular_season_games=17,
         scoring=FOOTBALL_SCORING,
@@ -844,6 +899,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Liga MX Clausura closes the same aggregate as Apertura.
     competition_ids.LIGA_MX_CLAUSURA: CompetitionRules(
         reference_season="2027",
+        competitive_values=(*CONCACAF_VALUES, *_postseason_values(competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS)),
         number_of_teams=18,
         total_regular_season_games=17,
         scoring=FOOTBALL_SCORING,
@@ -943,6 +999,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # AFA 2026 Primera División regulations, arts. 24 and 27–28.
     competition_ids.ARGENTINA_APERTURA: CompetitionRules(
         reference_season="2026",
+        competitive_values=_postseason_values(competition_ids.ARGENTINA_APERTURA_PLAYOFFS),
         number_of_teams=30,
         total_regular_season_games=16,
         scoring=FOOTBALL_SCORING,
@@ -965,6 +1022,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # liga_profesional_de_argentina_clausura
     competition_ids.ARGENTINA_CLAUSURA: CompetitionRules(
         reference_season="2026",
+        competitive_values=(*CONMEBOL_VALUES, *_postseason_values(competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS)),
         number_of_teams=30,
         total_regular_season_games=16,
         scoring=FOOTBALL_SCORING,
@@ -1076,6 +1134,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nba (Conferencia: 1-6 Playoffs, 7-10 Play-In; sin descenso)
     competition_ids.NBA: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.NBA_PLAYOFFS, competition_ids.NBA_PLAY_IN),
         number_of_teams=30,
         total_regular_season_games=82,
         objectives=(
@@ -1107,6 +1166,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # euroleague (1-6 Playoffs, 7-10 Play-In; sin descenso)
     competition_ids.EUROLEAGUE: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.EUROLEAGUE_PLAYOFFS, competition_ids.EUROLEAGUE_PLAY_IN),
         number_of_teams=20,
         total_regular_season_games=38,
         objectives=(
@@ -1132,6 +1192,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # mlb (Por liga: 3 campeones de división, 3 Wild Cards)
     competition_ids.MLB: CompetitionRules(
         reference_season="2026",
+        competitive_values=_postseason_values(competition_ids.MLB_POSTSEASON, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=30,
         total_regular_season_games=162,
         # Confirmed by 18:11 EDT: https://www.cbsnews.com/baltimore/news/orioles-yankees-regular-season-finale-canceled-rain/
@@ -1150,6 +1211,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nfl (Por conferencia: 4 campeones de división, 3 Wild Cards)
     competition_ids.NFL: CompetitionRules(
         reference_season="2026",
+        competitive_values=_postseason_values(competition_ids.NFL_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=32,
         total_regular_season_games=17,
         phase_division_grouping=GroupingMethod.NFL_DIVISION,
@@ -1167,6 +1229,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # shl (1-6 Cuartos, 7-10 Ronda previa; 13-14 Playoff de permanencia)
     competition_ids.SHL: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.SHL_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=14,
         total_regular_season_games=52,
         objectives=(
@@ -1199,6 +1262,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Liiga (1–12 playoffs; 15–17 descienden, 14 conserva la categoría)
     competition_ids.LIIGA: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.LIIGA_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=17,
         total_regular_season_games=64,
         objectives=(
@@ -1229,6 +1293,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nhl (División: 1-3 Playoffs directos; Conferencia: 2 Wild Cards)
     competition_ids.NHL: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.NHL_PLAYOFFS),
         number_of_teams=32,
         total_regular_season_games=84,
         regular_season_games_by_year=((2025, 82),),  # 84 games from 2026/27 (2025 CBA).
@@ -1261,6 +1326,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # mls (Conferencia: 1-7 Round One Best-of-3, 8-9 Wild Card match; sin descenso)
     competition_ids.MLS: CompetitionRules(
         reference_season="2026",
+        competitive_values=(*CONCACAF_VALUES, *_postseason_values(competition_ids.MLS_PLAYOFFS, competition_ids.MLS_PLAYOFFS)),
         number_of_teams=30,
         total_regular_season_games=34,
         scoring=FOOTBALL_SCORING,
@@ -1338,6 +1404,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # ahl (Calder Cup Playoffs según cuotas por división; sin descenso)
     competition_ids.AHL: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.AHL_PLAYOFFS),
         number_of_teams=32,
         total_regular_season_games=72,
         objectives=tuple(
@@ -1365,6 +1432,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # wnba (2026: 15 equipos, 44 partidos; ocho mejores globales a playoffs)
     competition_ids.WNBA: CompetitionRules(
         reference_season="2026",
+        competitive_values=_postseason_values(competition_ids.WNBA_PLAYOFFS),
         number_of_teams=15,
         total_regular_season_games=44,
         objectives=(
@@ -1386,6 +1454,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # cba chinese basketball association (19-20 Playoff de permanencia)
     competition_ids.CBA: CompetitionRules(
         reference_season="2026/27",
+        competitive_values=_postseason_values(competition_ids.CBA_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=20,
         total_regular_season_games=46,
         objectives=(

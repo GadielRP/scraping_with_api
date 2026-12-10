@@ -302,21 +302,20 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
     assert calls == [event.event_id]
 
 
-@pytest.mark.parametrize("code,size,played,home,away,cutoff,regime", [
-    ("laliga", 20, 35, 18, 19, 66, "DIRECT_RELEGATION_POSITION"),
-    # 16th is as close to safety as to direct relegation: defending the play-off place wins the tie.
-    ("bundesliga", 18, 30, 16, 17, 66, "DIRECT_RELEGATION_POSITION"),
-    ("shl", 14, 45, 13, 14, 76, "RELEGATION_PLAYOFF_POSITION"),
+@pytest.mark.parametrize("code,size,played,home,away,cutoff,worse", [
+    ("laliga", 20, 35, 18, 19, 66, "DIRECT_RELEGATION"),
+    # 16th is as close to safety as to direct relegation; staying up is worth more than keeping the play-off.
+    ("bundesliga", 18, 30, 16, 17, 70, "RELEGATION_PLAYOFF"),
+    ("shl", 14, 45, 13, 14, 76, "RELEGATION_PLAYOFF"),
 ])
-def test_retention_boundary_follows_each_relegation_zone(
-    code, size, played, home, away, cutoff, regime,
-):
+def test_retention_boundary_follows_each_relegation_zone(code, size, played, home, away, cutoff, worse):
     result = _calculate_m5(_table(size, played, home, away), _configured_event(code))
     assert result.raw["m5_status"] == "ACTIVE"
-    assert result.raw["home"]["objective_type"] == "DIVISION_RETENTION"
-    assert result.raw["home"]["points_cutoff"] == cutoff
-    assert result.raw["home"]["regime_state"] == regime
-    assert result.raw["home"]["base_severity"] == 1
+    retention = max((b for b in result.raw["home"]["boundaries"] if b["objective_type"] == "DIVISION_RETENTION"),
+                    key=lambda b: b["final_cost"])
+    assert (retention["boundary_side"], retention["better_outcome"], retention["worse_outcome"]) == (
+        "CHASE", "DIVISION_RETAINED", worse)
+    assert retention["points_cutoff"] == cutoff
 
 
 @pytest.mark.parametrize("code, unsupported", [
@@ -367,7 +366,7 @@ def test_phase_qualification_and_absent_relegation_use_one_win_unit():
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["max_points_remaining"] == {"home": 3, "away": 3}
     assert result.raw["home"]["objective_type"] == "PHASE_QUALIFICATION"
-    assert result.raw["home"]["base_severity"] == 0.85
+    assert result.raw["home"]["value_source"]["better"].startswith("category:PLAY")
     # 19th still chases the play-in, but eighteen wins behind with three games left.
     assert result.raw["away"]["objective_type"] == "PHASE_QUALIFICATION"
     assert result.raw["away"]["boundary_side"] == "CHASE"
@@ -447,7 +446,10 @@ def test_percentage_tables_measure_the_gap_in_wins():
     # Twelfth chases the play-in, four wins behind tenth.
     assert away["boundary_side"] == "CHASE" and away["rival"] == west[9]
     assert away["urgency_factor"] == pytest.approx(3 / 7)
-    assert result.bias == "HOME"
+    # Missing the postseason altogether is worth more than dropping from a direct place to the play-in.
+    assert home["final_cost"] == pytest.approx((0.7225 - 0.4675) * 5 / 7)
+    assert away["final_cost"] == pytest.approx(0.4675 * 3 / 7)
+    assert result.bias == "AWAY"
 
 
 def test_wild_card_is_not_a_global_top_eight_cutoff():

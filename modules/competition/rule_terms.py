@@ -162,6 +162,32 @@ class AccessPath(StrEnum):
     PLAYOFF = "PLAYOFF"
 
 
+class SportingOutcome(StrEnum):
+    """Resultados deportivos que no son una plaza: quedar sin ella y los de permanencia."""
+
+    NO_BERTH = "NO_BERTH"
+    DIVISION_RETAINED = "DIVISION_RETAINED"
+    RELEGATION_PLAYOFF = "RELEGATION_PLAYOFF"
+    DIRECT_RELEGATION = "DIRECT_RELEGATION"
+
+
+class CompetitiveValueCategory(StrEnum):
+    """Valor deportivo compartido de una plaza; M5 fija la escala de cada categoría.
+
+    Expresa lo que vale alcanzar la plaza, no su prioridad de asignación.
+    """
+
+    CONTINENTAL_ELITE = "CONTINENTAL_ELITE"
+    CONTINENTAL_ELITE_QUALIFYING = "CONTINENTAL_ELITE_QUALIFYING"
+    CONTINENTAL_SECOND = "CONTINENTAL_SECOND"
+    CONTINENTAL_SECOND_QUALIFYING = "CONTINENTAL_SECOND_QUALIFYING"
+    CONTINENTAL_THIRD = "CONTINENTAL_THIRD"
+    # Postemporada que salta una ronda, postemporada desde su primera ronda y torneo previo a ella.
+    PLAYOFFS_BYE = "PLAYOFFS_BYE"
+    PLAYOFFS = "PLAYOFFS"
+    PLAY_IN = "PLAY_IN"
+
+
 class RuleStatus(StrEnum):
     """Resolución deportiva de la regla, independiente del soporte del motor."""
 

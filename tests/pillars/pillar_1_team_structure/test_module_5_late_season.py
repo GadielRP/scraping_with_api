@@ -14,6 +14,7 @@ import pytest
 from modules.competition.competitive_rules import CompetitionRules, ObjectiveRule, RankSelection, FOOTBALL_SCORING
 from modules.competition.competitive_rules import QualificationDestination
 from modules.competition import competition_ids
+from modules.competition.competition_profiles import UEFA_VALUES
 from modules.competition.rule_terms import ObjectiveType, AccessPath, DestinationPhase
 from modules.competition.standings_policies import LALIGA
 from modules.pillars.common import ModuleResult
@@ -41,6 +42,7 @@ def _event(total_games=38):
         reference_season="2025", number_of_teams=20,
         total_regular_season_games=total_games,
         scoring=FOOTBALL_SCORING, standings=LALIGA,
+        competitive_values=UEFA_VALUES,
         objectives=(
             ObjectiveRule(
                 ObjectiveType.COMPETITION_QUALIFICATION,
@@ -200,27 +202,27 @@ def test_late_season_duration_follows_the_event_edition():
     assert _calculate_m5(_analysis(30), event).raw["total_season_games"] == 50
 
 
-def test_late_season_survival_preserves_original_cost_formulas():
+def test_late_season_survival_prices_the_value_at_stake():
     result = _calculate_m5(_analysis())
     assert result.raw["m5_status"] == "ACTIVE"
     home = result.raw["home"]
-    # 19th chases the last safe club, two points ahead with nine still open.
+    # 19th chases the last safe club, four points ahead with nine still open: staying up against going down.
     assert home["objective_type"] == "DIVISION_RETENTION"
     assert home["boundary_side"] == "CHASE"
-    assert home["regime_state"] == "DIRECT_RELEGATION_POSITION"
+    assert (home["better_outcome"], home["worse_outcome"]) == ("DIVISION_RETAINED", "DIRECT_RELEGATION")
+    assert (home["value_better"], home["value_worse"]) == (1.0, 0.0)
     assert home["points_cutoff"] == 26
     assert home["gap"] == 4
     assert home["urgency_factor"] == pytest.approx(5 / 9)
-    assert home["base_severity"] == 1
-    assert home["regime_multiplier"] == 1.25
-    assert home["final_cost"] == pytest.approx(25 / 36)
+    assert home["final_cost"] == pytest.approx(5 / 9)
     # 15th is outside every zone but defends its safety against the best club in the drop.
     away = result.raw["away"]
     assert away["objective_type"] == "DIVISION_RETENTION"
     assert away["boundary_side"] == "DEFEND"
     assert away["points_cutoff"] == 24
-    assert away["final_cost"] == pytest.approx(1.25 * (1 - 6 / 9))
-    assert result.value == pytest.approx((25 / 36 - 5 / 12) / (25 / 36 + 5 / 12))
+    assert away["final_cost"] == pytest.approx(1 - 6 / 9)
+    # The edge is the difference of costs against a fixed reference of 1.
+    assert result.value == pytest.approx(5 / 9 - 1 / 3)
     assert result.bias == "HOME"
 
 
@@ -229,13 +231,15 @@ def test_late_season_europe_calculates_target_pressure():
     home = result.raw["home"]
     assert result.raw["m5_status"] == "ACTIVE"
     assert home["objective_type"] == "COMPETITION_QUALIFICATION"
-    assert home["regime_state"] == "QUALIFYING_POSITION"
     assert home["points_cutoff"] == 44
     assert home["gap"] == 2
     assert home["urgency_factor"] == pytest.approx(7 / 9)
     assert home["boundary_side"] == "DEFEND"
-    assert home["final_cost"] == pytest.approx(49 / 90)
-    assert result.value == pytest.approx((49 / 90 - 5 / 12) / (49 / 90 + 5 / 12))
+    # Seventh defends the last Champions League place against eighth, who has no berth.
+    assert home["worse_outcome"] == "NO_BERTH"
+    assert home["value_source"] == {"better": "category:CONTINENTAL_ELITE", "worse": "m5_scale"}
+    assert home["final_cost"] == pytest.approx(0.70 * 7 / 9)
+    assert result.value == pytest.approx(0.70 * 7 / 9 - 1 / 3)
 
 
 def test_applicable_m5_with_no_pressure_is_distinct_from_inactive():

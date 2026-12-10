@@ -23,6 +23,31 @@ def standing_identity(row: dict | None, participant_name: str | None = None) -> 
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class StandingMeasures:
+    points: float
+    games_played: int
+    rank: int | None
+
+
+def standing_measures(row: Mapping | None) -> StandingMeasures | None:
+    """Points, games played and table position of a row; None without points or games.
+
+    A pending official rank falls back to the row's ranking order, which still
+    places the club in or out of a zone.
+    """
+    if not isinstance(row, Mapping):
+        return None
+    points, games = row.get("points"), row.get("games_played")
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in (points, games)):
+        return None
+    if games < 0 or float(games) != int(games):
+        return None
+    rank = next((row[key] for key in ("rank", "ranking_order")
+                 if isinstance(row.get(key), int) and not isinstance(row[key], bool) and row[key] > 0), None)
+    return StandingMeasures(float(points), int(games), rank)
+
+
 def standing_group(row: Mapping | None, ranking_scope: RankingScope) -> str | None:
     """Normalized group membership for the requested ranking scope."""
     if not isinstance(row, Mapping) or ranking_scope == RankingScope.GLOBAL:
