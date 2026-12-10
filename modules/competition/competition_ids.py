@@ -34,6 +34,7 @@ LIGA_MX_CLAUSURA_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(1162
 ARGENTINA_APERTURA: Final[CompetitionIdentity] = CompetitionIdentity(155, 143625, "sofascore", competition_name="Liga Profesional de Fútbol, Apertura")  # competition_id=2476
 ARGENTINA_APERTURA_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(155, 151536, "sofascore", competition_name="Liga Profesional de Fútbol, Apertura Playoffs")  # competition_id=4935
 ARGENTINA_CLAUSURA: Final[CompetitionIdentity] = CompetitionIdentity(155, 156467, "sofascore", competition_name="Liga Profesional, Clausura")  # competition_id=310
+ARGENTINA_LIGA_PROFESIONAL: Final[CompetitionIdentity] = CompetitionIdentity(155, 68, "sofascore", competition_name="Liga Profesional de Fútbol")  # competition_id=211892; single-table format until 2024
 ARGENTINA_CLAUSURA_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(155, 169353, "sofascore", competition_name="Liga Profesional, Clausura Playoffs")  # competition_id=1070
 MLS: Final[CompetitionIdentity] = CompetitionIdentity(242, 18, "sofascore", competition_name="MLS")  # competition_id=76
 MLS_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(242, 7048, "sofascore", competition_name="MLS, Playoffs")  # competition_id=581

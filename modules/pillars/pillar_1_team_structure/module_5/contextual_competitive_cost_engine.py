@@ -246,7 +246,7 @@ def _calculate_final_cost(
     return base_severity * regime_multiplier * urgency_factor
 
 
-def _price_boundary(boundary: Boundary, points: Optional[float]) -> Dict[str, Any]:
+def _price_boundary(boundary: Boundary) -> Dict[str, Any]:
     regime_state = _regime_state(boundary)
     base_severity = BASE_SEVERITY[boundary.objective_type]
     regime_multiplier = REGIME_MULTIPLIER[regime_state]
@@ -257,9 +257,8 @@ def _price_boundary(boundary: Boundary, points: Optional[float]) -> Dict[str, An
         "outcome": boundary.outcome,
         "rival": boundary.rival,
         "regime_state": regime_state,
-        "points_cutoff": None if points is None else (
-            points - boundary.gap if boundary.side == DEFEND else points + boundary.gap
-        ),
+        "table": boundary.table,
+        "points_cutoff": boundary.cutoff,
         "gap": boundary.gap,
         "horizon": boundary.horizon,
         "gap_for_urgency": gap_for_urgency,
@@ -292,7 +291,7 @@ def _build_team_metrics(
         team_name, standings_by_name, rules, berth_allocation, games_per_team=total_season_games,
     ) if team_name in standings_by_name and total_season_games else None
     rule_reason = found.issue if found is not None else None
-    priced = [] if found is None or rule_reason else [_price_boundary(b, points) for b in found.boundaries]
+    priced = [] if found is None or rule_reason else [_price_boundary(b) for b in found.boundaries]
     # Ties go to defending: losing a place already held weighs more than missing the next one.
     chosen = max(priced, key=lambda item: (item["final_cost"], item["boundary_side"] == DEFEND), default=None)
     if chosen is None:
@@ -300,7 +299,7 @@ def _build_team_metrics(
             "objective_type": None if rule_reason else NO_APPLICABLE_OBJECTIVE,
             "boundary_side": None, "outcome": None, "rival": None,
             "regime_state": None if rule_reason else NO_APPLICABLE_OBJECTIVE,
-            "points_cutoff": None, "gap": None, "horizon": None, "gap_for_urgency": 0.0,
+            "table": None, "points_cutoff": None, "gap": None, "horizon": None, "gap_for_urgency": 0.0,
             "urgency_factor": 0.0, "urgency_formula_raw": 0.0,
             "base_severity": 0.0, "regime_multiplier": 0.0, "final_cost": 0.0,
         }
@@ -310,9 +309,11 @@ def _build_team_metrics(
                     rank, points, games_played, chosen["objective_type"], chosen["boundary_side"],
                     chosen["outcome"], chosen["rival"], rule_reason)
         for item in priced:
-            _debug_line("  frontera %s %s %s vs %s: gap=%s horizon=%s cost=%s", item["objective_type"],
-                        item["boundary_side"], item["outcome"], item["rival"], item["gap"], item["horizon"],
+            _debug_line("  frontera %s %s %s vs %s (%s): gap=%s horizon=%s cost=%s", item["objective_type"],
+                        item["boundary_side"], item["outcome"], item["rival"], item["table"], item["gap"], item["horizon"],
                         _fmt(item["final_cost"]))
+        if found is not None and found.unsupported:
+            _debug_line("  escaleras omitidas: %s", ", ".join(found.unsupported))
         _debug_formula("URGENCY_FACTOR", "clamp(1 - max(gap, 0) / horizon, 0, 1)",
                        f"gap={chosen['gap']}, horizon={chosen['horizon']}", chosen["urgency_factor"])
         _debug_formula("FINAL_COMPETITIVE_COST", "base_severity * regime_multiplier * urgency_factor",

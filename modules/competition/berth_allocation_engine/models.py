@@ -14,7 +14,7 @@ from modules.competition.rule_terms import (
 
 if TYPE_CHECKING:
     from modules.competition.competitive_rules import RankSelection
-    from modules.competition.season_aggregate import SeasonStanding
+    from modules.competition.season_aggregate import MultiseasonRecord, SeasonStanding
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,12 +131,15 @@ class BerthAllocation:
 
     ``table`` is the ranking table shared by several tournaments when the clubs
     are ranked by one (Argentina's annual table); None otherwise.
+    ``multiseason_records`` holds the points and games behind a relegation
+    average when the profile declares one and the record is complete.
     In a mixed allocation, the destination year refers to external berths.
     Phase berths refer to the current edition.
     """
     destination_season_year: int
     berths: tuple[AllocatedBerth, ...]
     table: tuple[SeasonStanding, ...] | None = None
+    multiseason_records: tuple[MultiseasonRecord, ...] | None = None
 
     @property
     def berths_by_source(self) -> dict[CompetitionIdentity, AllocatedBerth]:

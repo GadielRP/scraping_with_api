@@ -416,7 +416,7 @@ def test_each_tournament_berth_carries_the_final_that_decided_it():
     _, _, allocation = allocate(BASE, cup(6))
     captured = to_json_value(allocation)
     assert captured == to_json_value(allocation)
-    assert set(captured) == {"destination_season_year", "berths", "table"}
+    assert set(captured) == {"destination_season_year", "berths", "table", "multiseason_records"}
     assert [b["tournament_final_evidence"] is not None for b in captured["berths"]] == (
         [False] * 4 + [True, False, False]
     )

@@ -68,21 +68,22 @@ def _aggregate_inputs(session, profile, annual):
          if rule.selection_method == SelectionMethod.LOWEST_POINTS_AVERAGE and rule.seasons is not None),
         None,
     )
-    averages = None
+    records = None
     if average_seasons is not None:
-        averages = calculate_multiseason_averages(
+        records = calculate_multiseason_averages(
             session, config.shared_table, annual, seasons=average_seasons,
         )
+    averages = None if records is None else {record.participant: record.average for record in records}
     relegation = resolve_relegation(relegation_rules, annual.standings, multiseason_averages=averages)
     if not relegation_rules:
-        return relegation, None, False
+        return relegation, None, False, records
     members = frozenset(ParticipantIdentity(*row) for row in read_season_members(
         session, config.shared_table.sources,
         season_year=annual.season_year + config.destination_season_offset,
         known_at=annual.kickoff_cutoff,
     ))
     roster = members if len(members) == config.shared_table.number_of_teams else None
-    return relegation, roster, roster is None
+    return relegation, roster, roster is None, records
 
 
 def _season_completion_ratio(streak):
@@ -163,7 +164,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         return replace(competition, berth_allocation=phase_allocation)
     table = None
     scoped_standings = {}
-    relegated, roster, eligibility_unconfirmed = frozenset(), None, False
+    relegated, roster, eligibility_unconfirmed, records = frozenset(), None, False, None
     with db_manager.get_session() as session:
         if shared_table is not None:
             annual = calculate_season_aggregate_standings(
@@ -174,7 +175,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
             # aggregate still feeds relegation and the report.
             table = annual.standings
             standings = annual_table_rows(table)
-            relegation, roster, eligibility_unconfirmed = _aggregate_inputs(session, profile, annual)
+            relegation, roster, eligibility_unconfirmed, records = _aggregate_inputs(session, profile, annual)
             relegated = frozenset(relegation.participants)
         else:
             standings = table_rows(current_standings)
@@ -229,7 +230,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
             and _season_completion_ratio(streak) == 1.0
         ),
     )
-    allocation = replace(outcome, table=table, berths=(*outcome.berths, *phases))
+    allocation = replace(outcome, table=table, multiseason_records=records, berths=(*outcome.berths, *phases))
     logger.info(
         "Qualification allocated event_id=%s competition=%s season_year=%s as_of=%s destination_season_year=%s berths=%s",
         event.event_id,

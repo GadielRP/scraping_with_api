@@ -34,7 +34,9 @@ Se conserva la activación al 70 %, con partidos regulares restantes. M5 no rein
 
 - **Externa:** plazas TABLE y TOURNAMENT, en el orden de prioridad del motor (por ejemplo UCL > UEL > UECL).
 - **De fase:** plazas PHASE (por ejemplo PLAYOFFS > PLAY_IN).
-- **Permanencia:** salvado > playoff de descenso > descenso directo, desde los objetivos `DIVISION_RETENTION` de rango sobre la tabla general del torneo.
+- **Permanencia:** salvado > playoff de descenso > descenso directo, desde los objetivos `DIVISION_RETENTION`. Los de rango usan la tabla general del torneo; los de los más bajos (`LOWEST_POINTS` anual, `LOWEST_POINTS_AVERAGE` por promedio) forman una escalera por regla, en el orden declarado, y cada una deja fuera a los clubes que una regla anterior ya hace descender, como el motor de plazas.
+
+Cada escalera se mide sobre la tabla que la decide (`table` en cada frontera): la del evento (`tournament`), la tabla anual de `berth_allocation.table` (`annual`, Clausura de Argentina y de Liga MX) o el promedio de `berth_allocation.multiseason_records` (`multiseason_average`). Un club que ya desciende por una regla anterior no tiene frontera en las siguientes.
 
 En cada escalera el equipo **defiende** el resultado que ocupa frente al rival más cercano que no lo tiene ni uno mejor, y **persigue** el siguiente mejor frente a su titular más cercano por tabla. El `gap` se mide en puntos de `scoring`; el horizonte es lo que aún puede sumar quien debe cerrar la distancia: el rival al defender, el propio equipo al perseguir. `urgency = clamp(1 − max(gap, 0) / horizonte, 0, 1)` y un horizonte cerrado vale 0.
 
@@ -48,13 +50,15 @@ Cuando cualquiera de los dos equipos tiene una frontera indeterminada, ambos cos
 |---|---|
 | `MISSING_COMPETITION_RULES` | No hay perfil vigente para el ID canónico del evento. |
 | `MISSING_OBJECTIVE_RULES` | El perfil no declara objetivos. |
-| `MISSING_BERTH_ALLOCATION` | El perfil declara plazas, pero el evento no tiene asignación. |
-| `MISSING_COMPETITION_QUALIFICATION_BERTHS` / `MISSING_PHASE_QUALIFICATION_BERTHS` | El perfil declara ese tipo de plaza y no se asignó ninguna a la tabla del equipo, por ejemplo por grupo desconocido. |
+| `MISSING_BERTH_ALLOCATION` | El perfil declara plazas, pero el evento no tiene asignación; por ejemplo, plazas solo de fase con grupo desconocido. |
+| `MISSING_COMPETITION_QUALIFICATION_BERTHS` / `MISSING_PHASE_QUALIFICATION_BERTHS` | El perfil declara ese tipo de plaza y no se asignó ninguna a la tabla del equipo, aunque sí otras plazas del evento. |
 | `MISSING_PARTICIPANT_IDENTITY` | La fila del equipo no tiene identidad de proveedor para encontrar sus plazas. |
 | `UNRESOLVED_OBJECTIVE_BOUNDARY` | El perfil tiene un objetivo `PENDING`: sus fronteras no se omiten en silencio. |
 | Incidencia de la plaza (`SHARED_POSITION`, `OFFICIAL_TIEBREAK_PENDING`, …) | Una plaza de tabla de la población del equipo no tiene titular. |
 
-Las escaleras que dependen de otra tabla no se evalúan y se listan en `unsupported_boundaries`: la clasificación por tabla anual (`external:season_aggregate`, Argentina y Liga MX) y la permanencia por promedio o acumulado anual. Las escaleras de fase de esas competiciones sí se evalúan.
+En la tabla anual, `gap` es la diferencia de puntos anuales y el horizonte, `scoring.maximum_per_game` × partidos anuales restantes. En el promedio, `gap` son los puntos que necesita quien cierra la distancia para que su promedio final alcance el del otro si este no suma más: puntos del otro ÷ (sus partidos + restantes) × (partidos propios + restantes) − puntos propios; con los mismos partidos equivale a la diferencia de puntos. `points_cutoff` es el valor del rival en esa tabla: puntos o promedio.
+
+Una escalera cuya tabla falta o está incompleta no se evalúa: se lista en `unsupported_boundaries` con el motivo y M5 sigue con las demás. `MISSING_ANNUAL_TABLE`: no hay tabla anual. `INCOMPLETE_ANNUAL_TABLE`: algún club no tiene en la tabla anual los partidos restantes que le quedan en el torneo, es decir, faltan partidos del torneo anterior (Liga MX 2025-26 tiene guardados 20 de 153 partidos del Apertura). `MISSING_MULTISEASON_RECORD` / `INCOMPLETE_MULTISEASON_RECORD`: no hay promedios para todos los clubes. Una regla de descenso posterior a una omitida también se omite, porque depende de quién desciende antes. Las reglas de otro tipo se listan como `retention:{método}:{agregación}`.
 
 Cada equipo conserva en `raw` la frontera elegida (`boundary_side`, `outcome`, `rival`, `points_cutoff`, `gap`, `horizon`) y todas las candidatas en `boundaries`. `NO_APPLICABLE_OBJECTIVE` con estado `ACTIVE` distingue presión calculada cero de información insuficiente.
 
@@ -90,7 +94,7 @@ El flujo propaga `debug_mode` al motor de tablas como `send_debug_standings`. Cu
 
 Todos los perfiles comparten los tipos de `rule_terms.py`. PFL conserva `objectives=None`; WNBA conserva sus reglas actuales hasta la revisión deportiva. Ninguna de estas decisiones implica validar sus fronteras.
 
-La agrupación argentina está declarada como grupos. Si los datos no permiten asignar un equipo a su grupo, queda identificado como `UNKNOWN`; no se inventa su pertenencia. M5 exige los grupos y poblaciones correctos para operar. Los promedios y la tabla anual siguen fuera del cálculo de M5.
+La agrupación argentina está declarada como grupos. Si los datos no permiten asignar un equipo a su grupo, queda identificado como `UNKNOWN`; no se inventa su pertenencia. M5 exige los grupos y poblaciones correctos para operar. La tabla anual y los promedios los declara solo el Clausura, porque necesitan las dos mitades de la temporada; el Apertura solo tiene los octavos por grupo. Los promedios suman las temporadas anteriores según su formato: `SeasonAggregateProfile.earlier_formats` declara la Liga Profesional 2024 (28 clubes, 27 partidos, sin playoffs), y 2025 usa Apertura y Clausura en fase regular.
 
 ## Identidades y términos canónicos
 

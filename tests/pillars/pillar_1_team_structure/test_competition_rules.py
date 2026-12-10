@@ -13,6 +13,7 @@ from modules.competition.rule_terms import (
     AccessPath, RankingScope, RuleStatus, SelectionMethod, StandingsMetric,
 )
 from modules.competition.tracked_competitions import TRACKED_COMPETITION_IDENTITIES
+from modules.pillars.pillar_1_team_structure import qualification_preparation
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import (
     resolve_p1_competition_context,
 )
@@ -318,21 +319,33 @@ def test_retention_boundary_follows_each_relegation_zone(
     assert result.raw["home"]["base_severity"] == 1
 
 
-def test_argentina_evaluates_group_playoffs_and_reports_annual_boundaries_as_unsupported():
-    # The group table decides the playoff places; annual qualification and relegation need the annual table.
+@pytest.mark.parametrize("code, unsupported", [
+    # The Apertura is the first half of the season: it has no annual boundary.
+    ("liga_profesional_de_argentina_apertura", []),
+    # The Clausura closes the annual table: without it, its ladders are left out with the reason.
+    ("liga_profesional_de_argentina_clausura", [
+        "external:season_aggregate:MISSING_ANNUAL_TABLE",
+        "retention:LOWEST_POINTS_AVERAGE:MULTISEASON_RECORD:MISSING_ANNUAL_TABLE",
+        "retention:LOWEST_POINTS:SEASON_AGGREGATE:MISSING_ANNUAL_TABLE",
+    ]),
+])
+def test_argentina_evaluates_group_playoffs_and_only_the_clausura_has_annual_boundaries(
+    code, unsupported, monkeypatch,
+):
+    # No annual table yet: the Clausura still declares its annual boundaries.
+    monkeypatch.setattr(qualification_preparation, "calculate_season_aggregate_standings",
+                        lambda *args, **kwargs: SimpleNamespace(standings=()))
+    monkeypatch.setattr(qualification_preparation, "_aggregate_inputs",
+                        lambda *args: (SimpleNamespace(participants=()), None, False, None))
     analysis = _table(15, 14, 5, 12)
     for row in analysis.current_standings.values():
         row["group"] = "A"
-    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
+    result = _calculate_m5(analysis, _configured_event(code))
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["home"]["objective_type"] == "PHASE_QUALIFICATION"
     assert result.raw["home"]["boundary_side"] == "DEFEND"
     assert result.raw["away"]["boundary_side"] == "CHASE"
-    assert result.raw["away"]["unsupported_boundaries"] == [
-        "external:season_aggregate",
-        "retention:LOWEST_POINTS_AVERAGE:MULTISEASON_RECORD",
-        "retention:LOWEST_POINTS:SEASON_AGGREGATE",
-    ]
+    assert result.raw["away"]["unsupported_boundaries"] == unsupported
 
 
 def test_midtable_team_defends_its_safety():
@@ -393,7 +406,8 @@ def test_argentina_uses_each_groups_boundary_and_never_group_relegation():
         row.pop("group")
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
     assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
-    assert result.raw["m5_status_reason"] == "MISSING_PHASE_QUALIFICATION_BERTHS"
+    # Without groups no playoff place is allocated, so there is no allocation at all.
+    assert result.raw["m5_status_reason"] == "MISSING_BERTH_ALLOCATION"
 
 
 def _with_teams(event, home, away):
@@ -439,8 +453,7 @@ def test_percentage_tables_measure_the_gap_in_wins():
 def test_wild_card_is_not_a_global_top_eight_cutoff():
     from modules.competition.competition_group_memberships import get_team_group, NHL_EASTERN_CONFERENCE
 
-    # The membership set also carries a mis-encoded spelling of Montréal; one name per club here.
-    teams = sorted(team for team in NHL_EASTERN_CONFERENCE if "\u00c3" not in team)
+    teams = sorted(NHL_EASTERN_CONFERENCE)
     atlantic = [team for team in teams if get_team_group(team, GroupingMethod.NHL_DIVISION) == "Atlantic"]
     metropolitan = [team for team in teams if team not in atlantic]
     # The whole Atlantic is above the Metropolitan: three Metropolitan clubs still win their division.
@@ -498,4 +511,4 @@ def test_unknown_group_from_history_is_not_treated_as_a_real_group():
     for row in analysis.current_standings.values():
         row["group"] = "UNKNOWN"
     result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
-    assert result.raw["m5_status_reason"] == "MISSING_PHASE_QUALIFICATION_BERTHS"
+    assert result.raw["m5_status_reason"] == "MISSING_BERTH_ALLOCATION"

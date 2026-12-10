@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 
 from modules.competition.rule_terms import RankingIssue, RankingStatus
 
@@ -35,6 +36,19 @@ class SeasonStanding:
     ranking_order: int | None = None
     ranking_policy: str | None = None
     ranking_policy_reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MultiseasonRecord:
+    """Points and games of a club over the seasons of a relegation average."""
+
+    participant: ParticipantIdentity
+    points: float
+    games_played: int
+
+    @property
+    def average(self) -> Fraction:
+        return Fraction(str(self.points)) / self.games_played
 
 
 @dataclass(frozen=True, slots=True)

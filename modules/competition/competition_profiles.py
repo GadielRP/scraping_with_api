@@ -15,7 +15,7 @@ from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import QualificationDestination, TournamentBerthRule
 from modules.competition.competitive_rules import (
     CompetitionRules, DisciplineRules, ObjectiveRule, QualificationSources, RankSelection,
-    SeasonAggregateProfile, SeasonAggregateSource, FOOTBALL_SCORING, WINS_SCORING,
+    SeasonAggregateProfile, SeasonAggregateSource, SeasonFormat, FOOTBALL_SCORING, WINS_SCORING,
     NFL_SCORING, NHL_SCORING, HOCKEY_SCORING, CBA_SCORING,
 )
 from modules.competition.rule_terms import (
@@ -938,7 +938,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         note="All 18 clubs enter Leagues Cup 2027. Concacaf 2028 uses the last published Liga MX allocation as the projection basis.",
     ),
 
-    # liga_profesional_de_argentina_apertura (Dos grupos de 15; 1-8 de cada grupo a octavos; descenso anual y promedios)
+    # liga_profesional_de_argentina_apertura (Dos grupos de 15; 1-8 de cada grupo a octavos)
+    # Annual qualification and relegation are declared by the Clausura: the annual table needs both halves.
     # AFA 2026 Primera División regulations, arts. 24 and 27–28.
     competition_ids.ARGENTINA_APERTURA: CompetitionRules(
         reference_season="2026",
@@ -955,44 +956,10 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
                 destination_round=CompetitionRound.ROUND_OF_16,
                 destination_competition_identity=competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
             ),
-            create_division_retention_rule(
-                aggregation_scope=AggregationScope.MULTISEASON_RECORD,
-                selection_method=SelectionMethod.LOWEST_POINTS_AVERAGE,
-                places=1,
-                seasons=3,
-            ),
-            create_division_retention_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.LOWEST_POINTS,
-                places=1,
-                note="Exclude the club relegated by average.",
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=2,
-                destination_phase=DestinationPhase.GROUP_STAGE,
-                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=1,
-                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
-                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
-                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES_QUALIFICATION,
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=6,
-                destination_phase=DestinationPhase.GROUP_STAGE,
-                destination_competition_identity=competition_ids.CONMEBOL_SUDAMERICANA,
-            ),
         ),
         standings=standings_policies.ARGENTINA_ZONES,
         grouping_method=GroupingMethod.ARGENTINA_ZONES,
-        note="Two groups of 15; annual table has 32 games per team. Relegation uses the annual table and the multiseason average.",
+        note="Two groups of 15; first half of the season. The Clausura declares annual qualification and relegation.",
     ),
 
     # liga_profesional_de_argentina_clausura
@@ -1060,6 +1027,14 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
                 ),
                 scoring=FOOTBALL_SCORING,
                 standings=standings_policies.ARGENTINA_ANNUAL,
+                # The 2024 season was a single table of 28 clubs; only its regular season counts for the average.
+                earlier_formats=(
+                    SeasonFormat(
+                        season_year=2024,
+                        number_of_teams=28,
+                        sources=(SeasonAggregateSource(competition=competition_ids.ARGENTINA_LIGA_PROFESIONAL, games_per_team=27),),
+                    ),
+                ),
             ),
             tournament_berths=(
                 create_tournament_berth(

@@ -215,7 +215,7 @@ def test_pre_start_prepares_annual_standings_for_capture(monkeypatch, season_dat
     )
 
     allocation = to_json_value(prepared)["berth_allocation"]
-    assert set(allocation) == {"destination_season_year", "berths", "table"}
+    assert set(allocation) == {"destination_season_year", "berths", "table", "multiseason_records"}
     assert allocation["table"][0]["participant"]["source_participant_id"] == 10
     assert allocation["destination_season_year"] == season_year + 1
     assert all(
@@ -253,7 +253,8 @@ def test_averages_require_complete_historical_campaigns(season_data):
     ))
     session.add(Result(event_id=100, home_score=0, away_score=1))
     session.flush()
-    assert calculate_multiseason_averages(session, profile, annual, seasons=2) == {
+    records = calculate_multiseason_averages(session, profile, annual, seasons=2)
+    assert {record.participant: record.average for record in records} == {
         ParticipantIdentity("sofascore", 10): Fraction(7, 4),
         ParticipantIdentity("sofascore", 20): Fraction(4, 4),
     }

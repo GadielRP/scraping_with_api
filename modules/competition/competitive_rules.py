@@ -250,11 +250,22 @@ class SeasonAggregateSource:
 
 
 @dataclass(frozen=True, slots=True)
+class SeasonFormat:
+    """The tournaments of an earlier season played under another format."""
+
+    season_year: int
+    number_of_teams: int
+    sources: tuple[SeasonAggregateSource, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SeasonAggregateProfile:
     number_of_teams: int | None
     sources: tuple[SeasonAggregateSource, ...]
     scoring: ScoringRules
     standings: StandingsRules
+    # Multiseason averages read these instead of ``sources`` for the seasons they name.
+    earlier_formats: tuple[SeasonFormat, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

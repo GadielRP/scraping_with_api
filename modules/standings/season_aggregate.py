@@ -12,7 +12,7 @@ from infrastructure.persistence.repositories.season_aggregate_totals_repository 
 from modules.competition.competitive_rules import SeasonAggregateProfile
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.season_aggregate import (
-    SeasonAggregateStandings, SeasonStanding,
+    MultiseasonRecord, SeasonAggregateStandings, SeasonStanding,
 )
 from shared.temporal import as_utc
 from modules.discipline.policies import accumulate_football_fair_play
@@ -110,19 +110,23 @@ def calculate_multiseason_averages(
     annual: SeasonAggregateStandings,
     *,
     seasons: int,
-) -> dict[ParticipantIdentity, Fraction] | None:
-    """Points per game over the window: the table so far plus the completed campaigns before it."""
+) -> tuple[MultiseasonRecord, ...] | None:
+    """Points and games over the window: the table so far plus the completed campaigns before it."""
     points = {row.participant: Fraction(str(row.points)) for row in annual.standings}
     played = {row.participant: row.games_played for row in annual.standings}
-    expected_games = {
-        (source.competition.source, source.competition.source_unique_tournament_id,
-         source.competition.source_tournament_id): source.games_per_team
-        for source in profile.sources
-    }
+    formats = {item.season_year: item for item in profile.earlier_formats}
     for year in range(annual.season_year - seasons + 1, annual.season_year):
+        season_format = formats.get(year)
+        sources = season_format.sources if season_format is not None else profile.sources
+        number_of_teams = season_format.number_of_teams if season_format is not None else profile.number_of_teams
+        expected_games = {
+            (source.competition.source, source.competition.source_unique_tournament_id,
+             source.competition.source_tournament_id): source.games_per_team
+            for source in sources
+        }
         games_by_tournament = defaultdict(Counter)
         for row in read_season_aggregate_team_totals(
-            session, profile.sources, season_year=year, kickoff_cutoff=annual.kickoff_cutoff,
+            session, sources, season_year=year, kickoff_cutoff=annual.kickoff_cutoff,
         ):
             team = ParticipantIdentity(row.participant_source, row.source_participant_id)
             identity = (row.source, row.source_unique_tournament_id, row.source_tournament_id)
@@ -133,7 +137,7 @@ def calculate_multiseason_averages(
                 })))
                 played[team] += row.games_played
         if any(
-            len(games_by_tournament[identity]) != profile.number_of_teams
+            len(games_by_tournament[identity]) != number_of_teams
             or any(games != expected for games in games_by_tournament[identity].values())
             for identity, expected in expected_games.items()
         ):
@@ -141,4 +145,4 @@ def calculate_multiseason_averages(
         cohorts = list(games_by_tournament.values())
         if any(cohort.keys() != cohorts[0].keys() for cohort in cohorts[1:]):
             return None
-    return {team: points[team] / games for team, games in played.items()}
+    return tuple(MultiseasonRecord(team, float(points[team]), games) for team, games in played.items())

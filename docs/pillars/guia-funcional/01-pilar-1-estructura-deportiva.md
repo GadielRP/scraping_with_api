@@ -384,9 +384,9 @@ Las plazas de copa se usan así:
 
 El régimen `QUALIFYING_POSITION` usa multiplicador 1.00. En permanencia, `DIRECT_RELEGATION_POSITION` y `RELEGATION_PLAYOFF_POSITION` usan 1.25; el régimen sale del lado peor de la frontera. Título y siembra quedan fuera de esta política.
 
-Si cualquiera de los dos participantes tiene una frontera indeterminada, M5 devuelve `INSUFFICIENT_DATA`, sin presión operativa para ninguno: una plaza de tabla de su población sin titular (devuelve la incidencia de esa plaza), plazas declaradas que no se asignaron a su tabla (`MISSING_PHASE_QUALIFICATION_BERTHS`, por ejemplo con grupo desconocido), una asignación ausente (`MISSING_BERTH_ALLOCATION`) o una fila sin identidad (`MISSING_PARTICIPANT_IDENTITY`). La indisponibilidad de M5 no bloquea los demás módulos.
+Si cualquiera de los dos participantes tiene una frontera indeterminada, M5 devuelve `INSUFFICIENT_DATA`, sin presión operativa para ninguno: una plaza de tabla de su población sin titular (devuelve la incidencia de esa plaza), plazas declaradas que no se asignaron a su tabla (`MISSING_PHASE_QUALIFICATION_BERTHS`), una asignación ausente (`MISSING_BERTH_ALLOCATION`, por ejemplo con grupo desconocido) o una fila sin identidad (`MISSING_PARTICIPANT_IDENTITY`). La indisponibilidad de M5 no bloquea los demás módulos.
 
-Las escaleras que dependen de otra tabla no se evalúan y quedan en `unsupported_boundaries`: la clasificación por tabla anual de Argentina y Liga MX, y la permanencia por promedio o acumulado anual. Las escaleras de fase de esas competiciones sí se evalúan.
+Cada escalera se mide sobre la tabla que la decide. En el Clausura de Argentina y de Liga MX, la clasificación continental usa la tabla anual (Apertura + Clausura) de `berth_allocation.table`, y en Argentina el descenso usa la tabla anual y el promedio de tres temporadas (`berth_allocation.multiseason_records`). Las reglas de descenso se aplican en orden: el club que desciende por promedio queda fuera de la escalera anual, que pasa al siguiente. Si una de esas tablas falta o está incompleta, su escalera se omite con el motivo en `unsupported_boundaries` y M5 sigue con las demás.
 
 ### 8.3. Punto de corte, distancia y horizonte
 
@@ -394,6 +394,7 @@ Las escaleras que dependen de otra tabla no se evalúan y quedan en `unsupported
 
 - Defender: puntos propios − puntos del rival.
 - Perseguir: puntos del titular − puntos propios.
+- En el promedio: puntos que necesita quien cierra la distancia para que su promedio final alcance el del otro si este no suma más. Con los mismos partidos coincide con la diferencia de puntos.
 
 El horizonte es lo que aún puede sumar quien debe cerrar la distancia:
 

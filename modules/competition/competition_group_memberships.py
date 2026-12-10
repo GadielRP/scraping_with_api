@@ -125,7 +125,6 @@ NHL_EASTERN_CONFERENCE = {
     "Detroit Red Wings",
     "Florida Panthers",
     "Montréal Canadiens",
-    "MontrÃ©al Canadiens",
     "New Jersey Devils",
     "New York Islanders",
     "New York Rangers",
@@ -189,7 +188,7 @@ _CURRENT_GROUPS = {
     GroupingMethod.NHL_DIVISION: {
         "Atlantic": (
             "Boston Bruins", "Buffalo Sabres", "Detroit Red Wings", "Florida Panthers", "Montréal Canadiens",
-            "MontrÃ©al Canadiens", "Ottawa Senators", "Tampa Bay Lightning", "Toronto Maple Leafs",
+            "Ottawa Senators", "Tampa Bay Lightning", "Toronto Maple Leafs",
         ),
         "Metropolitan": (
             "Carolina Hurricanes", "Columbus Blue Jackets", "New Jersey Devils", "New York Islanders",
