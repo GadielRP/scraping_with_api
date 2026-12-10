@@ -38,6 +38,27 @@ jobs:
             tests/pillars/pillar_1_team_structure/test_m5_independent_audit.py \
             tests/test_competitive_boundaries.py \
             --junitxml=m5-audit-junit.xml
+      - name: Surface exact contract violations (expected assertions)
+        shell: bash
+        run: |
+          set +e
+          python -m pytest --runxfail -q -vv \
+            tests/pillars/pillar_1_team_structure/test_m5_independent_audit.py::test_nba_play_in_seed_quality_is_a_distinct_competitive_destination \
+            tests/pillars/pillar_1_team_structure/test_m5_independent_audit.py::test_nhl_top3_team_is_not_threatened_with_playoff_loss_by_division_fourth_when_wildcard_fallback_exists \
+            > m5-contract-gaps.txt 2>&1
+          status=$?
+          set -e
+          cat m5-contract-gaps.txt
+          test "$status" -ne 0
+          grep -F "2 failed" m5-contract-gaps.txt
+          grep -F "AssertionError" m5-contract-gaps.txt
+      - name: Preserve contract gap evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-contract-gaps
+          path: m5-contract-gaps.txt
+          if-no-files-found: ignore
       - name: Preserve test report
         if: always()
         uses: actions/upload-artifact@v4
