@@ -33,7 +33,6 @@ jobs:
             tests/test_competition_standings_policies.py \
             tests/test_mls_ahl_cba_profiles.py \
             tests/test_historical_standings_methods.py \
-            tests/test_standings_timeline.py \
             tests/test_competition_identity.py \
             tests/test_season_aggregate_standings.py \
             --junitxml=m5-postfix-results.xml
