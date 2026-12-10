@@ -70,6 +70,35 @@ def test_each_boundary_carries_the_two_outcomes_it_separates():
     assert defended(6) == (UECL, SportingOutcome.NO_BERTH)
 
 
+def test_nba_defends_playoffs_against_the_play_in_cut_even_if_the_threat_is_outside_both():
+    playoffs = QualificationDestination(ids.NBA_PLAYOFFS, DestinationPhase.PLAYOFFS, None, AccessPath.DIRECT)
+    play_in = QualificationDestination(ids.NBA_PLAY_IN, DestinationPhase.PLAY_IN, None, AccessPath.DIRECT)
+    rows = {
+        f"Club {rank:02d}": {
+            "rank": rank, "points": 41 if 7 <= rank <= 11 else 48 - rank, "games_played": 80,
+            "conference": "Eastern", "participant_identity": club(rank),
+        }
+        for rank in range(1, 16)
+    }
+    berths = allocation(*(
+        replace(berth(rank, playoffs if rank <= 6 else play_in, BerthType.PHASE, ids.NBA), ranking_group="eastern")
+        for rank in range(1, 11)
+    ))
+
+    def defend_playoffs():
+        result = team_boundaries("Club 06", rows, COMPETITION_PROFILES[ids.NBA], berths, games_per_team=82)
+        return next(boundary for boundary in result.boundaries if boundary.side == DEFEND)
+
+    original = defend_playoffs()
+    rows["A Club"] = rows.pop("Club 11")
+    renamed = defend_playoffs()
+
+    # The name can break a tie between threats. The fall from sixth to seventh still leads to the play-in.
+    assert (original.rival, renamed.rival) == ("Club 07", "A Club")
+    assert renamed == replace(original, rival="A Club")
+    assert (renamed.better_outcome, renamed.worse_outcome, renamed.gap, renamed.horizon) == (playoffs, play_in, 1, 2)
+
+
 def test_outcomes_are_told_apart_by_identity_not_by_name():
     renamed = replace(UCL, destination_competition_identity=replace(ids.UEFA_CHAMPIONS_LEAGUE, competition_name="X"))
     by_playoff = replace(UEL, qualification_path=AccessPath.PLAYOFF)

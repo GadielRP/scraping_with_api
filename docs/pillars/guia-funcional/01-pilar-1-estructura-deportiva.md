@@ -18,7 +18,7 @@ Para seguir cómo se utilizan conjuntamente las definiciones y fórmulas, lea el
 | [5. M2](#5-m2-perfil-ofensivo) | Regularidad anotadora, techo, partidos sin anotar y frecuencia de anotación alta. |
 | [6. M3](#6-m3-enfrentamiento-directo) | Historia entre los dos participantes y ajuste por cantidad de partidos. |
 | [7. M4](#7-m4-estado-inmediato-ajustado-por-rival) | Últimos resultados ponderados por la posición del oponente. |
-| [8. M5](#8-m5-coste-competitivo-del-contexto) | Frontera más cara de cada equipo (defender, perseguir o evitar el descenso) y tiempo restante. |
+| [8. M5](#8-m5-coste-competitivo-del-contexto) | Lo que cada equipo se juega en la tabla: su frontera más cara (defender, perseguir o evitar el descenso), el valor de lo que cambia y el tiempo restante. |
 | [9. M6](#9-m6-evolución-estructural) | Cambio de rendimiento a lo largo de cinco bloques cronológicos. |
 | [10. M7](#10-m7-rendimiento-frente-a-la-expectativa-del-rival) | Si cada resultado supera o queda por debajo de una expectativa basada en el rival. |
 | [11. Combinación de lado](#11-cómo-se-combinan-los-siete-módulos-de-lado) | Pesos, ajuste de M4, presión de M5 y todas las reglas de estado final. |
@@ -331,107 +331,357 @@ El resultado conserva tamaño de liga y fuente; partidos utilizados y descartado
 
 ## 8. M5: coste competitivo del contexto
 
-M5 pregunta: **en la fase final de temporada, ¿qué presión comparativa representa, para cada equipo, la frontera deportiva más cara que todavía puede ganar o perder, dado el tiempo restante?** Modela un coste competitivo a partir de posiciones y puntos. No mide emociones de jugadores ni incorpora directamente forma, diferencia de goles o tasa de puntos por partido. Una posición provisional de descenso al inicio de temporada no basta para activar este análisis.
+M5 pregunta: **en la fase final de la temporada, ¿cuánto se juega cada equipo en este partido, según lo que todavía puede ganar o perder en la clasificación y el tiempo que le queda para hacerlo?** Modela un coste competitivo a partir de la tabla, las plazas en juego y los partidos restantes. No mide emociones de jugadores ni usa forma reciente, diferencia de goles, cuotas, enfrentamientos directos, rachas ni puntos por partido. Una posición provisional de descenso al inicio de temporada no basta para activarlo.
+
+El recorrido de M5 tiene seis pasos:
+
+1. **Comprobar la madurez:** solo actúa cuando se ha jugado al menos el 70 % de la temporada regular y quedan partidos.
+2. **Situar a cada equipo en sus escaleras de resultados:** plazas en otras competiciones, plazas de postemporada y permanencia.
+3. **Encontrar sus fronteras:** lo que defiende frente al rival que le puede alcanzar y lo que persigue frente al rival que puede alcanzar.
+4. **Medir cada frontera:** distancia, puntos aún posibles y urgencia.
+5. **Ponerle precio:** cuánto vale lo que cambia al cruzarla, multiplicado por la urgencia. El coste del equipo es el de su frontera más cara.
+6. **Comparar los dos equipos:** `M5 = coste local − coste visitante`, limitado entre −1 y +1.
 
 ### 8.1. Tabla, madurez de temporada y partidos restantes
 
-Cuenta filas válidas de clasificación: posición positiva y puntos no negativos. Ese conteo es `n_league`. Para cada participante utiliza su clasificación directa válida o busca la fila por nombre.
+M5 cuenta las filas válidas de la clasificación: con puesto, puntos no negativos y partidos disputados. Ese conteo es `n_league`. Para cada participante usa su fila directa válida o la busca por nombre. Todas las filas se leen igual: `points`, `games_played` y el puesto (`rank` o `ranking_order`).
 
-La duración se obtiene de `competition_context.competitive_rules.regular_season_games(season_year)`: el número de partidos de temporada regular por equipo definido para la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. M5 ya no presupone 38 partidos por contar 18 o más equipos. Si falta una duración positiva y válida, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
+La duración sale de `competition_context.competitive_rules.regular_season_games(season_year)`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
 
-`games_played_reference` es el mayor número de partidos disputados entre los participantes y los registros de liga disponibles. No utiliza una cantidad restante diferente para cada participante. Si ninguna fila permite conocer los partidos disputados, devuelve INSUFFICIENT_DATA con motivo MISSING_GAMES_PLAYED. Una referencia válida de cero partidos sí describe el inicio de temporada.
+`games_played_reference` es el mayor número de partidos disputados entre los participantes y las filas de liga. Si ninguna fila permite conocerlo, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_GAMES_PLAYED. Una referencia de cero partidos sí es válida: describe el inicio de temporada.
 
-Antes de interpretar puestos, objetivos o urgencias, aplica una única política: **al menos el 70 % de la temporada regular debe estar completado y deben quedar partidos por disputar**. Su nombre auditable es `late_season_70_percent_v1`.
+Antes de mirar puestos, plazas o urgencias aplica una única política, `late_season_70_percent_v1`: **al menos el 70 % de la temporada regular debe estar completado y deben quedar partidos por disputar.**
 
 **madurez = games_played_reference ÷ total_season_games.**
 
-Con 38 partidos, una referencia de 30 representa el 78.95 % y todavía queda fuera; una referencia de 31 representa el 81.58 % y permite evaluar presión. Con 50 partidos, el límite se alcanza exactamente al completar 40. No se redondea la proporción para decidir.
+| Temporada | Partidos jugados | Madurez | ¿Aplica? |
+|---:|---:|---:|---|
+| 38 | 26 | 68.42 % | No |
+| 38 | 27 | 71.05 % | Sí |
+| 50 | 34 | 68 % | No |
+| 50 | 35 | 70 % | Sí, el límite es inclusivo |
 
-Fuera de la ventana, M5 devuelve INACTIVE con motivo OUTSIDE_LATE_SEASON_WINDOW. No calcula objetivos, valores, distancia, urgencia, costes ni componentes. Conserva el contexto original y los diagnósticos de madurez. Su `value` es cero por contrato, pero `raw.m5_edge` es nulo: expresa que no participó, no una conclusión de presión neutral. Si la temporada regular ya terminó, devuelve INACTIVE con motivo NO_REMAINING_SEASON_GAMES.
+La proporción no se redondea para decidir. Fuera de la ventana, M5 devuelve INACTIVE con motivo OUTSIDE_LATE_SEASON_WINDOW y no calcula fronteras, valores, urgencias, costes ni componentes. Su `value` es cero por contrato, pero `raw.m5_edge` es nulo: significa que no participó, no que la presión sea neutral. Si la temporada regular ya terminó, devuelve INACTIVE con motivo NO_REMAINING_SEASON_GAMES.
 
-**games_remaining = máximo entre partidos de temporada − referencia disputada y 0.**
+Los partidos restantes y los puntos aún posibles se calculan para cada equipo con sus propios partidos jugados:
+
+**games_remaining = máximo(partidos de temporada − partidos jugados, 0).**
 
 **max_points_remaining = scoring.maximum_per_game × games_remaining.**
 
-El incremento máximo por partido procede de `competition_context.competitive_rules.scoring`: 3 puntos para fútbol, SHL y Liiga; 2 para NHL; 1 victoria para EuroLeague, NBA, MLB, NFL y WNBA. Las tablas ordenadas por porcentaje guardan victorias como puntos; con el mismo número de partidos por equipo, ordenar por porcentaje equivale a ordenar por victorias, así que se miden igual. Con una temporada de 38 y referencia de 32 partidos jugados, quedan 6 y el horizonte es 18 puntos. En Valencia–Real Sociedad, evento 303597, la referencia guardada es 7: madurez 7/38 ≈ 18.42 %, 31 partidos restantes y M5 inactivo. El núcleo deportivo ajustado de aproximadamente −0.092481 conserva su dirección AWAY y fuerza LOW.
+El máximo por partido viene de `competitive_rules.scoring`: 3 puntos en fútbol, SHL y Liiga; 2 en NHL; 1 victoria en EuroLeague, NBA, MLB, NFL y WNBA. Las tablas ordenadas por porcentaje guardan las victorias como puntos: con el mismo número de partidos por equipo, ordenar por porcentaje equivale a ordenar por victorias, y se miden igual. Por ejemplo, con 38 partidos y 32 jugados quedan 6 partidos, es decir, 18 puntos posibles.
 
-`raw.season_applicability` registra la política, el origen de la duración, el mínimo 0.80, la proporción observada y si el análisis es temporalmente aplicable. Entrar en la ventana permite intentar el cálculo; las comprobaciones de datos deportivos siguen siendo necesarias.
+En Valencia–Real Sociedad, evento 303597, la referencia guardada es 7: madurez 7/38 ≈ 18.42 % y M5 inactivo. El núcleo deportivo de aproximadamente −0.092481 conserva su dirección AWAY y su fuerza LOW.
 
-### 8.2. Fronteras: escaleras de resultados
+`raw.season_applicability` guarda la política, el origen de la duración, el mínimo 0.70, la proporción observada y si el análisis es aplicable. Entrar en la ventana permite intentar el cálculo, pero las comprobaciones de datos de los pasos siguientes siguen siendo necesarias.
 
-Solo después de superar la comprobación de madurez se consultan las fronteras. M5 no reinterpreta los objetivos del perfil: usa `modules/competition/competitive_boundaries.py`, que lee la asignación de plazas del evento (`competition_context.berth_allocation`, calculada por `prepare_qualification` antes de los pilares) y los objetivos de permanencia del perfil. Esa asignación ya resuelve quién ocupa cada plaza por cualquier vía: tabla, copa, copa reasignada, plaza adicional UEFA (EPS), fase, campeones de división y comodines.
+### 8.2. Escaleras de resultados
 
-Cada equipo se sitúa en hasta tres escaleras, ordenadas de mejor a peor:
+M5 no reinterpreta los objetivos del perfil. Lee la asignación de plazas del evento (`competition_context.berth_allocation`, que `prepare_qualification` calcula antes de los pilares) y los objetivos de permanencia del perfil. Esa asignación ya resuelve quién ocupa cada plaza por cualquier vía: tabla, copa, copa reasignada, plaza adicional UEFA (EPS), fase, campeones de división y comodines.
 
-| Escalera | Origen | Ejemplo | `objective_type` |
+Con eso, cada equipo queda situado en hasta tres **escaleras**, ordenadas de mejor a peor resultado:
+
+| Escalera | De dónde sale | Ejemplo | `objective_type` |
 |---|---|---|---|
-| Externa | Plazas TABLE y TOURNAMENT, en el orden de prioridad del motor | UCL > UEL > UECL > ninguna | `COMPETITION_QUALIFICATION` |
-| De fase | Plazas PHASE | PLAYOFFS > PLAY_IN > ninguna | `PHASE_QUALIFICATION` |
+| Externa | Plazas TABLE y TOURNAMENT, en el orden de prioridad del motor | UCL > UEL > UECL > sin plaza | `COMPETITION_QUALIFICATION` |
+| De fase | Plazas PHASE | PLAYOFFS > PLAY_IN > sin plaza | `PHASE_QUALIFICATION` |
 | Permanencia | Objetivos `DIVISION_RETENTION` | salvado > playoff de descenso > descenso directo | `DIVISION_RETENTION` |
 
-La población de una escalera son los equipos de la tabla que decide sus plazas: la tabla completa, o la conferencia, división o grupo del equipo. En NHL, los tres primeros de división y los dos comodines de conferencia forman una sola escalera cuya población es la conferencia.
+**Población.** Cada escalera tiene una población: los equipos de la tabla que deciden sus plazas. Puede ser la tabla completa o la conferencia, la división o el grupo del equipo. En la NBA, cada conferencia es su propia población. En la NHL, los tres primeros de cada división y los dos comodines de la conferencia forman una sola escalera cuya población es la conferencia.
 
-En cada escalera el equipo tiene como mucho dos fronteras:
+**Tabla que decide.** Cada escalera se mide sobre la tabla que la decide, y cada frontera lo indica en su campo `table`:
 
-- **DEFENDER** el resultado que ocupa: el rival es el equipo más cercano de su población que no tiene ese resultado ni uno mejor. Es el primero que quedaría fuera, no un compañero de zona. Si lo pierde, se queda con lo que ese rival tiene hoy, o sin plaza.
-- **PERSEGUIR** el siguiente resultado mejor: el objetivo es su titular más cercano que lo ocupe por la tabla. Si no lo alcanza, se queda con lo que tiene.
+| `table` | Qué es | Dónde se usa |
+|---|---|---|
+| `tournament` | La clasificación del evento | Casi todas las competiciones |
+| `annual` | La tabla anual (Apertura + Clausura) de `berth_allocation.table` | Plazas continentales del Clausura de Argentina y de Liga MX; descenso anual de Argentina |
+| `multiseason_average` | El promedio de puntos de varias temporadas, de `berth_allocation.multiseason_records` | Descenso por promedio de Argentina |
 
-Cada frontera lleva así sus dos resultados tipados (`better_outcome`, `worse_outcome`): un destino (`QualificationDestination`, que se compara por identidad, fase, ronda y vía, nunca por nombre) o un resultado deportivo (`NO_BERTH`, `DIVISION_RETAINED`, `RELEGATION_PLAYOFF`, `DIRECT_RELEGATION`).
+Las reglas de descenso por los peores puntos anuales o por el peor promedio se aplican en el orden del reglamento, con el mismo criterio que el motor de plazas. Por ejemplo, en Argentina primero desciende el peor promedio; si ese club también es el último de la tabla anual, el descenso anual pasa al siguiente. Un club que ya desciende por una regla anterior no tiene frontera en las siguientes.
 
-Las plazas de copa se usan así:
+Si una de esas tablas falta o está incompleta, su escalera se omite y queda registrada en `unsupported_boundaries` con el motivo. M5 sigue con las demás escaleras.
 
-- **Copa ganada:** el titular tiene ese destino asegurado. Nunca lo defiende y no es rival para ese destino ni para los peores, porque si termina en una plaza de tabla de ese destino, la plaza baja al siguiente. Sí es rival para los destinos mejores.
+| Motivo de omisión | Significado |
+|---|---|
+| `MISSING_ANNUAL_TABLE` | No hay tabla anual. |
+| `INCOMPLETE_ANNUAL_TABLE` | A algún club le faltan partidos del torneo anterior en la tabla anual. |
+| `MISSING_MULTISEASON_RECORD` / `INCOMPLETE_MULTISEASON_RECORD` | No hay promedio para todos los clubes. |
+
+Una regla de descenso que depende de una omitida también se omite, porque depende de quién desciende antes.
+
+### 8.3. Fronteras: defender y perseguir
+
+En cada escalera, un equipo tiene como mucho dos fronteras:
+
+- **DEFENDER (`DEFEND`)** el resultado que ocupa. El rival es el equipo más cercano de su población que no tiene ese resultado ni uno mejor: el primero que podría quitárselo. Si el equipo lo pierde, se queda con lo que ese rival tiene hoy, o sin plaza si el rival no tiene ninguna.
+- **PERSEGUIR (`CHASE`)** el siguiente resultado mejor. El rival es el titular más cercano de ese resultado que lo ocupa por la tabla. Si el equipo no lo alcanza, se queda con lo que ya tiene.
+
+Por eso cada frontera separa siempre **dos resultados**: `better_outcome`, el que está en juego, y `worse_outcome`, el que queda si se pierde o no se alcanza. Cada uno puede ser un destino de competición (`QualificationDestination`) o un resultado deportivo (`SportingOutcome`):
+
+| `SportingOutcome` | Significado |
+|---|---|
+| `NO_BERTH` | Quedarse sin plaza en esa escalera. |
+| `DIVISION_RETAINED` | Mantener la categoría. |
+| `RELEGATION_PLAYOFF` | Jugar el playoff de descenso. |
+| `DIRECT_RELEGATION` | Descender directamente. |
+
+Los destinos se distinguen por competición, fase, ronda y vía de acceso, nunca por su nombre. Una Champions League con otro nombre de proveedor es la misma plaza; la misma Europa League conseguida por la vía de un playoff es otra plaza. Los campos `outcome` y `worse_outcome_label` dan la versión legible, por ejemplo «UEFA Champions League · LEAGUE_PHASE», solo para leerla.
+
+**Ejemplo.** En una LaLiga donde del 1.º al 4.º van a la Champions (UCL), el 5.º a la Europa League (UEL) y el 6.º a la Conference (UECL):
+
+| Equipo | Frontera | Resultado en juego | Resultado si la pierde | Rival |
+|---|---|---|---|---|
+| 4.º | DEFEND | UCL | UEL | 5.º |
+| 5.º | DEFEND | UEL | UECL | 6.º |
+| 5.º | CHASE | UCL | UEL | 4.º |
+| 6.º | DEFEND | UECL | `NO_BERTH` | 7.º |
+| 7.º | CHASE | UECL | `NO_BERTH` | 6.º |
+| 17.º | DEFEND | `DIVISION_RETAINED` | `DIRECT_RELEGATION` | 18.º |
+| 18.º | CHASE | `DIVISION_RETAINED` | `DIRECT_RELEGATION` | 17.º |
+
+Un equipo de mitad de tabla puede tener a la vez una frontera de clasificación y otra de permanencia. Todas se miden y luego se elige la más cara, como se explica en la sección 8.6.
+
+**Plazas de copa.**
+
+- **Copa ganada:** el campeón tiene ese destino asegurado. No lo defiende en la tabla y no cuenta como rival para ese destino ni para los peores, porque si termina en una plaza de tabla de ese destino, la plaza pasa al siguiente. Sí es rival para los destinos mejores. Por ejemplo, el campeón de Copa con plaza de UEL puede amenazar al 4.º por la UCL, pero no al 5.º por la UEL.
 - **Copa reasignada a la tabla** (`TOURNAMENT_WINNER_ALREADY_QUALIFIED`): cuenta como una plaza de tabla más y amplía la zona.
 - **Copa pendiente:** no define frontera de tabla. Se usan los titulares de tabla que el motor ya proyecta, también por escenarios de finales.
 
-Título y siembra quedan fuera de esta política.
+El título de liga y la siembra quedan fuera de esta política.
 
-Si cualquiera de los dos participantes tiene una frontera indeterminada, M5 devuelve `INSUFFICIENT_DATA`, sin presión operativa para ninguno: una plaza de tabla de su población sin titular (devuelve la incidencia de esa plaza), plazas declaradas que no se asignaron a su tabla (`MISSING_PHASE_QUALIFICATION_BERTHS`), una asignación ausente (`MISSING_BERTH_ALLOCATION`, por ejemplo con grupo desconocido) o una fila sin identidad (`MISSING_PARTICIPANT_IDENTITY`). La indisponibilidad de M5 no bloquea los demás módulos.
+### 8.4. Distancia, horizonte y urgencia
 
-Cada escalera se mide sobre la tabla que la decide. En el Clausura de Argentina y de Liga MX, la clasificación continental usa la tabla anual (Apertura + Clausura) de `berth_allocation.table`, y en Argentina el descenso usa la tabla anual y el promedio de tres temporadas (`berth_allocation.multiseason_records`). Las reglas de descenso se aplican en orden, con el mismo `resolve_relegation` del motor de plazas: el club que desciende por promedio queda fuera de la escalera anual, que pasa al siguiente. Un empate en el corte no se decide alfabéticamente: deja la frontera indeterminada (`RELEGATION_DECIDER_REQUIRED` o `AVERAGE_RELEGATION_DECIDER_REQUIRED`). Si una de esas tablas falta o está incompleta, su escalera se omite con el motivo en `unsupported_boundaries` y M5 sigue con las demás.
+`points_cutoff` es el valor del rival en la tabla de la frontera: sus puntos, o su promedio. `gap` es la distancia que tiene que cerrar quien persigue:
 
-### 8.3. Punto de corte, distancia y horizonte
+- **Al defender:** puntos propios − puntos del rival.
+- **Al perseguir:** puntos del titular − puntos propios.
+- **En el promedio:** los puntos que necesita quien persigue para que su promedio final iguale el del otro si este no suma más. La fórmula es puntos del otro ÷ (sus partidos + restantes) × (partidos propios + restantes) − puntos propios. Con los mismos partidos coincide con la diferencia de puntos.
 
-`points_cutoff` son los puntos del rival de la frontera. `gap` es la distancia en puntos de `scoring`:
+El **horizonte** (`horizon`) es lo que todavía puede sumar quien debe cerrar la distancia:
 
-- Defender: puntos propios − puntos del rival.
-- Perseguir: puntos del titular − puntos propios.
-- En el promedio: puntos que necesita quien cierra la distancia para que su promedio final alcance el del otro si este no suma más. Con los mismos partidos coincide con la diferencia de puntos.
+- **Al defender:** scoring.maximum_per_game × partidos restantes **del rival**.
+- **Al perseguir:** scoring.maximum_per_game × partidos restantes **propios**.
 
-El horizonte es lo que aún puede sumar quien debe cerrar la distancia:
+Entre varios rivales posibles se toma el que necesita la menor parte de su horizonte, es decir, el más cercano en términos reales. Un rival sin partidos restantes no amenaza: con el horizonte cerrado, la frontera ya está decidida.
 
-- Defender: **horizonte = scoring.maximum_per_game × partidos restantes del rival.**
-- Perseguir: **horizonte = scoring.maximum_per_game × partidos restantes propios.**
+**urgency_factor = limitar entre 0 y 1 [1 − máximo(gap, 0) ÷ horizonte].** Con el horizonte cerrado, la urgencia es 0.
 
-Entre varios rivales posibles se toma el que necesita la menor parte de su horizonte. Un rival sin partidos restantes no amenaza: su horizonte cerrado decide la frontera.
+La urgencia expresa qué parte del margen sigue abierta. Con 3 partidos de fútbol por jugar (9 puntos posibles):
 
-### 8.4. Urgencia, coste y comparación
+| Distancia | Urgencia | Lectura |
+|---:|---:|---|
+| 0 (empatados) | 1.00 | Totalmente abierta. |
+| 3 puntos | 0.667 | Muy abierta. |
+| 6 puntos | 0.333 | Poco margen para cerrarla. |
+| 9 o más puntos | 0 | Decidida: la plaza está asegurada o ya no se alcanza. |
+| −2 (el perseguidor va por delante) | 1.00 | La distancia negativa cuenta como 0. |
 
-Si el horizonte está cerrado, la urgencia es cero: la frontera ya está decidida. En otro caso:
+**Ejemplo con promedio.** Club A tiene 60 puntos en 60 partidos (promedio 1.00) y Club B, 66 en 60 (1.10). A los dos les quedan 3 partidos. Para que A iguale el promedio final de B si B no suma más, necesita 66 ÷ 63 × 63 − 60 = 6 puntos. Horizonte 9, urgencia 1 − 6/9 = 0.333.
 
-**urgency_factor = limitar entre 0 y 1 [1 − máximo(gap, 0) ÷ horizonte].**
+### 8.5. Valor de cada resultado
 
-**final_cost = (valor del resultado mejor − valor del resultado peor) × urgency_factor.**
+Cada resultado tiene un **valor competitivo** entre 0 y 1: lo que significa para el equipo terminar ahí. El valor es independiente de la prioridad con que el motor asigna las plazas. La prioridad dice en qué orden se reparten; el valor dice cuánto importa conseguir cada una.
 
-Cuanto más pequeña es la distancia frente a los puntos todavía posibles, más cerca queda la urgencia de 1. Si la distancia alcanza o supera todo el horizonte, queda en 0: la plaza está asegurada o ya no se alcanza.
+**La escala.** M5 fija el valor de cada categoría:
 
-El valor de un destino lo declara el perfil en `competitive_values`, por categoría compartida o con un valor explícito, y es distinto de la prioridad con que el motor asigna las plazas. M5 fija la escala: permanencia 1.00; postemporada saltando una ronda 0.85, postemporada 0.7225, play-in 0.4675; élite continental 0.70, su clasificación 0.525, segunda competición 0.455, su clasificación 0.35, tercera 0.28; playoff de descenso 0.45; sin plaza y descenso directo 0. Las anclas (0.70 continental, 0.85 fase) conservan las severidades anteriores y quedan pendientes de calibración. Caer de la Champions a la Europa League cuesta 0.245 × urgencia; quedarse sin plaza, 0.70 × urgencia.
+| Categoría o resultado | Valor | Ejemplos |
+|---|---:|---|
+| `DIVISION_RETAINED` | 1.00 | Mantener la categoría. |
+| `PLAYOFFS_BYE` | 0.85 | Postemporada saltando una ronda: los mejores sembrados de NFL, MLB, SHL, Liiga y CBA. |
+| `PLAYOFFS` | 0.7225 | Postemporada desde su primera ronda. |
+| `CONTINENTAL_ELITE` | 0.70 | Champions League, Libertadores, AFC Champions League Elite, Concachampions. |
+| `CONTINENTAL_ELITE_QUALIFYING` | 0.525 | Rondas previas de esas competiciones. |
+| `PLAY_IN` | 0.4675 | Torneo previo a la postemporada. |
+| `CONTINENTAL_SECOND` | 0.455 | Europa League, Sudamericana, AFC Champions League Two. |
+| `RELEGATION_PLAYOFF` | 0.45 | Jugar el playoff de descenso. |
+| `CONTINENTAL_SECOND_QUALIFYING` | 0.35 | Rondas previas de la segunda competición. |
+| `CONTINENTAL_THIRD` | 0.28 | Conference League y sus rondas previas. |
+| `NO_BERTH`, `DIRECT_RELEGATION` | 0 | Quedarse sin plaza; descender directamente. |
 
-Si una frontera todavía abierta lleva a un destino sin valor (`MISSING_COMPETITIVE_VALUE`), con dos valores igual de específicos que difieren (`AMBIGUOUS_COMPETITIVE_VALUE`) o con el resultado mejor valiendo menos que el peor (`INVERTED_COMPETITIVE_VALUE`), M5 devuelve `INSUFFICIENT_DATA` y `unvalued_boundary` nombra el destino; no inventa un cero. Una frontera ya decidida no cuesta nada, sea cual sea su configuración.
+La escala se construye con dos anclas: la élite continental (0.70) y la postemporada que salta una ronda (0.85). El resto de categorías son fracciones de ellas. Mantener la categoría es el resultado de mayor valor, y descender, el de menor.
 
-El coste del equipo es el de su **frontera más cara**, no la suma. En empate se prefiere defender, porque perder lo que ya se tiene pesa más que no alcanzar lo siguiente. La frontera elegida aporta `objective_type`, `boundary_side`, `outcome`, los dos resultados con sus valores y su origen, `rival`, corte, distancia, horizonte y urgencia; todas las candidatas se conservan en `boundaries`. Un equipo sin ninguna frontera recibe `NO_APPLICABLE_OBJECTIVE` y coste cero.
+**Dónde se declara.** Cada perfil de competición declara el valor de sus destinos en `competitive_values` con objetos `CompetitiveValue`. Cada uno nombra un destino y le asigna **una categoría** de la escala o **un valor explícito** entre 0 y 1. Las competiciones de una misma confederación comparten un catálogo: todas las ligas UEFA usan el mismo, y las ligas con postemporada declaran sus playoffs, su play-in y, si existe, la ronda que se salta.
+
+Para encontrar el valor de un destino:
+
+- **Los campos no declarados aceptan cualquier valor.** Si se declara «clasificación a la Conference» sin ronda, sirve para la segunda ronda previa, para el playoff de clasificación y para cualquier otra.
+- **Gana la declaración más específica.** Si además se declara una ronda concreta con otro valor, esa ronda usa el suyo y las demás el genérico.
+- **Un destino solo puede declararse una vez** por perfil.
+
+Los resultados deportivos (`NO_BERTH`, `DIVISION_RETAINED`, `RELEGATION_PLAYOFF`, `DIRECT_RELEGATION`) no se declaran: los valora la escala de M5.
+
+`value_source` indica el origen de cada valor:
+
+| `value_source` | Significado |
+|---|---|
+| `category:CONTINENTAL_ELITE` (u otra categoría) | El perfil declaró esa categoría para el destino. |
+| `declared` | El perfil declaró un valor explícito. |
+| `m5_scale` | Es un resultado deportivo valorado por la escala. |
+
+### 8.6. Coste de una frontera y coste del equipo
+
+**final_cost = (valor del resultado en juego − valor del resultado alternativo) × urgency_factor.**
+
+En el `raw` aparece como `(value_better − value_worse) × urgency_factor`. El coste es lo que el equipo puede ganar o perder al cruzar la frontera, escalado por lo abierta que sigue.
+
+**Mismo margen, distinto precio.** Con 9 puntos posibles y el rival a 3 (urgencia 0.667):
+
+| Frontera | Lo que cambia | Coste |
+|---|---:|---:|
+| Defender UCL frente a un equipo de UEL | 0.70 − 0.455 = 0.245 | 0.163 |
+| Defender UEL frente a un equipo de UECL | 0.455 − 0.28 = 0.175 | 0.117 |
+| Defender UECL frente a un equipo sin plaza | 0.28 − 0 = 0.28 | 0.187 |
+| Defender la última plaza de UCL frente a un equipo sin plaza | 0.70 − 0 = 0.70 | 0.467 |
+| Defender el playoff de descenso frente al descenso directo | 0.45 − 0 = 0.45 | 0.300 |
+| Perseguir la salvación desde el playoff de descenso | 1.00 − 0.45 = 0.55 | 0.367 |
+| Perseguir la salvación desde el descenso directo | 1.00 − 0 = 1.00 | 0.667 |
+
+Bajar de la Champions a la Europa League pesa mucho menos que quedarse fuera de Europa, y un playoff de descenso amortigua la caída frente al descenso directo.
+
+**Postemporada.** En la NBA, del 1.º al 6.º de cada conferencia van a playoffs, del 7.º al 10.º al play-in, y el resto se queda sin plaza.
+
+- El 6.º que defiende los playoffs frente al 7.º arriesga 0.7225 − 0.4675 = 0.255.
+- El 11.º que persigue el play-in se juega 0.4675 − 0 = 0.4675.
+- En ligas con ronda saltada, defender esa ronda frente a un equipo de comodín vale 0.85 − 0.7225 = 0.1275: importa, pero mucho menos que entrar o no en la postemporada.
+
+**Coste del equipo: la frontera más cara.** El coste del equipo es el **máximo** de sus fronteras, no la suma: un equipo no puede ganar y perder a la vez todo lo que hay en juego en el mismo partido.
+
+Ejemplo: un equipo de Europa League, con 9 puntos posibles, tiene dos fronteras.
+
+- Perseguir la UCL, empatado con el titular: 0.245 × 1 = 0.245.
+- Defender la UEL frente a un equipo sin plaza a 3 puntos: 0.455 × 0.667 = 0.303.
+
+Su coste es **0.303**. Si dos fronteras cuestan exactamente lo mismo, se elige **defender**, porque perder lo que ya se tiene pesa más que no alcanzar lo siguiente. Un equipo sin ninguna frontera recibe `NO_APPLICABLE_OBJECTIVE` y coste cero; eso sigue siendo un cálculo activo, no una falta de datos.
+
+**Fronteras sin valor utilizable.** Si una frontera todavía abierta (urgencia mayor que 0) lleva a un destino sin valor utilizable, M5 devuelve INSUFFICIENT_DATA en lugar de inventar un cero, y `unvalued_boundary` nombra la frontera:
+
+| Motivo | Cuándo ocurre |
+|---|---|
+| `MISSING_COMPETITIVE_VALUE` | El perfil no declara valor para ese destino. |
+| `AMBIGUOUS_COMPETITIVE_VALUE` | Dos declaraciones igual de específicas casan con el destino y dan valores distintos. |
+| `INVERTED_COMPETITIVE_VALUE` | El resultado en juego vale menos que el alternativo: configuración inválida. |
+
+Una frontera ya decidida (urgencia 0) cuesta cero sea cual sea su configuración, y no produce ninguno de estos motivos.
+
+### 8.7. Comparación de los dos equipos
 
 **M5 = limitar((coste local − coste visitante) ÷ 1.0).**
 
-La referencia es fija: una presión leve de un solo lado sigue siendo leve en lugar de saturar a ±1. Si ambos costes son iguales, M5 es cero y `m5_pressure_side` es NONE. Si el local tiene mayor coste, HOME; si el visitante lo tiene, AWAY. Intercambiar los equipos invierte el signo.
+La referencia (`m5_reference`) es fija, así que M5 refleja el tamaño real de la diferencia:
 
-Ejemplo dentro de la fase final: quedan 6 partidos de 38, equivalentes a 18 puntos posibles. El local, en descenso directo, persigue la salvación a seis puntos: urgencia 1 − 6/18 ≈ 0.6667; coste (1 − 0) × 0.6667 ≈ 0.6667. El visitante defiende su plaza de Champions con nueve puntos sobre el primero que quedaría fuera, que hoy tiene la Europa League y al que le quedan 18 puntos posibles: urgencia 0.50; coste (0.70 − 0.455) × 0.50 = 0.1225. M5 ≈ 0.5442 hacia el local.
+| Coste local | Coste visitante | M5 | Lado de presión |
+|---:|---:|---:|---|
+| 0.10 | 0 | +0.10 | HOME, leve |
+| 0.70 | 0.10 | +0.60 | HOME, fuerte |
+| 0.50 | 0.50 | 0 | NONE |
+| 0 | 0.70 | −0.70 | AWAY, fuerte |
+| 0.30 | 0.45 | −0.15 | AWAY |
 
-En LaLiga 2025/26, evento 21155 (Villarreal 3.º y Atlético 4.º, 69 puntos), los dos defienden la Champions frente a Celta, 6.º con 54 puntos y sin partidos: la Champions llega hasta el 5.º por la EPS y la Copa del Rey ya es de Real Sociedad. Las dos urgencias son cero y M5 es 0, NONE. En NBA, evento 36893, Houston defiende los playoffs con 7 victorias sobre Phoenix y Memphis persigue el play-in a 12 de Golden State, con un partido restante: M5 es 0, NONE.
+- Una presión leve de un solo lado sigue siendo leve: no salta a ±1 por estar sola.
+- Si se intercambian local y visitante, el signo se invierte.
+- Con costes iguales, M5 es cero y `m5_pressure_side` es NONE.
 
-Si la fase de temporada es aplicable pero la información competitiva no permite un estado activo, el módulo deja los costes operativos en cero y explica qué datos faltan. En una ejecución calculada conserva, por equipo, posición, puntos, partidos, objetivo, los dos resultados con sus valores, corte, distancia, urgencia y coste; además, el horizonte común y la política de temporada. M5 no clasifica su intensidad en `raw`: lo hace P1 con sus umbrales.
+M5 expresa asimetría de lo que cada equipo se juega, no la probabilidad de ganar. La intensidad de la presión (LOW, MODERATE, HIGH, SEVERE u OVERRIDE) la clasifica P1 al combinar los módulos, con la escala especial de la sección 11.4. La ficha de M5 conserva en `strength` la intensidad general de la sección 3.1, que no debe confundirse con esa.
 
-Sus componentes de coste local y visitante permiten auditar los dos lados, pero **M5 se calcula mediante la diferencia relativa**, no sumando esas fichas de componentes. La combinación de P1 asigna a M5 una escala de intensidad especial.
+### 8.8. Estados y motivos
+
+| Estado | Motivo | Significado |
+|---|---|---|
+| `ACTIVE` | `active` | Presión calculada; puede valer cero. |
+| `INACTIVE` | `OUTSIDE_LATE_SEASON_WINDOW` | Se ha jugado menos del 70 % de la temporada regular. |
+| `INACTIVE` | `NO_REMAINING_SEASON_GAMES` | La temporada regular terminó. |
+| `INSUFFICIENT_DATA` | `MISSING_COMPETITION_RULES` | No hay perfil vigente para el ID canónico del evento. |
+| `INSUFFICIENT_DATA` | `MISSING_OBJECTIVE_RULES` | El perfil no declara objetivos. |
+| `INSUFFICIENT_DATA` | `MISSING_TOTAL_SEASON_GAMES` / `MISSING_GAMES_PLAYED` | No se conoce la duración o los partidos jugados. |
+| `INSUFFICIENT_DATA` | `missing_current_standings`, `missing_team_standing`, `missing_points_or_rank` | Falta la clasificación, la fila de un equipo o sus puntos y puesto. |
+| `INSUFFICIENT_DATA` | `MISSING_TEAM_STANDING` | La fila del equipo no tiene puntos o partidos válidos. |
+| `INSUFFICIENT_DATA` | `MISSING_BERTH_ALLOCATION` | El perfil declara plazas, pero el evento no tiene asignación; por ejemplo, con el grupo del equipo desconocido. |
+| `INSUFFICIENT_DATA` | `MISSING_COMPETITION_QUALIFICATION_BERTHS` / `MISSING_PHASE_QUALIFICATION_BERTHS` | El perfil declara ese tipo de plaza y no se asignó ninguna a la tabla del equipo. |
+| `INSUFFICIENT_DATA` | `MISSING_PARTICIPANT_IDENTITY` | La fila no tiene identidad de proveedor para encontrar sus plazas. |
+| `INSUFFICIENT_DATA` | `UNRESOLVED_OBJECTIVE_BOUNDARY` | El perfil tiene un objetivo pendiente de configurar: sus fronteras no se omiten en silencio. |
+| `INSUFFICIENT_DATA` | Incidencia de la plaza (`SHARED_POSITION`, `OFFICIAL_TIEBREAK_PENDING`, …) | Una plaza de tabla de la población del equipo no tiene titular. |
+| `INSUFFICIENT_DATA` | `RELEGATION_DECIDER_REQUIRED` / `AVERAGE_RELEGATION_DECIDER_REQUIRED` | Empate en el corte de un descenso por puntos anuales o por promedio. El reglamento exige un desempate, así que la frontera, y las reglas que dependen de ella, quedan indeterminadas. |
+| `INSUFFICIENT_DATA` | `MISSING_COMPETITIVE_VALUE` / `AMBIGUOUS_COMPETITIVE_VALUE` / `INVERTED_COMPETITIVE_VALUE` | Una frontera abierta no tiene un valor utilizable (sección 8.6). |
+| `INSUFFICIENT_DATA` | `no_remaining_points_window` | Un equipo ya no tiene puntos posibles. |
+| `INVALID` | `invalid_league_size` / `invalid_team_rank` | Tabla de un solo equipo o puntos negativos. |
+
+Basta con que uno de los dos equipos tenga una frontera indeterminada para que M5 devuelva INSUFFICIENT_DATA sin presión para ninguno: comparar un coste conocido con uno desconocido daría una presión falsa. La indisponibilidad de M5 no bloquea los demás módulos.
+
+### 8.9. Qué conserva el resultado
+
+Para cada equipo, `raw.home` y `raw.away` guardan la frontera elegida y todas las candidatas:
+
+| Campo | Significado |
+|---|---|
+| `team`, `points`, `rank`, `games_played` | Fila del equipo. |
+| `games_remaining`, `max_points_remaining` | Partidos y puntos que le quedan. |
+| `objective_type` | Escalera de la frontera elegida, o `NO_APPLICABLE_OBJECTIVE`. |
+| `boundary_side` | `DEFEND` o `CHASE`. |
+| `outcome`, `worse_outcome_label` | Nombres legibles de los dos resultados. |
+| `better_outcome`, `worse_outcome` | Los dos resultados como datos: destino o resultado deportivo. |
+| `value_better`, `value_worse`, `value_source` | Sus valores y de dónde salen. |
+| `rival`, `table`, `points_cutoff` | Rival de la frontera, tabla en la que se mide y su valor en ella. |
+| `gap`, `horizon`, `urgency_factor`, `final_cost` | Distancia, puntos aún posibles, urgencia y coste. |
+| `boundaries` | Todas las fronteras del equipo, cada una con estos mismos datos. |
+| `unsupported_boundaries` | Escaleras omitidas y su motivo. |
+| `rule_reason`, `unvalued_boundary` | Por qué no se pudo calcular y qué frontera no tenía valor. |
+
+Al nivel del módulo, `m5_numerator` es la diferencia de costes, `m5_reference` la referencia 1.0, `m5_edge` el resultado, `m5_abs_edge` su magnitud y `m5_pressure_side` el lado. Además están `m5_status`, `m5_status_reason`, `formula` y `sealed_rules`.
+
+Los componentes `HOME_COMPETITIVE_COST`, `AWAY_COMPETITIVE_COST` y `M5_RELATIVE_EDGE` permiten auditar cada lado y la comparación. **M5 no es la suma de sus componentes**: es la diferencia de costes de la sección 8.7.
+
+### 8.10. Ejemplos completos
+
+**Supervivencia.** LaLiga, a falta de 3 partidos (9 puntos):
+
+| Equipo | Frontera elegida | Distancia | Urgencia | Coste |
+|---|---|---:|---:|---:|
+| Local, 19.º | Persigue la salvación frente al 17.º (`DIVISION_RETAINED` → `DIRECT_RELEGATION`) | 4 | 5/9 | 1.00 × 0.556 = 0.556 |
+| Visitante, 15.º | Defiende la salvación frente al 18.º | 6 | 1/3 | 1.00 × 0.333 = 0.333 |
+
+M5 = 0.556 − 0.333 = **+0.222**, presión HOME.
+
+**Europa contra permanencia.** Mismo calendario, en una liga donde la Champions llega hasta el 7.º. El local es 7.º y el 8.º, sin plaza, está a 2 puntos:
+
+| Equipo | Frontera | Cálculo | Coste |
+|---|---|---|---:|
+| Local, 7.º | Defiende UCL → `NO_BERTH` | 0.70 × 7/9 | 0.544 |
+| Visitante, 15.º | Defiende la salvación | 1.00 × 1/3 | 0.333 |
+
+M5 = **+0.211**, presión HOME.
+
+**Postemporada NBA.** A falta de 7 partidos (7 victorias posibles):
+
+| Equipo | Frontera | Distancia | Cálculo | Coste |
+|---|---|---:|---|---:|
+| Local, 6.º del Este | Defiende PLAYOFFS → PLAY_IN frente al 7.º | 2 | 0.255 × 5/7 | 0.182 |
+| Visitante, 12.º del Oeste | Persigue PLAY_IN → `NO_BERTH`, frente al 10.º | 4 | 0.4675 × 3/7 | 0.200 |
+
+M5 = **−0.018**, presión AWAY mínima: quedarse sin postemporada pesa algo más que bajar de los playoffs al play-in.
+
+**Descenso anual y por promedio (Argentina, Clausura).** Treinta clubes, 3 partidos por jugar (9 puntos). Club 30 tiene el peor promedio y Club 29 el segundo peor, con 6 puntos de distancia. En la tabla anual, Club 29 tiene 13 puntos y Club 28, 16.
+
+- Club 30 desciende por promedio, así que la tabla anual ya no le afecta. El descenso anual pasa a Club 29, el siguiente con menos puntos anuales.
+- Club 29 tiene dos fronteras:
+  - En la tabla anual persigue la salvación frente a Club 28, a 3 puntos: 1.00 × 6/9 = 0.667.
+  - En el promedio defiende su salvación frente a Club 30, a 6 puntos: 1.00 × 3/9 = 0.333.
+  - Su coste es **0.667**, la más cara.
+- Si Club 29 y Club 30 terminaran con el mismo promedio, el corte exigiría un desempate reglamentario. M5 devuelve `AVERAGE_RELEGATION_DECIDER_REQUIRED` en lugar de decidirlo por orden alfabético.
+
+**Temporada casi resuelta.** LaLiga 2025/26, evento 21155: Villarreal 3.º y Atlético 4.º, los dos con 69 puntos y un partido por jugar.
+
+- La Champions llega hasta el 5.º por la EPS, y la Copa del Rey ya es de Real Sociedad.
+- Los dos defienden la Champions frente a Celta, 6.º con 54 puntos y sin partidos. Si la perdieran caerían a la Europa League que hoy tiene Celta (0.70 → 0.455), pero el horizonte de Celta está cerrado: urgencia 0, coste 0.
+- La permanencia frente a Levante, a 27 puntos, también cuesta 0.
+
+M5 es **0**, NONE: no hay nada en juego.
+
+**NBA casi resuelta.** Evento 36893, con un partido por jugar:
+
+- Houston defiende los playoffs (0.7225 → 0.4675) con 7 victorias sobre Phoenix.
+- Memphis persigue el play-in (0.4675 → 0) a 12 victorias de Golden State.
+
+Ambas urgencias son 0 y M5 es **0**, NONE.
 
 ## 9. M6: evolución estructural
 
@@ -1045,7 +1295,7 @@ El motor llama a M1–M7 en ese orden. Cada uno toma la parte de la historia que
 | [M2: perfil ofensivo](#5-m2-perfil-ofensivo) | Extrae anotación a favor válida. Compara dispersión, media de las cinco mayores anotaciones, tasa de ceros y tasa de anotaciones de al menos dos. Combina con pesos 0.35, 0.30, 0.20 y 0.15 y limita la suma final. | Contraste ofensivo, con los promedios, frecuencias y aportaciones que lo explican. |
 | [M3: enfrentamiento directo](#6-m3-enfrentamiento-directo) | Utiliza partidos entre los participantes, ya orientados al encuentro actual. Compara resultados, con media unidad por empate, y anotación; después aplica el ajuste por cantidad de enfrentamientos. | Contraste de enfrentamiento y explicación del tamaño de muestra. |
 | [M4: estado inmediato](#7-m4-estado-inmediato-ajustado-por-rival) | Selecciona hasta cinco partidos válidos con posición del rival. Interpreta fuerza y debilidad de ese rival dentro de la liga y compara el estado reciente de los equipos. | Contraste inmediato que después se acota para ajustar el núcleo. |
-| [M5: coste competitivo](#8-m5-coste-competitivo-del-contexto) | Primero exige al menos un 70 % de temporada regular completada y partidos restantes. Si aplica, lee las fronteras de cada equipo desde la asignación de plazas y la permanencia, mide distancia, horizonte, urgencia, severidad y multiplicador, y toma la frontera más cara de cada equipo. Compara los costes mediante diferencia relativa. | Estado de aplicabilidad y, cuando corresponde, lado y magnitud de presión, con horizonte, objetivo y coste por participante. |
+| [M5: coste competitivo](#8-m5-coste-competitivo-del-contexto) | Primero exige al menos un 70 % de temporada regular completada y partidos restantes. Si aplica, lee las fronteras de cada equipo desde la asignación de plazas y la permanencia, mide distancia, horizonte y urgencia, valora los dos resultados de cada frontera y toma la más cara de cada equipo. Resta los dos costes. | Estado de aplicabilidad y, cuando corresponde, lado y magnitud de presión, con horizonte, objetivo y coste por participante. |
 | [M6: evolución estructural](#9-m6-evolución-estructural) | Ordena márgenes de antiguo a reciente y los divide en cinco bloques. Compara pendiente de sus medias y estabilidad de esos bloques con pesos 0.65 y 0.35. | Contraste de evolución, con vectores, pendientes y dispersiones. |
 | [M7: expectativa del rival](#10-m7-rendimiento-frente-a-la-expectativa-del-rival) | Retira el partido más antiguo. Transforma la posición del rival en expectativa de resultado y margen; obtiene `roe` y `gdoe`, los combina 0.60/0.40 y compara las medias de contexto de ambos equipos. | Contraste frente a expectativa, categorías de partido, agregados y muestra válida. |
 
@@ -1170,6 +1420,8 @@ Estos archivos son las fuentes de las reglas descritas. Sus nombres permiten que
 | [direct_matchup_profile.py](../../../modules/pillars/pillar_1_team_structure/module_3/direct_matchup_profile.py) | M3. |
 | [quality_adjusted_immediate_state_engine.py](../../../modules/pillars/pillar_1_team_structure/module_4/quality_adjusted_immediate_state_engine.py) | M4. |
 | [contextual_competitive_cost_engine.py](../../../modules/pillars/pillar_1_team_structure/module_5/contextual_competitive_cost_engine.py) | M5. |
+| [competitive_boundaries.py](../../../modules/competition/competitive_boundaries.py) | Escaleras y fronteras de M5 a partir de la asignación de plazas y la permanencia. |
+| [competition_profiles.py](../../../modules/competition/competition_profiles.py) | Perfiles de competición, incluidos los valores competitivos de sus destinos. |
 | [structural_drift_engine.py](../../../modules/pillars/pillar_1_team_structure/module_6/structural_drift_engine.py) | M6. |
 | [opponent_expectation_engine.py](../../../modules/pillars/pillar_1_team_structure/module_7/opponent_expectation_engine.py) | M7. |
 | [totals.py](../../../modules/pillars/pillar_1_team_structure/totals/totals.py) | Todo el perfil deportivo de totales. |

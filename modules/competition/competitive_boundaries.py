@@ -9,7 +9,7 @@ boundaries on every ladder:
 
 - DEFEND: the team holds the better outcome; the threat is the closest team of
   its population that holds neither that outcome nor a better one, and the
-  worse outcome is the one that rival holds now (or no berth).
+  worse outcome is the next lower outcome available through its table (or no berth).
 - CHASE: the team holds the worse outcome (or no berth); the target is the
   closest holder of the next better outcome won through the table.
 
@@ -335,9 +335,9 @@ def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
         rivals = [name for name in ladder.population if name not in safe and name in table.points]
         rival = _closest(team, rivals, lambda r: table.gap(r, team), table.horizon)
         if rival is not None:
-            # Losing the boundary leaves the team with what that rival holds now.
-            rival_held = ladder.held(rival)
-            worse = ladder.outcomes[rival_held] if rival_held is not None else SportingOutcome.NO_BERTH
+            # The rival sets the pressure. The team's next result comes from its own cut.
+            lower = range(held + 1, len(ladder.outcomes))
+            worse = next((ladder.outcomes[i] for i in lower if ladder.table_holders[i]), SportingOutcome.NO_BERTH)
             boundaries.append(Boundary(
                 ladder.objective_type, DEFEND, ladder.outcomes[held], worse, rival,
                 table.gap(rival, team), table.horizon(rival), table.name, table.value(rival),
