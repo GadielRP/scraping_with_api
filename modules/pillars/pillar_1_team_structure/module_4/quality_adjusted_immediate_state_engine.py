@@ -104,7 +104,8 @@ STRENGTH THRESHOLDS
 DATA REQUIREMENTS
 -----------------
 Each match record must supply:
-    opponent_ranking  : int   (league rank of the opponent, 1 = strongest)
+    opponent_ranking  : int   (league-wide rank of the opponent, 1 = strongest; never
+                               its conference, division or zone rank)
     team_result       : str   (W/WIN/1, D/DRAW/X/0, L/LOSS/2/-1)
     team_score        : float (points scored by the team)
     opponent_score    : float (points scored by the opponent)

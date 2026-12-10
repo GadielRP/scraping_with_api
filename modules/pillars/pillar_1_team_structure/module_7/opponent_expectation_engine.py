@@ -202,12 +202,9 @@ def _extract_own_rank(game: Dict[str, Any]) -> Tuple[Optional[int], Optional[str
 
     team_standing = game.get("team_standing")
     if isinstance(team_standing, dict):
-        rank = _coerce_int(team_standing.get("rank"))
+        rank = _coerce_int(team_standing.get("league_position"))
         if rank is not None and rank > 0:
-            return rank, "game.team_standing.rank"
-        rank = _coerce_int(team_standing.get("position"))
-        if rank is not None and rank > 0:
-            return rank, "game.team_standing.position"
+            return rank, "game.team_standing.league_position"
 
     return None, None
 
@@ -281,11 +278,11 @@ def _extract_opponent_rank(
         and game_timestamp is not None
         and snapshot_timestamp == game_timestamp
     ):
-        rank = _coerce_int(opponent_standing.get("rank"))
+        rank = _coerce_int(opponent_standing.get("league_position"))
         if rank is not None and 1 <= rank <= max_rank:
             if debug_mode:
-                _debug_line("    [%s][%d] Rank histórico del rival: %d", team_label, game_index, rank)
-            return rank, "game.opponent_standing.rank"
+                _debug_line("    [%s][%d] Puesto histórico del rival en toda la liga: %d", team_label, game_index, rank)
+            return rank, "game.opponent_standing.league_position"
     return None, None
 
 

@@ -580,3 +580,17 @@ def test_ahl_closing_breaks_a_final_tie_by_points_percentage_against_the_own_con
                                         standings_policy="closing_projection")
     assert [name for name, _ in ordered] == [east, west]
     assert positions[east]["ranking_status"] == "RESOLVED"
+
+
+def test_grouped_table_also_carries_the_league_wide_position():
+    from modules.competition import competition_ids
+    from modules.standings.calculator import _finalize_standings_snapshot
+    profile = COMPETITION_PROFILES[competition_ids.NBA]
+    records = {"East 1": ("East", 50), "East 2": ("East", 10), "West 1": ("West", 40), "West 2": ("West", 5)}
+    stats = {team: dict(_create_team_stats(group), wins=wins, losses=60 - wins, games_played=60)
+             for team, (group, wins) in records.items()}
+    table = _finalize_standings_snapshot(stats, profile, None)
+    # The conference ranks stay for the competition; opponent strength reads the whole league.
+    assert {team: (row["position"], row["league_position"]) for team, row in table.items()} == {
+        "East 1": (1, 1), "East 2": (2, 3), "West 1": (1, 2), "West 2": (2, 4),
+    }

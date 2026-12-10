@@ -344,11 +344,11 @@ def test_m7_requires_a_rank_from_the_same_game_cutoff():
     game = {
         "startTimestamp": 200.0,
         "standings_as_of_timestamp": 200.0,
-        "opponent_standing": {"rank": 14, "ranking_status": "RESOLVED"},
+        "opponent_standing": {"league_position": 14, "ranking_status": "RESOLVED"},
         "opponent_ranking": 12,
         "opponent_current_rank": 12,
     }
-    assert _extract_opponent_rank(game, max_rank=20) == (14, "game.opponent_standing.rank")
+    assert _extract_opponent_rank(game, max_rank=20) == (14, "game.opponent_standing.league_position")
     game["standings_as_of_timestamp"] = 300.0
     assert _extract_opponent_rank(game, max_rank=20) == (None, None)
 

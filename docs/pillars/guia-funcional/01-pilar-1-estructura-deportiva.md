@@ -53,7 +53,7 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `goal_diff`, `diff`, `net_score` | Diferencia entre anotación a favor y en contra. Positiva significa que el equipo terminó por encima del rival. |
 | `game_total` | Suma de la anotación de ambos participantes. |
 | `team_result_code`, `team_result` | Resultado desde la perspectiva del equipo: victoria, empate o derrota. Los módulos traducen los códigos que admiten a una lectura común. |
-| `opponent_name`, `opponent_ranking` | Identidad y posición del rival. Un puesto 1 es mejor que un puesto 20. |
+| `opponent_name`, `opponent_ranking` | Identidad y posición del rival en la tabla de toda la liga, aunque la competición se ordene por conferencias, divisiones o zonas. Un puesto 1 es mejor que un puesto 20. |
 | `event_id`, `startTimestamp` | Identidad y fecha del partido histórico. Permiten reconocerlo y ordenar la historia. |
 | `home_team_current_standing`, `away_team_current_standing` | Fila de clasificación actual de cada participante. |
 | `current_standings` | Clasificación conjunta, consultable por nombre de equipo. |
@@ -286,6 +286,8 @@ M4 pregunta: **¿qué valor tienen los resultados recientes al considerar la pos
 Ordena los partidos del más reciente al más antiguo y busca hasta cinco válidos por equipo. Para esta selección necesita el resultado, ambos marcadores numéricos (`team_score` y `opponent_score`) y `opponent_ranking`. Calcula el margen restando los marcadores. Si un registro no permite el cálculo, continúa buscando en los anteriores; el reporte conserva los descartes y motivos.
 
 El tamaño `n_liga` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`, el perfil ligado antes del cálculo. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
+
+El puesto del rival es el de la tabla de toda la liga (`league_position`), no el de su conferencia, división o zona. M4 pregunta cuánto vale el rival, y eso se mide frente a todos los equipos. En la NBA, el último del Oeste es el 15.º de su conferencia pero el 30.º de la liga, y por eso su fuerza es cercana a 0. M5 sí usa el grupo, porque pregunta qué se juega cada equipo, y eso depende de con quién comparte las plazas. En las ligas sin grupos, los dos puestos coinciden.
 
 Con cinco válidos por lado queda ACTIVE. Con al menos tres por lado, pero menos de cinco en alguno, queda DEGRADED. Con menos de tres en alguno, queda INSUFFICIENT_DATA y no produce una aportación operativa.
 
@@ -731,7 +733,7 @@ Retira un partido, el más antiguo, de cada equipo antes de evaluar. Cuando hay 
 
 El máximo de posiciones `max_rank` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`. Si falta un tamaño válido, M7 devuelve `INSUFFICIENT_DATA` con motivo `MISSING_COMPETITION_SIZE`; no supone 20 equipos ni infiere otro tamaño desde las filas disponibles.
 
-La posición del rival se busca primero en el campo explícito del partido, después en su clasificación incorporada, campos históricos alternativos o la clasificación actual por nombre. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto, pero **no interviene en la expectativa que se explica a continuación**.
+La posición del rival es su puesto en la tabla de toda la liga (`league_position`), tomada de la clasificación calculada justo antes de ese partido. No es su puesto dentro de la conferencia, división o zona: igual que en M4, la dificultad del rival se mide frente a todos los equipos. Un puesto sin resolver, o calculado en otro momento, descarta el partido. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto, pero **no interviene en la expectativa que se explica a continuación**.
 
 ### 10.2. Expectativa y resultado observado
 

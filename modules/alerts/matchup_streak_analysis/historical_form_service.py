@@ -187,8 +187,9 @@ class HistoricalFormService:
             "team_result": team_result,
             "startTimestamp": int(game_timestamp),
             "standings_as_of_timestamp": game_timestamp,
-            "opponent_ranking": opponent_standing.get("rank"),
-            "own_ranking": team_standing.get("rank"),
+            # League-wide positions: opponent strength is not read within a conference or zone.
+            "opponent_ranking": opponent_standing.get("league_position"),
+            "own_ranking": team_standing.get("league_position"),
             "team_standing": team_standing,
             "opponent_standing": opponent_standing,
         }

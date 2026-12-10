@@ -266,10 +266,19 @@ def _finalize_standings_snapshot(
         games_per_team=profile.regular_season_games(season_year),
         cancelled_games=cancelled_games,
     )
-    return build_standings_snapshot(
+    snapshot = build_standings_snapshot(
         finalized_stats, profile, match_records,
         season_completion_ratio=completion_ratio, standings_policy=standings_policy,
     )
+    # Opponent strength (M4, M7) is measured against the whole league, not within a conference or zone.
+    league = snapshot if profile.grouping_method == GroupingMethod.LEAGUE_WIDE else build_standings_snapshot(
+        finalized_stats, profile, match_records,
+        season_completion_ratio=completion_ratio, standings_policy=standings_policy,
+        ranking_scope=RankingScope.GLOBAL,
+    )
+    for team, row in snapshot.items():
+        row["league_position"] = league[team]["position"]
+    return snapshot
 
 
 def build_standings_snapshot(
