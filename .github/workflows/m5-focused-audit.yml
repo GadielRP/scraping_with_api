@@ -35,6 +35,7 @@ jobs:
           python -m pytest -q -ra \
             tests/pillars/pillar_1_team_structure/test_module_5_valuation.py \
             tests/pillars/pillar_1_team_structure/test_module_5_late_season.py \
+            tests/pillars/pillar_1_team_structure/test_m5_independent_audit.py \
             tests/test_competitive_boundaries.py \
             --junitxml=m5-audit-junit.xml
       - name: Preserve test report
