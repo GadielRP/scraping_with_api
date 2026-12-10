@@ -1,0 +1,60 @@
+name: M5 post-fix independent regression
+
+on:
+  push:
+    branches:
+      - audit/m5-postfix-review-2026-12-10
+
+permissions:
+  contents: read
+
+jobs:
+  m5-postfix-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run broad P1 qualification and M5 regression tests
+        run: |
+          python -m pytest -q -ra \
+            tests/pillars/pillar_1_team_structure \
+            tests/test_competitive_boundaries.py \
+            tests/test_qualification_allocation.py \
+            tests/test_universal_berth_allocation_engine.py \
+            tests/test_competition_standings_policies.py \
+            tests/test_mls_ahl_cba_profiles.py \
+            tests/test_historical_standings_methods.py \
+            tests/test_standings_timeline.py \
+            tests/test_competition_identity.py \
+            tests/test_season_aggregate_standings.py \
+            --junitxml=m5-postfix-results.xml
+      - name: Capture unresolved fallback contract probe (expected to fail)
+        shell: bash
+        run: |
+          set +e
+          python -m pytest --runxfail -q -vv \
+            tests/pillars/pillar_1_team_structure/test_m5_postfix_adversarial.py::test_unresolved_fallback_cannot_be_mistaken_for_zero_competitive_cost \
+            > m5-unresolved-fallback.txt 2>&1
+          code=$?
+          set -e
+          cat m5-unresolved-fallback.txt
+          test "$code" -ne 0
+          grep -F "AssertionError" m5-unresolved-fallback.txt
+      - name: Preserve diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-postfix-audit
+          path: |
+            m5-postfix-results.xml
+            m5-unresolved-fallback.txt
+          if-no-files-found: ignore
