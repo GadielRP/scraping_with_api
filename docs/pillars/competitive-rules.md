@@ -42,6 +42,10 @@ En cada escalera el equipo **defiende** el resultado que ocupa frente al rival m
 
 Cada frontera separa dos resultados tipados, `better_outcome` y `worse_outcome`: un `QualificationDestination` o un `SportingOutcome` (`NO_BERTH`, `DIVISION_RETAINED`, `RELEGATION_PLAYOFF`, `DIRECT_RELEGATION`). Al defender, el resultado peor es el siguiente que podría obtener el equipo en su tabla tras cruzar el corte. Si no hay un resultado inferior por tabla, queda sin plaza. El rival determina la distancia y el horizonte. Al perseguir, el resultado peor es el que ocupa el propio equipo. Los destinos se identifican por identidad, fase, ronda y vía. `outcome` contiene la etiqueta legible.
 
+La NBA distingue las posiciones 7–8 y 9–10 de cada conferencia mediante `play_in_entry`. Las primeras dan dos oportunidades de avanzar y las segundas requieren dos victorias. Ambos destinos conservan el valor `0.4675`, por lo que el corte 8/9 queda registrado y su diferencia de valor es cero.
+
+En NHL y MLB, al defender una plaza se vuelven a asignar las plazas de división y Wild Card con cada perseguidor que pueda superar al equipo por sí solo. Si el equipo conserva el mismo destino, ese perseguidor no genera un coste por perderlo. Si cae de un pase directo a una ronda inferior de MLB, se valora esa transición. Si la reasignación deja plazas pendientes, el cálculo registra la incertidumbre en `unsupported_boundaries`. Esta comprobación modela un perseguidor a la vez.
+
 **coste = (valor del resultado mejor − valor del resultado peor) × urgencia.** El valor de cada destino lo declara el perfil en `CompetitionRules.competitive_values` (`CompetitiveValue`): una categoría compartida (`CompetitiveValueCategory`) o un valor explícito entre 0 y 1. Los campos del destino que no se declaran casan con cualquiera y gana la declaración más específica. El valor es independiente de la prioridad de asignación del motor. M5 fija la escala de las categorías:
 
 | Categoría o resultado | Valor |

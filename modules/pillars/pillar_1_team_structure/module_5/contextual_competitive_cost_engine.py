@@ -599,6 +599,7 @@ def calculate_contextual_competitive_cost_engine(
     found = fixture_boundaries(
         [team for team in (home_team, away_team) if team in standings_by_name],
         standings_by_name, rules, competition_context.berth_allocation, games_per_team=total_season_games,
+        match_records=(getattr(streak_analysis, "league_totals_context", None) or {}).get("matches"),
     ) if total_season_games else {}
     home_metrics, away_metrics = (
         _build_team_metrics(

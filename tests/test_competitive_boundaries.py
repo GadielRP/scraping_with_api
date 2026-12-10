@@ -1,12 +1,18 @@
 from dataclasses import replace
 
+import pytest
+
 from modules.competition import competition_ids as ids
 from modules.competition.berth_allocation_engine.models import AllocatedBerth, BerthAllocation, QualificationDestination
+from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
+from modules.competition.competition_group_memberships import MLB_AMERICAN_LEAGUE
 from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.competition.competitive_boundaries import CHASE, DEFEND, team_boundaries
 from modules.competition.final_outcome import ParticipantIdentity
+from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
-    AccessPath, BerthResolution, BerthType, DestinationPhase, ObjectiveType, RankingIssue, RelegationIssue,
+    AccessPath, BerthResolution, BerthType, CompetitionRound, DestinationPhase, ObjectiveType, PlayInEntry,
+    RankingIssue, RelegationIssue,
     SportingOutcome,
 )
 from modules.competition.season_aggregate import MultiseasonRecord, SeasonStanding
@@ -97,6 +103,82 @@ def test_nba_defends_playoffs_against_the_play_in_cut_even_if_the_threat_is_outs
     assert (original.rival, renamed.rival) == ("Club 07", "A Club")
     assert renamed == replace(original, rival="A Club")
     assert (renamed.better_outcome, renamed.worse_outcome, renamed.gap, renamed.horizon) == (playoffs, play_in, 1, 2)
+
+
+def phase_allocation(rows, identity, rules):
+    phase_rules = build_qualification_rules(rules).phase_berths
+    return allocation(*allocate_phase_berths_from_standings(phase_rules, rules, identity, rows))
+
+
+def test_nba_eighth_and_ninth_dispute_different_play_in_entries():
+    rules = COMPETITION_PROFILES[ids.NBA]
+    rows = {
+        f"{conference} {rank}": {
+            "rank": rank, "points": 50 - rank, "wins": 50 - rank, "games_played": 80,
+            "conference": conference, "participant_identity": club(offset + rank),
+        }
+        for offset, conference in ((0, "Eastern"), (15, "Western"))
+        for rank in range(1, 16)
+    }
+    berths = phase_allocation(rows, ids.NBA, rules)
+
+    for team, side, rival in (("Eastern 8", DEFEND, "Eastern 9"), ("Eastern 9", CHASE, "Eastern 8")):
+        boundary = next(b for b in team_boundaries(team, rows, rules, berths, games_per_team=82).boundaries
+                        if b.side == side)
+        better, worse = boundary.better_outcome, boundary.worse_outcome
+        assert (boundary.rival, boundary.gap, boundary.horizon) == (rival, 1, 2)
+        assert better.destination_competition_identity == worse.destination_competition_identity == ids.NBA_PLAY_IN
+        assert (better.play_in_entry, worse.play_in_entry) == (PlayInEntry.TWO_CHANCES, PlayInEntry.TWO_WINS_REQUIRED)
+
+
+@pytest.mark.parametrize("wild_card_points, loses_berth", [(94, False), (97, True)])
+def test_nhl_defense_uses_the_reallocated_wild_cards(wild_card_points, loses_berth):
+    rules = COMPETITION_PROFILES[ids.NHL]
+    scores = {
+        "Boston Bruins": 120, "Tampa Bay Lightning": 110, "Florida Panthers": 95, "Toronto Maple Leafs": 93,
+        "Montréal Canadiens": 60, "Detroit Red Wings": 55, "Ottawa Senators": 50, "Buffalo Sabres": 45,
+        "Carolina Hurricanes": 125, "New Jersey Devils": 115, "New York Rangers": 105,
+        "Washington Capitals": 98, "New York Islanders": wild_card_points, "Philadelphia Flyers": 70,
+        "Pittsburgh Penguins": 65, "Columbus Blue Jackets": 40,
+    }
+    rows = {
+        name: {"points": points, "games_played": 80, "conference": "Eastern", "participant_identity": club(index)}
+        for index, (name, points) in enumerate(scores.items(), 1)
+    }
+    berths = phase_allocation(rows, ids.NHL, rules)
+    found = team_boundaries("Florida Panthers", rows, rules, berths, games_per_team=82)
+    assert found.issue is None and not found.unsupported
+    defenses = [b for b in found.boundaries if b.side == DEFEND]
+    if loses_berth:
+        boundary, = defenses
+        assert (boundary.rival, boundary.worse_outcome, boundary.gap, boundary.horizon) == (
+            "Toronto Maple Leafs", SportingOutcome.NO_BERTH, 2, 4,
+        )
+    else:
+        assert not defenses
+
+
+def test_mlb_wild_card_preserves_detroit_but_losing_the_bye_changes_torontos_round():
+    rules = COMPETITION_PROFILES[ids.MLB]
+    wins = {
+        "Toronto Blue Jays": 90, "New York Yankees": 88, "Boston Red Sox": 86,
+        "Seattle Mariners": 89, "Houston Astros": 84, "Detroit Tigers": 85, "Cleveland Guardians": 83,
+    }
+    rows = {
+        name: {"points": wins.get(name, 55 - index), "wins": wins.get(name, 55 - index), "games_played": 156,
+               "league": "AL", "participant_identity": club(index)}
+        for index, name in enumerate(sorted(MLB_AMERICAN_LEAGUE), 1)
+    }
+    berths = phase_allocation(rows, ids.MLB, rules)
+    detroit = team_boundaries("Detroit Tigers", rows, rules, berths, games_per_team=162)
+    assert detroit.issue is None and not detroit.unsupported
+    assert not [b for b in detroit.boundaries if b.side == DEFEND]
+
+    toronto = team_boundaries("Toronto Blue Jays", rows, rules, berths, games_per_team=162)
+    bye, = [b for b in toronto.boundaries if b.side == DEFEND]
+    assert (bye.rival, bye.gap, bye.horizon) == ("New York Yankees", 2, 6)
+    assert bye.better_outcome.destination_round == CompetitionRound.QUARTERFINAL
+    assert bye.worse_outcome.destination_round == CompetitionRound.WILD_CARD_ROUND
 
 
 def test_outcomes_are_told_apart_by_identity_not_by_name():

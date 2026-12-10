@@ -129,6 +129,13 @@ class DestinationPhase(StrEnum):
     PLAYOFFS = "PLAYOFFS"
 
 
+class PlayInEntry(StrEnum):
+    """The advancement condition of a play-in place within the same phase."""
+
+    TWO_CHANCES = "TWO_CHANCES"
+    TWO_WINS_REQUIRED = "TWO_WINS_REQUIRED"
+
+
 class CompetitionRound(StrEnum):
     """Ronda concreta: la de entrada a un destino o la de un cuadro de copa.
 

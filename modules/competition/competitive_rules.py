@@ -322,6 +322,7 @@ class CompetitiveValue:
             (self.destination.destination_phase, destination.destination_phase),
             (self.destination.destination_round, destination.destination_round),
             (self.destination.qualification_path, destination.qualification_path),
+            (self.destination.play_in_entry, destination.play_in_entry),
         )
         declared = [(mine, theirs) for mine, theirs in pairs if mine is not None]
         return len(declared) if all(mine == theirs for mine, theirs in declared) else None
@@ -358,6 +359,8 @@ class CompetitionRules:
     regular_season_games_by_year: tuple[tuple[int, int], ...] = ()
     # What each reachable destination is worth to M5; separate from the berth allocation priority.
     competitive_values: tuple[CompetitiveValue, ...] = ()
+    # Measure losses of a phase place after rerunning the divisional and Wild Card routes.
+    protect_wild_card_fallback: bool = False
 
     def regular_season_games(self, season_year: int | None) -> int | None:
         """Games per team in the edition starting in ``season_year``."""

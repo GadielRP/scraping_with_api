@@ -48,6 +48,16 @@ def test_dropping_to_the_next_berth_costs_less_than_dropping_out():
     assert to_nothing == pytest.approx(0.70)
 
 
+def test_nba_play_in_cut_keeps_the_same_value_for_both_entries():
+    rules = COMPETITION_PROFILES[ids.NBA]
+    upper, lower = [rule.qualification_destination for rule in rules.objectives
+                    if rule.qualification_destination.destination_phase == DestinationPhase.PLAY_IN]
+    metrics = m5._price_boundary(boundary(upper, lower, gap=1, horizon=2), rules)
+    assert metrics["value_better"] == metrics["value_worse"] == pytest.approx(0.4675)
+    assert metrics["urgency_factor"] == pytest.approx(0.5)
+    assert metrics["final_cost"] == 0
+
+
 def test_a_relegation_playoff_softens_the_drop():
     playoff = boundary(SportingOutcome.DIVISION_RETAINED, SportingOutcome.RELEGATION_PLAYOFF, objective_type=RETENTION)
     direct = boundary(SportingOutcome.DIVISION_RETAINED, SportingOutcome.DIRECT_RELEGATION, objective_type=RETENTION)

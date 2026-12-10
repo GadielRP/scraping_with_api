@@ -26,6 +26,7 @@ from modules.competition.rule_terms import (
     Finalist,
     GroupingMethod,
     ObjectiveType,
+    PlayInEntry,
     AccessPath,
     RankingScope,
     RuleStatus,
@@ -57,6 +58,7 @@ def create_phase_qualification_rule(
     destination_phase: DestinationPhase,
     destination_round: CompetitionRound | None = None,
     destination_competition_identity: CompetitionIdentity | None = None,
+    play_in_entry: PlayInEntry | None = None,
     path: AccessPath | None = AccessPath.DIRECT,
     scope: RankingScope = RankingScope.GLOBAL,
     status: RuleStatus = RuleStatus.CONFIGURED,
@@ -74,6 +76,7 @@ def create_phase_qualification_rule(
             destination_phase=destination_phase,
             destination_round=destination_round,
             qualification_path=path,
+            play_in_entry=play_in_entry,
         ),
         rank_selection=RankSelection(
             rank_start=start, rank_end=end, reference_rank=end,
@@ -1149,12 +1152,23 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
             ),
             create_phase_qualification_rule(
                 start=7,
+                end=8,
+                path=AccessPath.DIRECT,
+                scope=RankingScope.CONFERENCE,
+                group_size=15,
+                destination_phase=DestinationPhase.PLAY_IN,
+                destination_competition_identity=competition_ids.NBA_PLAY_IN,
+                play_in_entry=PlayInEntry.TWO_CHANCES,
+            ),
+            create_phase_qualification_rule(
+                start=9,
                 end=10,
                 path=AccessPath.DIRECT,
                 scope=RankingScope.CONFERENCE,
                 group_size=15,
                 destination_phase=DestinationPhase.PLAY_IN,
                 destination_competition_identity=competition_ids.NBA_PLAY_IN,
+                play_in_entry=PlayInEntry.TWO_WINS_REQUIRED,
             ),
         ),
         standings=standings_policies.NBA,
@@ -1192,6 +1206,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # mlb (Por liga: 3 campeones de división, 3 Wild Cards)
     competition_ids.MLB: CompetitionRules(
         reference_season="2026",
+        protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.MLB_POSTSEASON, bye_round=CompetitionRound.QUARTERFINAL),
         number_of_teams=30,
         total_regular_season_games=162,
@@ -1293,6 +1308,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nhl (División: 1-3 Playoffs directos; Conferencia: 2 Wild Cards)
     competition_ids.NHL: CompetitionRules(
         reference_season="2026/27",
+        protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.NHL_PLAYOFFS),
         number_of_teams=32,
         total_regular_season_games=84,

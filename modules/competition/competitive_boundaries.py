@@ -10,6 +10,8 @@ boundaries on every ladder:
 - DEFEND: the team holds the better outcome; the threat is the closest team of
   its population that holds neither that outcome nor a better one, and the
   worse outcome is the next lower outcome available through its table (or no berth).
+  With Wild Card fallback, the same allocator checks whether a challenger
+  passing the team would actually change its destination.
 - CHASE: the team holds the worse outcome (or no berth); the target is the
   closest holder of the next better outcome won through the table.
 
@@ -36,17 +38,21 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
+from functools import cache
+from math import ceil, floor
 
 from modules.competition.berth_allocation_engine.models import (
     AllocatedBerth, BerthAllocation, QualificationDestination,
 )
+from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.competition_group_memberships import get_team_group
 from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
     AccessPath, AggregationScope, BerthIssue, BerthType, GroupingMethod, ObjectiveType, RankingScope,
-    RelegationIssue, RuleStatus, SelectionMethod, SportingOutcome,
+    RelegationIssue, RuleStatus, SelectionMethod, SportingOutcome, StandingsMetric,
 )
 from modules.competition.standings_rows import standing_group, standing_identity, standing_measures
 
@@ -67,7 +73,7 @@ def outcome_label(outcome: Outcome) -> str:
         return str(outcome)
     identity = outcome.destination_competition_identity
     parts = (identity.competition_name if identity is not None else None,
-             outcome.destination_phase, outcome.destination_round)
+             outcome.destination_phase, outcome.destination_round, outcome.play_in_entry)
     return " · ".join(str(part) for part in parts if part)
 
 
@@ -322,7 +328,31 @@ def _closest(team, rivals, gap_of, horizon_of):
     return min(candidates, key=lambda rival: (share(rival), gap_of(rival), rival), default=None)
 
 
-def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
+def _promotion_to_pass(challenger, defender, maximum, remaining, metric):
+    """First strict pass in the primary metric, changing only the challenging club."""
+    points, played = challenger.points, challenger.games_played
+    if metric == StandingsMetric.WIN_PERCENTAGE:
+        defender_games = defender.games_played
+        if not played or not defender_games:
+            return None
+        target = Fraction(str(defender.points)) / defender_games
+        if Fraction(str(points)) / played > target:
+            return None
+        for wins in range(1, remaining + 1):
+            projected = Fraction(str(points + wins * maximum)) / (played + wins)
+            if projected > target:
+                return wins * maximum, wins
+        return None
+
+    gap = defender.points - points
+    if gap < 0:
+        return None
+    gain = floor(gap) + 1
+    games = ceil(gain / maximum)
+    return (gain, games) if games <= remaining else None
+
+
+def _ladder_boundaries(team, ladder: _Ladder, phase_after=None) -> list[Boundary]:
     table = ladder.table
     # A club outside the ladder, such as one an earlier relegation rule already takes down, has no boundary on it.
     if team not in table.points or team not in ladder.population:
@@ -333,14 +363,28 @@ def _ladder_boundaries(team, ladder: _Ladder) -> list[Boundary]:
     if held is not None and team in ladder.table_holders[held]:
         safe = set().union(*ladder.holders[:held + 1])
         rivals = [name for name in ladder.population if name not in safe and name in table.points]
-        rival = _closest(team, rivals, lambda r: table.gap(r, team), table.horizon)
-        if rival is not None:
-            # The rival sets the pressure. The team's next result comes from its own cut.
+        def gap(rival):
+            return table.gap(rival, team)
+
+        next_results = ladder.outcomes[held + 1:]
+        if phase_after is None:
+            # For a simple ladder, the alternative is the next place in the team's table.
             lower = range(held + 1, len(ladder.outcomes))
             worse = next((ladder.outcomes[i] for i in lower if ladder.table_holders[i]), SportingOutcome.NO_BERTH)
+            threats = {worse: rivals}
+        else:
+            threats = {}
+            for rival in rivals:
+                worse = phase_after(team, rival)
+                if worse == SportingOutcome.NO_BERTH or worse in next_results:
+                    threats.setdefault(worse, []).append(rival)
+        for worse, challengers in threats.items():
+            rival = _closest(team, challengers, gap, table.horizon)
+            if rival is None:
+                continue
             boundaries.append(Boundary(
                 ladder.objective_type, DEFEND, ladder.outcomes[held], worse, rival,
-                table.gap(rival, team), table.horizon(rival), table.name, table.value(rival),
+                gap(rival), table.horizon(rival), table.name, table.value(rival),
             ))
     better = range((held if held is not None else len(ladder.outcomes)) - 1, -1, -1)
     target = next((i for i in better if ladder.table_holders[i]), None)
@@ -363,6 +407,7 @@ def fixture_boundaries(
     berth_allocation: BerthAllocation | None,
     *,
     games_per_team: int,
+    match_records=None,
 ) -> dict[str, TeamBoundaries]:
     """The boundaries of every named team, preparing the shared tables and ladders once."""
     team_names = tuple(team_names)
@@ -381,7 +426,8 @@ def fixture_boundaries(
     remaining = {name: float(max(games_per_team - measures[name].games_played, 0)) for name in rows}
     tournament = _Table(TOURNAMENT_TABLE, {name: measures[name].points for name in rows}, remaining, maximum)
     groups_by_team = {name: _groups(name, row, rules) for name, row in rows.items()}
-    names_by_identity = {standing_identity(row, name): name for name, row in rows.items()}
+    identities = {name: standing_identity(row, name) for name, row in rows.items()}
+    names_by_identity = {identity: name for name, identity in identities.items()}
     # Clubs of a foreign table keep the event's names; a club absent from the event keeps its own.
     foreign_names = {
         **{row.participant: row.name for row in (berth_allocation.table if berth_allocation is not None else None) or ()},
@@ -399,6 +445,8 @@ def fixture_boundaries(
     expects_phase = declared is not None and bool(declared.phase_berths)
     berth_sets = []
     external_unsupported = []
+    phase_after = None
+    unresolved_phase = set()
     if berth_allocation is not None:
         external = [b for b in berth_allocation.berths if b.berth_type != BerthType.PHASE]
         phase = [b for b in berth_allocation.berths if b.berth_type == BerthType.PHASE]
@@ -419,6 +467,40 @@ def fixture_boundaries(
             (external, ObjectiveType.COMPETITION_QUALIFICATION, expects_external, external_table, external_groups),
             (phase, ObjectiveType.PHASE_QUALIFICATION, expects_phase, tournament, groups_by_team),
         ]
+        if rules.protect_wild_card_fallback and phase and expects_phase:
+            identity = phase[0].source
+            metric = rules.standings.primary_metric
+
+            @cache
+            def reallocate_phase(rival, gain, games):
+                measure = measures[rival]
+                points, played = measure.points + gain, measure.games_played + games
+                updated = dict(rows[rival], points=points, games_played=played)
+                if metric == StandingsMetric.WIN_PERCENTAGE:
+                    updated.update(wins=int(points / maximum), pct=points / maximum / played)
+                return allocate_phase_berths_from_standings(
+                    declared.phase_berths, rules, identity, {**rows, rival: updated}, match_records,
+                )
+
+            def phase_after(team, rival):
+                promotion = _promotion_to_pass(
+                    measures[rival], measures[team], maximum, int(remaining[rival]), metric,
+                )
+                if promotion is None:
+                    return None
+                scenario = reallocate_phase(rival, *promotion)
+                participant = identities[team]
+                for berth in scenario:
+                    if berth.participant == participant:
+                        return berth.destination
+                # A missing or pending slot in this population does not establish elimination.
+                groups = groups_by_team[team]
+                relevant = [b for b in scenario if b.ranking_group is None or b.ranking_group.casefold() in groups]
+                expected = sum(b.ranking_group is None or b.ranking_group.casefold() in groups for b in phase)
+                if expected and len(relevant) == expected and all(b.participant is not None for b in relevant):
+                    return SportingOutcome.NO_BERTH
+                unresolved_phase.add(team)
+                return None
     unsupported = (*external_unsupported, *unsupported)
 
     for team in teams:
@@ -426,7 +508,7 @@ def fixture_boundaries(
             if expects_external or expects_phase:
                 result[team] = TeamBoundaries(issue="MISSING_BERTH_ALLOCATION")
                 continue
-        elif standing_identity(rows[team], team) is None:
+        elif identities[team] is None:
             result[team] = TeamBoundaries(issue="MISSING_PARTICIPANT_IDENTITY")
             continue
         ladders, issue = [], None
@@ -443,8 +525,14 @@ def fixture_boundaries(
         if issue is not None:
             result[team] = TeamBoundaries(unsupported=tuple(external_unsupported), issue=issue)
             continue
-        boundaries = [boundary for ladder in (*ladders, *retention) for boundary in _ladder_boundaries(team, ladder)]
-        result[team] = TeamBoundaries(tuple(boundaries), unsupported)
+        boundaries = [
+            boundary for ladder in (*ladders, *retention)
+            for boundary in _ladder_boundaries(
+                team, ladder, phase_after if ladder.objective_type == ObjectiveType.PHASE_QUALIFICATION else None,
+            )
+        ]
+        team_unsupported = (*unsupported, "phase:UNRESOLVED_WILD_CARD_FALLBACK") if team in unresolved_phase else unsupported
+        result[team] = TeamBoundaries(tuple(boundaries), team_unsupported)
     return result
 
 
@@ -455,10 +543,11 @@ def team_boundaries(
     berth_allocation: BerthAllocation | None,
     *,
     games_per_team: int,
+    match_records=None,
 ) -> TeamBoundaries:
     """Every boundary of ``team_name`` on the competition's ladders, or why one is undetermined."""
     return fixture_boundaries(
-        (team_name,), standings, rules, berth_allocation, games_per_team=games_per_team,
+        (team_name,), standings, rules, berth_allocation, games_per_team=games_per_team, match_records=match_records,
     )[team_name]
 
 

@@ -9,7 +9,7 @@ from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.final_outcome import ParticipantIdentity, TournamentFinalEvidence
 from modules.competition.rule_terms import (
     AccessPath, BerthIssue, BerthResolution, BerthType, CompetitionRound, DestinationPhase,
-    Finalist, RankingIssue, TournamentFinalStatus,
+    Finalist, PlayInEntry, RankingIssue, TournamentFinalStatus,
 )
 
 if TYPE_CHECKING:
@@ -24,6 +24,7 @@ class QualificationDestination:
     destination_phase: DestinationPhase | None = None
     destination_round: CompetitionRound | None = None
     qualification_path: AccessPath | None = None
+    play_in_entry: PlayInEntry | None = None
 
     def __post_init__(self) -> None:
         identity = self.destination_competition_identity
@@ -40,6 +41,10 @@ class QualificationDestination:
                 raise ValueError("destination_round requires destination_phase")
         if self.qualification_path is not None:
             object.__setattr__(self, "qualification_path", AccessPath(self.qualification_path))
+        if self.play_in_entry is not None:
+            if self.destination_phase not in (None, DestinationPhase.PLAY_IN):
+                raise ValueError("play_in_entry requires a play-in destination")
+            object.__setattr__(self, "play_in_entry", PlayInEntry(self.play_in_entry))
 
 
 @dataclass(frozen=True, slots=True)
