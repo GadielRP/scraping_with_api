@@ -1,0 +1,46 @@
+name: M5 independent focused audit
+
+on:
+  push:
+    branches:
+      - audit/m5-pytest-2026-12-10
+
+permissions:
+  contents: read
+
+jobs:
+  test-m5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout audit branch
+        uses: actions/checkout@v4
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install declared dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Show environment and code revision
+        run: |
+          python --version
+          python -m pytest --version
+          git rev-parse HEAD
+      - name: Run M5 valuation, late-season and boundary suites
+        run: |
+          python -m pytest -q -ra \
+            tests/pillars/pillar_1_team_structure/test_module_5_valuation.py \
+            tests/pillars/pillar_1_team_structure/test_module_5_late_season.py \
+            tests/test_competitive_boundaries.py \
+            --junitxml=m5-audit-junit.xml
+      - name: Preserve test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-audit-junit
+          path: m5-audit-junit.xml
+          if-no-files-found: ignore
