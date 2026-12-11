@@ -59,6 +59,7 @@ from modules.competition.standings_rows import standing_group, standing_identity
 DEFEND = "DEFEND"
 CHASE = "CHASE"
 TOURNAMENT_TABLE = "tournament"
+UNRESOLVED_WILD_CARD_FALLBACK = "UNRESOLVED_WILD_CARD_FALLBACK"
 ANNUAL_TABLE = "annual"
 AVERAGE_TABLE = "multiseason_average"
 _GROUP_SCOPES = (RankingScope.GROUP, RankingScope.CONFERENCE, RankingScope.DIVISION, RankingScope.LEAGUE)
@@ -84,7 +85,8 @@ class Boundary:
     objective_type: ObjectiveType
     side: str
     better_outcome: Outcome
-    worse_outcome: Outcome
+    # A reachable Wild Card scenario can leave the alternative outcome unresolved.
+    worse_outcome: Outcome | None
     rival: str
     gap: float
     horizon: float
@@ -375,8 +377,10 @@ def _ladder_boundaries(team, ladder: _Ladder, phase_after=None) -> list[Boundary
         else:
             threats = {}
             for rival in rivals:
-                worse = phase_after(team, rival)
-                if worse == SportingOutcome.NO_BERTH or worse in next_results:
+                worse = phase_after(team, rival, ladder.outcomes[held])
+                if worse is None and table.horizon(rival) <= max(gap(rival), 0.0):
+                    continue
+                if worse is None or worse == SportingOutcome.NO_BERTH or worse in next_results:
                     threats.setdefault(worse, []).append(rival)
         for worse, challengers in threats.items():
             rival = _closest(team, challengers, gap, table.horizon)
@@ -446,7 +450,6 @@ def fixture_boundaries(
     berth_sets = []
     external_unsupported = []
     phase_after = None
-    unresolved_phase = set()
     if berth_allocation is not None:
         external = [b for b in berth_allocation.berths if b.berth_type != BerthType.PHASE]
         phase = [b for b in berth_allocation.berths if b.berth_type == BerthType.PHASE]
@@ -482,12 +485,12 @@ def fixture_boundaries(
                     declared.phase_berths, rules, identity, {**rows, rival: updated}, match_records,
                 )
 
-            def phase_after(team, rival):
+            def phase_after(team, rival, current):
                 promotion = _promotion_to_pass(
                     measures[rival], measures[team], maximum, int(remaining[rival]), metric,
                 )
                 if promotion is None:
-                    return None
+                    return current
                 scenario = reallocate_phase(rival, *promotion)
                 participant = identities[team]
                 for berth in scenario:
@@ -499,7 +502,6 @@ def fixture_boundaries(
                 expected = sum(b.ranking_group is None or b.ranking_group.casefold() in groups for b in phase)
                 if expected and len(relevant) == expected and all(b.participant is not None for b in relevant):
                     return SportingOutcome.NO_BERTH
-                unresolved_phase.add(team)
                 return None
     unsupported = (*external_unsupported, *unsupported)
 
@@ -531,7 +533,9 @@ def fixture_boundaries(
                 team, ladder, phase_after if ladder.objective_type == ObjectiveType.PHASE_QUALIFICATION else None,
             )
         ]
-        team_unsupported = (*unsupported, "phase:UNRESOLVED_WILD_CARD_FALLBACK") if team in unresolved_phase else unsupported
+        team_unsupported = unsupported
+        if any(boundary.worse_outcome is None for boundary in boundaries):
+            team_unsupported = (*unsupported, f"phase:{UNRESOLVED_WILD_CARD_FALLBACK}")
         result[team] = TeamBoundaries(tuple(boundaries), team_unsupported)
     return result
 

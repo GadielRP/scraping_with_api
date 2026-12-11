@@ -69,34 +69,29 @@ def _configure_pipeline(monkeypatch, *, alerts: bool, pillars: bool) -> None:
         "PILLAR_PIPELINE_EXECUTION_MOMENTS",
         [],
     )
-    monkeypatch.setattr(
-        key_moment_evaluation,
-        "_hydrate_missing_tennis_metadata",
-        lambda *_args: None,
-    )
 
 
 def test_trajectory_uses_validated_pillar_payloads_after_alerts(monkeypatch):
     _configure_pipeline(monkeypatch, alerts=True, pillars=True)
     calls = []
 
-    def build_payloads(_scheduler, _plan, _event_ids):
+    def build_payloads(_scheduler, _candidates):
         # Event 2 represents a candidate rejected during normalized context
         # construction. It must never reach the trajectory repository.
-        return [{"event_id": 1, "odds_trajectory": []}]
+        return [_pillar_context(1, 30)]
 
     def load_trajectory(event_ids):
         calls.append(("trajectory", set(event_ids)))
         return {1: [{"event_id": 1, "target_minute": 30}]}
 
     def run_alerts(payloads, *_args, **_kwargs):
-        calls.append(("alerts", list(payloads[0]["odds_trajectory"])))
+        calls.append(("alerts", payloads[0].event_id))
 
     def run_pillars(events_for_pillars, *_args, **kwargs):
         calls.append(
             (
                 "pillars",
-                list(events_for_pillars[0]["odds_trajectory"]),
+                events_for_pillars[0].event_id,
                 kwargs["trajectories_by_event_id"],
             )
         )
@@ -129,9 +124,9 @@ def test_trajectory_uses_validated_pillar_payloads_after_alerts(monkeypatch):
     )
 
     assert calls == [
-        ("alerts", []),
+        ("alerts", 1),
         ("trajectory", {1}),
-        ("pillars", [], {1: [{"event_id": 1, "target_minute": 30}]}),
+        ("pillars", 1, {1: [{"event_id": 1, "target_minute": 30}]}),
     ]
 
 
@@ -142,8 +137,8 @@ def test_alert_only_pipeline_does_not_load_trajectory(monkeypatch):
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, _event_ids: [
-            {"event_id": 1, "odds_trajectory": []}
+        lambda _scheduler, _candidates: [
+            _pillar_context(1, 30)
         ],
     )
     monkeypatch.setattr(
@@ -192,7 +187,7 @@ def test_pillar_pipeline_execution_moments_gate(monkeypatch):
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, _event_ids: [
+        lambda _scheduler, _candidates: [
             _pillar_context(1, 30),
             _pillar_context(2, 0),
         ],

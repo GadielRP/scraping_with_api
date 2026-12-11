@@ -293,7 +293,8 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
         assert kwargs["debug_mode"] is debug_mode
         assert calls == [event.event_id]
         assert context.competition.competitive_rules is PROFILES["nhl"]
-        return streak, False
+        context.streak_analysis = streak
+        return streak
 
     monkeypatch.setattr(pipeline, "resolve_p1_competition_context", resolve)
     monkeypatch.setattr(pipeline, "resolve_matchup_streak_analysis", history)

@@ -115,22 +115,16 @@ logger = logging.getLogger(__name__)
 CANONICAL_SIGNAL_FLOW_ID = "pre_start_signal_profile"
 
 
-def _is_pillar_competition_in_scope(competition_id) -> bool:
+def _is_pillar_competition_in_scope(competition_id, tracked_ids=None) -> bool:
     """Return whether the competition is inside the configured pillar scope."""
     return (
         not Config.FILTER_PIPELINES_BY_TRACKED_COMPETITIONS
-        or is_tracked_competition(competition_id)
+        or is_tracked_competition(competition_id, within=tracked_ids)
     )
 
 
 def _build_market_error_result(event_context, pillar, evaluation, exc):
-    identifiers = {
-        2: ("pillar_2_side_market", P2_ENGINE_VERSION),
-        3: ("pillar_3_totals_market_context", P3_ENGINE_VERSION),
-        4: ("pillar_4_temporal_market_drift", P4_ENGINE_VERSION),
-        5: ("pillar_5", P5_ENGINE_VERSION),
-    }
-    pillar_id, version = identifiers[pillar]
+    pillar_id, version = PILLAR_DEFINITIONS[pillar]
     return EvaluationResult(
         event_context.event_id,
         pillar_id,
@@ -294,9 +288,10 @@ class EventPillarProcessor:
         enabled_pillars=None,
         mining_service=None,
         versions=None,
+        tracked_ids=None,
     ):
         self.debug_mode = debug_mode
-        self.enabled_pillars = (
+        self.enabled_pillars = dict(
             Config.PILLAR_PIPELINE_ENABLED_PILLARS
             if enabled_pillars is None
             else enabled_pillars
@@ -304,20 +299,23 @@ class EventPillarProcessor:
         self.mining_service = mining_service or PillarMiningService(
             PillarMiningRepository(), adapters=_registered_mining_adapters()
         )
-        self.configuration, self.versions = versions or calculation_versions()
+        configuration, code_versions = versions or calculation_versions()
+        self.configuration = {**configuration, "enabled_pillars": self.enabled_pillars}
+        self.versions = {**code_versions, "configuration_sha256": content_hash(self.configuration)}
+        self.tracked_ids = tracked_ids
 
     def _enabled(self, number):
         return bool(self.enabled_pillars.get(f"pillar_{number}", True))
 
     def _prepare_p1(self, context):
         try:
-            context.competition = resolve_p1_competition_context(
-                context.to_identity(), context.competition
-            )
-            streak, _ = resolve_matchup_streak_analysis(
+            if context.competition.competitive_rules is None:
+                context.competition = resolve_p1_competition_context(
+                    context.to_identity(), context.competition
+                )
+            streak = resolve_matchup_streak_analysis(
                 context, debug_mode=self.debug_mode
             )
-            context.streak_analysis = streak
             context.competition = prepare_qualification(
                 context.to_identity(), context.competition, streak
             )
@@ -439,7 +437,7 @@ class EventPillarProcessor:
         if not isinstance(event_context, EventContext):
             raise TypeError("pillar evaluation requires EventContext")
         if not _is_pillar_competition_in_scope(
-            event_context.competition.competition_id
+            event_context.competition.competition_id, self.tracked_ids,
         ):
             return None
         preparation_started_at = utc_now()
@@ -458,11 +456,7 @@ class EventPillarProcessor:
             else None
         )
         identity = event_context.to_identity()
-        raw_odds = (
-            trajectory_points
-            if trajectory_points is not None
-            else event_context.odds_trajectory
-        )
+        raw_odds = trajectory_points if trajectory_points is not None else ()
         # All network enrichment has completed before opening the audit transaction.
         odds = build_odds_trajectory_context(
             raw_odds,
@@ -479,11 +473,6 @@ class EventPillarProcessor:
         )
         markets = prepare_event_markets(odds, selection, identity)
         evaluation_id = str(uuid4())
-        configuration = {**self.configuration, "enabled_pillars": self.enabled_pillars}
-        versions = {
-            **self.versions,
-            "configuration_sha256": content_hash(configuration),
-        }
         results = {}
         with db_manager.get_session() as session:
             # A single MVCC population is used by every P5 bookmaker query and its COPY capture.
@@ -545,8 +534,8 @@ class EventPillarProcessor:
                         "p5_samples": prepared_p5.profiles if prepared_p5 else {},
                     }
                 ),
-                configuration=configuration,
-                versions=versions,
+                configuration=self.configuration,
+                versions=self.versions,
             )
             with capture_calculations() as traces:
                 p1 = self._calculate_p1(
@@ -634,9 +623,9 @@ class EventPillarProcessor:
                 selected_inputs = {}
                 for result in results.values():
                     for point in result.get("inputs", {}).values():
-                        selected_inputs.setdefault(
-                            content_hash(point), to_json_value(point)
-                        )
+                        fingerprint = content_hash(point)
+                        if fingerprint not in selected_inputs:
+                            selected_inputs[fingerprint] = to_json_value(point)
                 snapshot.inputs["selected_inputs"] = selected_inputs
                 self.mining_service.writer.append_evaluation(snapshot, session=session)
                 registrations = {
@@ -728,22 +717,16 @@ def evaluate_and_calculate_pillars_batch(
     debug_mode=False,
     enabled_pillars=None,
     trajectories_by_event_id=None,
+    tracked_ids=None,
 ):
     """Complete all eligible evaluations; propagate infrastructure failures to the coordinator."""
-    events = [
-        ctx
-        for ctx in events_for_pillars
-        if _is_pillar_competition_in_scope(ctx.competition.competition_id)
-    ]
+    events = events_for_pillars if isinstance(events_for_pillars, (list, tuple)) else list(events_for_pillars)
     if not events:
         return
     processor = EventPillarProcessor(
         debug_mode=debug_mode,
-        enabled_pillars=(
-            Config.PILLAR_PIPELINE_ENABLED_PILLARS
-            if enabled_pillars is None
-            else enabled_pillars
-        ),
+        enabled_pillars=enabled_pillars,
+        tracked_ids=tracked_ids,
     )
 
     def execute(context):

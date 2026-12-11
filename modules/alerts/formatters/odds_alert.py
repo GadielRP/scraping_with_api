@@ -17,7 +17,9 @@ ODDS_ALERT_ENABLED = True
 ALLOWED_ODDS_ALERT_MINUTES = {30, 5}
 
 
-def send_odds_alert(event_data: dict, minutes_until_start: int | None = None) -> bool:
+def send_odds_alert(
+    event_data: dict, minutes_until_start: int | None = None, *, tracked_competition: bool | None = None,
+) -> bool:
     """Read committed quotes, apply alert eligibility, render and dispatch."""
     if not ODDS_ALERT_ENABLED or minutes_until_start not in ALLOWED_ODDS_ALERT_MINUTES:
         return False
@@ -25,11 +27,12 @@ def send_odds_alert(event_data: dict, minutes_until_start: int | None = None) ->
         result = MarketOddsReadRepository().get_market_odds_state(event_data["id"])
         if not result.markets or result.has_blocking_diagnostics:
             return False
-        if (len(result.markets) == 1
-                and result.markets[0].canonical_market_key == "1x2_full_time"
-                and not is_tracked_competition(event_data.get("competition_id"))):
-            EventRepository.mark_event_as_alerted(event_data["id"])
-            return False
+        if len(result.markets) == 1 and result.markets[0].canonical_market_key == "1x2_full_time":
+            if tracked_competition is None:
+                tracked_competition = is_tracked_competition(event_data.get("competition_id"))
+            if not tracked_competition:
+                EventRepository.mark_event_as_alerted(event_data["id"])
+                return False
         message = create_odds_alert_message(event_data, result.markets, minutes_until_start)
         if not pre_start_notifier.telegram_enabled:
             return False

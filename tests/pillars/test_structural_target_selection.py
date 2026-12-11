@@ -79,7 +79,6 @@ def _event_context() -> EventContext:
         participants_label="Home vs Away",
         round="regular_season",
     )
-    event.odds_trajectory = []
     return event
 
 
@@ -102,7 +101,7 @@ def _run_pipeline(monkeypatch, selection_spy=None, mining_service=None, debug_mo
     monkeypatch.setattr(
         pillar_pipeline,
         "_is_pillar_competition_in_scope",
-        lambda _competition_id: True,
+        lambda *_: True,
     )
     monkeypatch.setattr(
         pillar_pipeline,
@@ -199,7 +198,7 @@ def test_execution_error_keeps_common_ft_and_configuration_skips(monkeypatch):
     from tests.pillars.test_market_evaluation import quotes, FT_OT, START
 
     monkeypatch.setattr(
-        pillar_pipeline, "_is_pillar_competition_in_scope", lambda _: True
+        pillar_pipeline, "_is_pillar_competition_in_scope", lambda *_: True
     )
 
     def fail(**kwargs):
@@ -208,7 +207,7 @@ def test_execution_error_keeps_common_ft_and_configuration_skips(monkeypatch):
     monkeypatch.setattr(pillar_pipeline, "calculate_pillar_2", fail)
     context = _event_context()
     context.starts_at = START
-    context.odds_trajectory = [
+    trajectory = [
         {**r, "event_id": 4004} for r in quotes("Home/Away", FT_OT)
     ]
     processor = pillar_pipeline.EventPillarProcessor(enabled_pillars={
@@ -219,7 +218,7 @@ def test_execution_error_keeps_common_ft_and_configuration_skips(monkeypatch):
             "pillar_5": False,
         },
     )
-    result = processor.process_event(context)
+    result = processor.process_event(context, trajectory_points=trajectory)
     assert result["pillar_2"]["status"] == "ERROR"
     assert result["pillar_2"]["selected_full_time_period"] == FT_OT
     assert all(result[f"pillar_{p}"]["status"] == "SKIPPED" for p in (3, 4, 5))
@@ -227,7 +226,7 @@ def test_execution_error_keeps_common_ft_and_configuration_skips(monkeypatch):
 
 def test_pipeline_groups_debug_snapshots_using_loaded_sport_and_competition(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(pillar_pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pillar_pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
 
     event = _event_context()
     event.sport = "Ice hockey"
@@ -253,7 +252,7 @@ def test_pre_start_sends_berth_report_only_in_debug(monkeypatch, debug_mode, has
     monkeypatch.setenv("PERSONAL_CHAT_ID", "personal-test-chat")
     monkeypatch.setattr(telegram_report.Config, "TELEGRAM_BOT_TOKEN", "test-token")
     monkeypatch.setattr(telegram_report, "send_telegram_message", lambda message, chat: telegram.append((message, chat)))
-    monkeypatch.setattr(pillar_pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pillar_pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     monkeypatch.setattr(pillar_pipeline, "_save_pillar_debug_snapshots", lambda **_: None)
 
     event = _event_context()

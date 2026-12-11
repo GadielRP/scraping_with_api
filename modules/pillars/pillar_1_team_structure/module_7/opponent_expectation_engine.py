@@ -11,6 +11,7 @@ import logging
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from modules.competition.rule_terms import RankingIssue, RankingStatus
 from modules.pillars.common import (
     ModuleComponentResult,
     ModuleResult,
@@ -23,6 +24,16 @@ from modules.pillars.score_series import extract_score_for_against
 logger = logging.getLogger(__name__)
 
 _INITIAL_SEASON_GAMES_TO_SKIP = 1
+
+_PENDING_TIEBREAK_REASONS = frozenset({
+    RankingIssue.OFFICIAL_DECIDER_REQUIRED,
+    RankingIssue.OFFICIAL_DRAW_PENDING,
+    RankingIssue.OFFICIAL_RESOLUTION_PENDING,
+    RankingIssue.OFFICIAL_TIEBREAK_PENDING,
+    RankingIssue.OFFICIAL_TIEBREAK_UNRESOLVED,
+    RankingIssue.PLAYOFF_MATCH_PENDING,
+    RankingIssue.UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE,
+})
 
 _ROE_WEIGHT = 0.60
 _GDOE_WEIGHT = 0.40
@@ -258,6 +269,15 @@ def _filter_initial_season_games(
     return filtered_results, filtered_out_games
 
 
+def _historical_opponent_standing(game: Dict[str, Any]) -> Dict[str, Any]:
+    standing = game.get("opponent_standing")
+    kickoff = _extract_timestamp_value(game)
+    if (isinstance(standing, dict) and kickoff is not None
+            and _coerce_float(game.get("standings_as_of_timestamp")) == kickoff):
+        return standing
+    return {}
+
+
 def _extract_opponent_rank(
     game: Dict[str, Any],
     max_rank: Optional[int] = None,
@@ -269,15 +289,8 @@ def _extract_opponent_rank(
     if max_rank is None or max_rank <= 1:
         return None, None
 
-    opponent_standing = game.get("opponent_standing")
-    game_timestamp = _extract_timestamp_value(game)
-    snapshot_timestamp = _coerce_float(game.get("standings_as_of_timestamp"))
-    if (
-        isinstance(opponent_standing, dict)
-        and opponent_standing.get("ranking_status") != "UNRESOLVED"
-        and game_timestamp is not None
-        and snapshot_timestamp == game_timestamp
-    ):
+    opponent_standing = _historical_opponent_standing(game)
+    if opponent_standing.get("league_ranking_status") != RankingStatus.UNRESOLVED:
         rank = _coerce_int(opponent_standing.get("league_position"))
         if rank is not None and 1 <= rank <= max_rank:
             if debug_mode:
@@ -353,11 +366,14 @@ def _classify_m7_strength(edge: float) -> str:
 
 
 def _skipped_game(index: int, team_label: str, reason: str, game: Any) -> Dict[str, Any]:
-    opponent_name = _extract_opponent_name(game) if isinstance(game, dict) else None
+    record = game if isinstance(game, dict) else {}
     return {
         "index": index,
         "team_label": team_label,
-        "opponent_name": opponent_name,
+        "opponent_name": _extract_opponent_name(record) if record else None,
+        "event_id": record.get("event_id"),
+        "game_timestamp": _extract_timestamp_value(record),
+        "standings_as_of_timestamp": record.get("standings_as_of_timestamp"),
         "reason": reason,
     }
 
@@ -402,8 +418,19 @@ def _build_team_context_series(
             game, max_rank, team_label, index + 1, debug_mode
         )
         if opponent_rank is None:
-            standing = game.get("opponent_standing") or {}
-            reason = standing.get("ranking_reason") or "NO_VALID_HISTORICAL_RANK"
+            historical = _historical_opponent_standing(game)
+            global_reason = historical.get("league_ranking_reason")
+            if (historical.get("league_ranking_status") == RankingStatus.UNRESOLVED
+                    and historical.get("league_position") is None and isinstance(global_reason, str)
+                    and global_reason in _PENDING_TIEBREAK_REASONS):
+                skipped_games.append(_skipped_game(index, team_label, global_reason, game))
+                if debug_mode:
+                    _debug_line("    -> Omitido: desempate global pendiente (%s)", global_reason)
+                continue
+
+            standing = game.get("opponent_standing")
+            reason = (standing.get("league_ranking_reason", standing.get("ranking_reason"))
+                      if isinstance(standing, dict) else None) or "NO_VALID_HISTORICAL_RANK"
             message = (
                 f"M7 aborted: missing historical opponent rank; event_id={game.get('event_id')} "
                 f"team={team_label} opponent={opp_name} game_date={_format_timestamp(ts)} "

@@ -85,10 +85,7 @@ class EventContext:
     country: Optional[str] = None
     round: Optional[str] = None
     observations: list[dict] = field(default_factory=list)
-    odds_trajectory: list[dict] = field(default_factory=list)
-    odds_trajectory_context: Optional[Any] = None
     streak_analysis: Optional[Any] = None
-    should_send_streak_alert: bool = False
     dual_report: Optional[Any] = None
     success: bool = True
     alert_sent: bool = False
@@ -121,12 +118,25 @@ def _clean_text(value) -> Optional[str]:
     return normalized or None
 
 
+def _build_participant_context(participant, name: str) -> ParticipantContext:
+    return ParticipantContext(
+        participant_id=participant.participant_id,
+        source=participant.source,
+        source_participant_id=participant.source_participant_id,
+        name=name,
+        slug=participant.slug,
+        short_name=participant.short_name,
+        code_name=participant.code_name,
+        created_at=participant.created_at,
+        updated_at=participant.updated_at,
+    )
+
+
 def build_event_context(
     event_obj,
     minutes_until_start: Optional[int] = None,
     metadata_snapshot: Optional[dict] = None,
     observations: Optional[list[dict]] = None,
-    odds_trajectory: Optional[list[dict]] = None,
     success: bool = True,
 ) -> Optional[EventContext]:
     """Build the EventContext of an event whose normalized relations are loaded.
@@ -162,30 +172,6 @@ def build_event_context(
         )
         return None
 
-    home = ParticipantContext(
-        participant_id=home_participant.participant_id,
-        source=home_participant.source,
-        source_participant_id=home_participant.source_participant_id,
-        name=home_name,
-        slug=home_participant.slug,
-        short_name=home_participant.short_name,
-        code_name=home_participant.code_name,
-        created_at=home_participant.created_at,
-        updated_at=home_participant.updated_at,
-    )
-    away = ParticipantContext(
-        participant_id=away_participant.participant_id,
-        source=away_participant.source,
-        source_participant_id=away_participant.source_participant_id,
-        name=away_name,
-        slug=away_participant.slug,
-        short_name=away_participant.short_name,
-        code_name=away_participant.code_name,
-        created_at=away_participant.created_at,
-        updated_at=away_participant.updated_at,
-    )
-    competition = build_competition_context(competition_ref, raw_metadata)
-
     return EventContext(
         event_id=getattr(event_obj, "id", 0),
         custom_id=getattr(event_obj, "custom_id", None),
@@ -200,12 +186,11 @@ def build_event_context(
         starts_at=as_utc(starts_at, field_name="event_context.starts_at"),
         minutes_until_start=minutes_until_start,
         discovery_source=getattr(event_obj, "discovery_source", None),
-        home=home,
-        away=away,
-        competition=competition,
+        home=_build_participant_context(home_participant, home_name),
+        away=_build_participant_context(away_participant, away_name),
+        competition=build_competition_context(competition_ref, raw_metadata),
         participants_label=f"{home_name} vs {away_name}",
         observations=observations or [],
-        odds_trajectory=odds_trajectory or [],
         success=success,
         alert_sent=bool(getattr(event_obj, "alert_sent", False)),
         created_at=getattr(event_obj, "created_at", None),

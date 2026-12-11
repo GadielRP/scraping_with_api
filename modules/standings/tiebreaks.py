@@ -187,7 +187,7 @@ def mlb_tiebreak(names, records, *, closing=True):
     """Two-/three-/four-club orders; the All-Star-break step belongs to the closing projection."""
     def criteria(tied):
         if len(tied) > 4:
-            yield _unavailable("UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE")
+            yield _unavailable(RankingIssue.UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE)
             return
         if any(not get_team_group(team, GroupingMethod.MLB_DIVISION) or not get_team_group(team, GroupingMethod.MLB_LEAGUE) for team in tied):
             yield _comparison(tied, lambda team: records.percentage(team, tied))

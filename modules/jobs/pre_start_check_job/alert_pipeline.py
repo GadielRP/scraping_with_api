@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Tuple
+from typing import Optional
 
 from infrastructure.persistence.repositories.market.market_odds_read_repository import MarketOddsReadRepository
 from infrastructure.settings import Config
@@ -17,8 +17,10 @@ from modules.alerts.telegram_notifier import pre_start_notifier
 from modules.alerts.formatters.matchup_streak_alert import send_matchup_streak_alerts
 from modules.alerts.formatters.odds_alert import send_odds_alert
 from modules.alerts.dual_process.run_dual_process import prediction_engine
+from modules.alerts.matchup_streak_analysis import MatchupStreakContext
 from modules.competition.tracked_competitions import is_tracked_competition
-from modules.pillars.context import EventContext, build_event_context
+from modules.pillars.context import EventContext
+from modules.pillars.streak_analysis_resolver import resolve_matchup_streak_analysis
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +34,13 @@ class EventAlertProcessor:
         op_event_states: Optional[dict] = None,
         op_event_ids: Optional[set] = None,
         debug_mode: Optional[bool] = False,
+        tracked_ids: set[int] | None = None,
     ):
         self.event_repo = event_repo
         self.op_event_states = op_event_states
         self.op_event_ids = op_event_ids
         self.debug_mode = debug_mode
+        self.tracked_ids = tracked_ids
 
     def process_event(self, event_context: EventContext) -> None:
         """
@@ -59,7 +63,7 @@ class EventAlertProcessor:
         discovery_source = event_context.discovery_source
 
         # Centralized 'Gating' Logic (Calculate once, reuse everywhere)
-        tracked_competition = is_tracked_competition(competition_id)
+        tracked_competition = is_tracked_competition(competition_id, within=self.tracked_ids)
         is_selected_source = discovery_source in Config.DISCOVERY_SOURCES_FOR_ALERTS
 
         # 1. Synchronization (Wait for external data providers if necessary)
@@ -67,9 +71,8 @@ class EventAlertProcessor:
 
         # 2. Evaluation (Perform analysis and generate prediction reports)
         streak_analysis = None
-        should_send_streak = False
         if is_selected_source:
-            streak_analysis, should_send_streak = self._ensure_matchup_streak_analysis(event_context)
+            streak_analysis = resolve_matchup_streak_analysis(event_context, debug_mode=self.debug_mode)
         else:
             logger.info(
                 "🚫 Skipping streak analysis for event %s (%s): discovery_source=%r not in DISCOVERY_SOURCES_FOR_ALERTS (%s)",
@@ -80,6 +83,7 @@ class EventAlertProcessor:
             )
 
         dual_report = self._ensure_dual_process_evaluation(
+            event_obj,
             event_context,
             tracked_competition,
             is_selected_source,
@@ -93,8 +97,8 @@ class EventAlertProcessor:
             season_id=season_id,
             minutes_until_start=minutes_until_start,
             odds_ready=odds_ready,
+            tracked_competition=tracked_competition,
             streak_analysis=streak_analysis,
-            should_send_streak=should_send_streak,
             dual_report=dual_report,
         )
 
@@ -173,25 +177,9 @@ class EventAlertProcessor:
 
         return True
 
-    def _ensure_matchup_streak_analysis(
-        self, event_context: EventContext
-    ) -> Tuple[Optional[dict], bool]:
-        """Builds or retrieves matchup streak analysis.
-
-        Delegates to the shared ``resolve_matchup_streak_analysis`` helper
-        so that pillar_pipeline can reuse the same construction logic.
-        """
-        from modules.pillars.streak_analysis_resolver import (
-            resolve_matchup_streak_analysis,
-        )
-
-        return resolve_matchup_streak_analysis(
-            event_context=event_context,
-            debug_mode=self.debug_mode,
-        )
-
     def _ensure_dual_process_evaluation(
         self,
+        event_obj,
         event_context: EventContext,
         tracked_competition: bool,
         is_selected_source: bool,
@@ -202,11 +190,6 @@ class EventAlertProcessor:
         if dual_report is not None:
             return dual_report
 
-        event_obj = (
-            self.event_repo.get_event_by_id(event_context.event_id)
-            if self.event_repo is not None
-            else None
-        )
         if (
             (is_selected_source or tracked_competition)
             and minutes_until_start is not None
@@ -233,8 +216,8 @@ class EventAlertProcessor:
         season_id,
         minutes_until_start: Optional[int],
         odds_ready: bool,
-        streak_analysis: Optional[dict],
-        should_send_streak: bool,
+        tracked_competition: bool,
+        streak_analysis: Optional[MatchupStreakContext],
         dual_report: Optional[dict],
     ) -> None:
         """Sends the appropriate alerts to the notifier."""
@@ -251,10 +234,14 @@ class EventAlertProcessor:
                 "season_id": season_id,
                 "competition_id": event_context.competition.competition_id,
             }
-            send_odds_alert(event_data_for_odds, minutes_until_start)
+            send_odds_alert(event_data_for_odds, minutes_until_start, tracked_competition=tracked_competition)
 
         # 2. Matchup Streak Alerts
-        if streak_analysis and should_send_streak:
+        if streak_analysis and (
+            streak_analysis.h2h_matchup_matches_analyzed
+            or streak_analysis.home_team_results
+            or streak_analysis.away_team_results
+        ):
             send_matchup_streak_alerts(
                 pre_start_notifier,
                 [streak_analysis],
@@ -290,6 +277,7 @@ def evaluate_and_dispatch_alerts_batch(
     op_event_states=None,
     op_event_ids=None,
     debug_mode=False,
+    tracked_ids=None,
 ):
     """Entry point to evaluate and dispatch alerts for a batch of events."""
     if not events_for_alerts:
@@ -304,6 +292,7 @@ def evaluate_and_dispatch_alerts_batch(
         op_event_states=op_event_states,
         op_event_ids=op_event_ids,
         debug_mode=debug_mode,
+        tracked_ids=tracked_ids,
     )
 
     max_workers = min(Config.ALERT_PIPELINE_WORKERS, len(events_for_alerts))

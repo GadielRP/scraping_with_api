@@ -746,13 +746,13 @@ def test_pipeline_captures_allocation_after_standings_and_before_calculation(ses
     manager.create_tables()
     monkeypatch.setattr(pipeline, "db_manager", manager)
     monkeypatch.setattr(pillar_mining_repository, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     standings = table()
     event = replace(_configured_event("laliga"), season_year=2026, starts_at=NOW + timedelta(minutes=5),
                     round="regular_season", success=True)
-    monkeypatch.setattr(pipeline, "resolve_matchup_streak_analysis",
-                        lambda *_args, **_kwargs: (SimpleNamespace(current_standings=standings,
-                                                  to_dict=lambda: {"current_standings": standings}), False))
+    event.streak_analysis = SimpleNamespace(current_standings=standings,
+                                           to_dict=lambda: {"current_standings": standings})
+    monkeypatch.setattr(pipeline, "resolve_matchup_streak_analysis", lambda context, **_: context.streak_analysis)
     processor = pipeline.EventPillarProcessor(enabled_pillars={f"pillar_{n}": n == 1 for n in range(1, 6)})
     original_calculate = processor._calculate_p1
     def calculate(*args):

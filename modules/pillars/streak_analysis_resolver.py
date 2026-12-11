@@ -10,7 +10,6 @@ from infrastructure.settings import Config
 from modules.alerts.matchup_streak_analysis import (
     MatchupStreakContext,
     build_matchup_streak_context,
-    should_send_streak_alert,
 )
 from modules.pillars.context import EventContext
 from modules.sofascore import api_client
@@ -53,11 +52,11 @@ def _normalized_context_is_complete(event_context: EventContext) -> Tuple[bool, 
 def resolve_matchup_streak_analysis(
     event_context: EventContext,
     debug_mode: bool = False,
-) -> Tuple[Optional[MatchupStreakContext], bool]:
+) -> Optional[MatchupStreakContext]:
     """Build or retrieve a strict ``MatchupStreakContext`` for *event_context*."""
     if event_context is None:
         logger.warning("missing_normalized_context_field: event_context is None")
-        return None, False
+        return None
 
     event_id = getattr(event_context, "event_id", None)
     custom_id = getattr(event_context, "custom_id", None)
@@ -65,18 +64,16 @@ def resolve_matchup_streak_analysis(
     effective_season_id = getattr(event_context, "season_id", None)
 
     streak_analysis = getattr(event_context, "streak_analysis", None)
-    should_send = getattr(event_context, "should_send_streak_alert", False)
-
     if streak_analysis is not None:
         logger.info(
             "Reusing precomputed streak analysis for event %s",
             event_id,
         )
-        return streak_analysis, should_send
+        return streak_analysis
 
     if minutes != 5 or not custom_id:
         logger.info(f"🚫 Skipping streak analysis for event {event_id} with {minutes} minutes until start")
-        return None, False
+        return None
 
     is_complete, missing = _normalized_context_is_complete(event_context)
     if not is_complete:
@@ -89,7 +86,7 @@ def resolve_matchup_streak_analysis(
             event_id,
             ",".join(missing),
         )
-        return None, False
+        return None
 
     try:
         matchup_response = api_client.get_h2h_events_for_event(custom_id)
@@ -157,13 +154,9 @@ def resolve_matchup_streak_analysis(
             event_odds=dual_process_odds,
             debug_mode=debug_mode,
         )
-        should_send = bool(
-            streak_analysis and should_send_streak_alert(streak_analysis, event_context)
-        )
         event_context.streak_analysis = streak_analysis
-        event_context.should_send_streak_alert = should_send
     except Exception as exc:
         logger.error("Error generating matchup streak analysis for event %s: %s", event_id, exc)
-        return None, False
+        return None
 
-    return streak_analysis, should_send
+    return streak_analysis

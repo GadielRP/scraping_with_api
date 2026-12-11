@@ -225,7 +225,7 @@ def pipeline_context():
     from tests.pillars.test_structural_target_selection import _event_context
 
     context = _event_context()
-    context.event_id, context.starts_at, context.odds_trajectory = 900, START, quotes()
+    context.event_id, context.starts_at = 900, START
     return context
 
 
@@ -239,10 +239,10 @@ def test_pipeline_freezes_six_scopes_and_sample_before_cutoff(manager, monkeypat
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
     monkeypatch.setattr(pillar_mining_repository, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     context = pipeline_context()
     processor = pipeline.EventPillarProcessor(enabled_pillars={"pillar_1": False})
-    output = processor.process_event(context)
+    output = processor.process_event(context, trajectory_points=quotes())
     stored = PillarMiningRepository.get_evaluation(output["evaluation_id"])
     assert len(stored["pillars"]) == 6
     assert output["pillar_5"]["status"] == "ACTIVE"
@@ -271,7 +271,7 @@ def test_pipeline_storage_failure_propagates_and_rolls_back_everything(
     from infrastructure.persistence.models import PillarEvaluation
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
 
     class FailingWriter(PillarMiningRepository):
         @classmethod
@@ -288,7 +288,7 @@ def test_pipeline_storage_failure_propagates_and_rolls_back_everything(
         ),
     )
     with pytest.raises(RuntimeError, match="write failed"):
-        processor.process_event(pipeline_context())
+        processor.process_event(pipeline_context(), trajectory_points=quotes())
     with manager.get_session() as session:
         assert session.query(PillarEvaluation).count() == 0
         assert session.query(PillarMiningRun).count() == 0
@@ -301,13 +301,13 @@ def test_sample_capture_failure_propagates_before_scoring(manager, monkeypatch):
     from modules.pillars.pillar_5.ports import MemorySamplePersistenceError
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     with manager.get_session() as session:
         session.execute(text("DROP TABLE p5_memory_sample_members"))
 
     processor = pipeline.EventPillarProcessor(enabled_pillars={"pillar_1": False})
     with pytest.raises(MemorySamplePersistenceError, match="sample capture failed"):
-        processor.process_event(pipeline_context())
+        processor.process_event(pipeline_context(), trajectory_points=quotes())
 
     with manager.get_session() as session:
         assert session.query(PillarEvaluation).count() == 0
@@ -322,19 +322,18 @@ def test_p1_missing_inputs_and_early_abort_are_preserved(manager, monkeypatch):
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
     monkeypatch.setattr(pillar_mining_repository, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     monkeypatch.setattr(
         pipeline,
         "resolve_matchup_streak_analysis",
-        lambda *args, **kwargs: (None, False),
+        lambda *args, **kwargs: None,
     )
     processor = pipeline.EventPillarProcessor(enabled_pillars={"pillar_5": False})
     first = processor.process_event(pipeline_context())
     assert first["pillar_1"]["reason"] == "MISSING_INPUT"
     context = pipeline_context()
-    monkeypatch.setattr(
-        pipeline, "resolve_matchup_streak_analysis", lambda *args, **kwargs: ({}, False)
-    )
+    context.streak_analysis = {}
+    monkeypatch.setattr(pipeline, "resolve_matchup_streak_analysis", lambda context, **_: context.streak_analysis)
 
     def abort(*args, **kwargs):
         record_calculation(
@@ -365,12 +364,13 @@ def test_pipeline_preserves_existing_inputs_without_id_exclusions(manager, monke
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
     monkeypatch.setattr(pillar_mining_repository, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     context = pipeline_context()
-    context.odds_trajectory[0]["snapshot_id"] = 0
+    trajectory = quotes()
+    trajectory[0]["snapshot_id"] = 0
     output = pipeline.EventPillarProcessor(
         enabled_pillars={"pillar_1": False}
-    ).process_event(context)
+    ).process_event(context, trajectory_points=trajectory)
     stored = PillarMiningRepository.get_evaluation(output["evaluation_id"])
     assert len(stored["inputs"]["odds_observations"]) == 3
     assert stored["inputs"]["odds_observations"][0]["snapshot_id"] == 0
@@ -390,13 +390,14 @@ def test_persisted_p4_reuses_one_tick_with_distinct_checkpoint_times(
 
     monkeypatch.setattr(pipeline, "db_manager", manager)
     monkeypatch.setattr(pillar_mining_repository, "db_manager", manager)
-    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda _: True)
+    monkeypatch.setattr(pipeline, "_is_pillar_competition_in_scope", lambda *_: True)
     context = pipeline_context()
-    for row in context.odds_trajectory:
+    trajectory = quotes()
+    for row in trajectory:
         row["source_collected_at"] = START - timedelta(minutes=36)
     result = pipeline.EventPillarProcessor(
         enabled_pillars={"pillar_1": False}
-    ).process_event(context)
+    ).process_event(context, trajectory_points=trajectory)
     stored = PillarMiningRepository.get_evaluation(result["evaluation_id"])
     p4 = next(
         p

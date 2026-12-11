@@ -102,11 +102,9 @@ def test_pillar_batch_releases_trajectory_map_entry_before_processing(monkeypatc
 def test_pillar_pipeline_uses_configured_individual_toggles(monkeypatch):
     captured = {}
 
-    class CapturingProcessor:
-        def __init__(self, *, enabled_pillars, **_kwargs):
-            captured["enabled_pillars"] = enabled_pillars
-
+    class CapturingProcessor(pillar_pipeline.EventPillarProcessor):
         def process_event(self, payload, trajectory_points=None):
+            captured["enabled_pillars"] = self.enabled_pillars
             captured.setdefault("processed", []).append(payload.event_id)
 
     monkeypatch.setattr(Config, "FILTER_PIPELINES_BY_TRACKED_COMPETITIONS", False)
@@ -141,7 +139,7 @@ def test_pillar_pipeline_uses_configured_individual_toggles(monkeypatch):
 
 def test_pillar_pipeline_skips_untracked_competition_before_pillar_flow(monkeypatch):
     monkeypatch.setattr(Config, "FILTER_PIPELINES_BY_TRACKED_COMPETITIONS", True)
-    monkeypatch.setattr(pillar_pipeline, "is_tracked_competition", lambda _: False)
+    monkeypatch.setattr(pillar_pipeline, "is_tracked_competition", lambda *_, **__: False)
     processor = pillar_pipeline.EventPillarProcessor()
     assert processor.process_event(event_context(999, 999)) is None
 
@@ -149,26 +147,24 @@ def test_pillar_pipeline_skips_untracked_competition_before_pillar_flow(monkeypa
 def test_pillar_pipeline_batch_filters_untracked_competitions(monkeypatch):
     processed = []
     monkeypatch.setattr(Config, "FILTER_PIPELINES_BY_TRACKED_COMPETITIONS", True)
-    monkeypatch.setattr(
-        pillar_pipeline,
-        "is_tracked_competition",
-        lambda competition_id: competition_id == 145,
-    )
     monkeypatch.setattr(Config, "PILLAR_PIPELINE_WORKERS", 1)
     monkeypatch.setattr(Config, "PILLAR_PIPELINE_EXECUTION_MOMENTS", [])
-    monkeypatch.setattr(
-        pillar_pipeline.EventPillarProcessor,
-        "process_event",
-        lambda self, payload, trajectory_points=None: processed.append(
-            payload.event_id
-        ),
-    )
+    process_event = pillar_pipeline.EventPillarProcessor.process_event
+
+    def process(self, context, trajectory_points=None):
+        if context.competition.competition_id == 145:
+            processed.append(context.event_id)
+        else:
+            assert process_event(self, context, trajectory_points=trajectory_points) is None
+
+    monkeypatch.setattr(pillar_pipeline.EventPillarProcessor, "process_event", process)
 
     pillar_pipeline.evaluate_and_calculate_pillars_batch(
         [
             event_context(1),
             event_context(2, 999),
         ],
+        tracked_ids={145},
     )
 
     assert processed == [1]

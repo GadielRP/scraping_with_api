@@ -518,13 +518,8 @@ class Config:
     # Max seconds an odds alert thread will wait for OddsPortal scraping to finish for a specific event
     # before proceeding without the OddsPortal section.
     ODDSPORTAL_ALERT_WAIT_TIMEOUT = int(os.getenv('ODDSPORTAL_ALERT_WAIT_TIMEOUT', '180'))    
-    # Smart Alert Filtering Configuration
-    # Minimum number of past results required for at least one team to send streak alerts
-    STREAK_ALERT_MIN_RESULTS = int(os.getenv('STREAK_ALERT_MIN_RESULTS', '15'))
-
-    # Matchup streak standings grouping toggle.
-    # True keeps natural conference/league grouping when available.
-    # False forces league-wide standings.
+    # Require 10% regular-season completion for pre-start alerts and pillars.
+    ENABLE_PRE_START_SEASON_COMPLETION_GATE = _parse_env_bool('ENABLE_PRE_START_SEASON_COMPLETION_GATE', True)
 
     # Canonical sport IDs; provider endpoint slugs are resolved by each adapter.
     SUPPORTED_SPORTS = _parse_env_list(

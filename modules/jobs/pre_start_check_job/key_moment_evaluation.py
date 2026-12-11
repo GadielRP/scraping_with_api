@@ -5,7 +5,6 @@ from __future__ import annotations
 from shared.execution_context import WorkDeferred, check_execution_budget
 
 import logging
-import pprint
 
 from infrastructure.persistence.repositories import (
     OddsTrajectoryLoadError,
@@ -13,7 +12,7 @@ from infrastructure.persistence.repositories import (
     OddsTrajectoryRepository,
 )
 from infrastructure.settings import Config
-from modules.competition.tracked_competitions import is_tracked_competition
+from modules.competition.tracked_competitions import is_tracked_competition, tracked_competition_ids
 from modules.jobs.pre_start_check_job.alert_pipeline import (
     evaluate_and_dispatch_alerts_batch,
 )
@@ -22,119 +21,43 @@ from modules.jobs.pre_start_check_job.oddsportal_worker import OddsPortalScrapeC
 from modules.jobs.pre_start_check_job.pillar_pipeline import (
     evaluate_and_calculate_pillars_batch,
 )
-from modules.jobs.pre_start_check_job.timing import minutes_until_start
+from modules.jobs.pre_start_check_job.season_eligibility import meets_minimum_season_completion
 from modules.pillars.context import EventContext, build_event_context
+from modules.pillars.pillar_1_team_structure.competition_context_resolver import (
+    resolve_p1_competition_context,
+)
 from modules.sofascore import api_client
 from modules.sports.catalog import is_supported_sport_name
+from shared.temporal import utc_now
 
 logger = logging.getLogger(__name__)
 
 
-def _hydrate_missing_tennis_metadata(
-    runtime,
-    candidates: list[dict],
-    key_moments: list[int],
-) -> None:
-    """Prefetch SofaScore /event snapshots for tennis candidates missing them.
+def _tennis_metadata_snapshot(candidate: dict) -> dict | None:
+    if candidate.get("metadata_snapshot") is not None:
+        return candidate["metadata_snapshot"]
+    if candidate.get("event_data", {}).get("sport") not in {"Tennis", "Tennis Doubles"}:
+        return None
 
-    This is NOT EventContext construction. It only fills
-    ``candidate["metadata_snapshot"]`` so ``build_event_context`` can later
-    resolve tennis participant/competition IDs when DB relations are incomplete.
-    """
-    logger.info(
-        "🎾 START tennis event-snapshot prefetch "
-        "(candidates=%s key_moments=%s)",
-        len(candidates),
-        key_moments,
-    )
-    skipped_by_filters = 0
-    already_had_snapshot = 0
-    fetch_attempted = 0
-    fetch_succeeded = 0
-    fetch_failed = 0
-    missing_sofascore_id = 0
-
-    for candidate in candidates:
-        check_execution_budget()
-        if candidate.get("metadata_snapshot") is not None:
-            already_had_snapshot += 1
-            continue
-        if candidate.get("minutes_until_start") not in key_moments:
-            continue
-
-        event_data = candidate.get("event_data", {})
-        if event_data.get("sport") not in {"Tennis", "Tennis Doubles"}:
-            continue
-
-        event_id = candidate.get("event_id")
-        event_obj = runtime.event_repo.get_event_by_id(event_id)
-        if event_obj is not None:
-            # Cache the loaded event so _build_evaluation_payloads can reuse
-            # it instead of repeating the same joined query.
-            candidate["event_obj"] = event_obj
-        if not event_obj or not event_obj.round:
-            continue
-
-        # Mirror the _build_evaluation_payloads filters so we don't spend an
-        # API call on events that evaluation will drop anyway.
-        if (
-            event_obj.round != "regular_season"
-            or not is_supported_sport_name(event_obj.sport)
-            or event_obj.id in runtime.recently_rescheduled
-        ):
-            skipped_by_filters += 1
-            continue
-
-        sofascore_event_id = candidate.get("sofascore_event_id")
-        if sofascore_event_id is None:
-            missing_sofascore_id += 1
-            logger.warning(
-                "No sofascore_event_id for event %s, skipping metadata snapshot",
-                event_id,
-            )
-            continue
-
-        try:
-            logger.info(
-                "Fetching SofaScore /event snapshot for tennis event %s "
-                "(used later by EventContext build)",
-                event_id,
-            )
-            fetch_attempted += 1
-            _, metadata_snapshot = api_client.get_event_results(
-                sofascore_event_id,
-                update_time=False,
-                return_snapshot=True,
-                current_start_time=candidate.get("original_start_time"),
-                minutes_until_start=candidate.get("minutes_until_start", 0),
-            )
-            if metadata_snapshot:
-                candidate["metadata_snapshot"] = metadata_snapshot
-                fetch_succeeded += 1
-            else:
-                fetch_failed += 1
-        except WorkDeferred:
-            raise
-        except Exception as exc:
-            fetch_failed += 1
-            logger.warning(
-                "Failed to fetch metadata snapshot for event %s during "
-                "tennis event-snapshot prefetch: %s",
-                event_id,
-                exc,
-            )
-
-    logger.info(
-        "🎾 END tennis event-snapshot prefetch "
-        "(already_had_snapshot=%s skipped_by_filters=%s missing_sofascore_id=%s "
-        "fetch_attempted=%s fetch_succeeded=%s fetch_failed=%s)",
-        already_had_snapshot,
-        skipped_by_filters,
-        missing_sofascore_id,
-        fetch_attempted,
-        fetch_succeeded,
-        fetch_failed,
-    )
+    event_id = candidate["event_id"]
+    source_id = candidate.get("sofascore_event_id")
+    if source_id is None:
+        logger.warning("No sofascore_event_id for event %s, skipping metadata snapshot", event_id)
+        return None
+    try:
+        _, snapshot = api_client.get_event_results(
+            source_id,
+            update_time=False,
+            return_snapshot=True,
+            current_start_time=candidate.get("original_start_time"),
+            minutes_until_start=candidate.get("minutes_until_start", 0),
+        )
+        return snapshot
+    except WorkDeferred:
+        raise
+    except Exception as exc:
+        logger.warning("Failed to fetch metadata snapshot for tennis event %s: %s", event_id, exc)
+        return None
 
 
 def _load_trajectory_payloads(
@@ -164,51 +87,42 @@ def _load_trajectory_payloads(
 
 def _build_evaluation_payloads(
     runtime,
-    event_plan: PreStartEventPlan,
-    key_event_ids: set[int],
+    candidates: list[dict],
 ) -> list[EventContext]:
-    """Build event contexts; P1 resolves the shared sporting profile before history.
-    """
+    """Build the eligible contexts shared by both pre-start pipelines."""
     # --- Phase 1: EventContext construction ---
     logger.info(
         "🧩 START EventContext construction "
-        "(key_moment_events=%s candidates=%s)",
-        len(key_event_ids),
-        len(event_plan.candidates),
+        "(key_moment_events=%s)",
+        len(candidates),
     )
-    prepared: list[dict] = []
+    contexts: list[EventContext] = []
+    evaluation_as_of = utc_now()
     skipped_unsupported_or_rescheduled = 0
     skipped_context_build = 0
     skipped_non_regular = 0
+    skipped_early_season = 0
 
-    for candidate in event_plan.candidates:
+    season_ratios = {}
+    for candidate in candidates:
         check_execution_budget()
         event_id = candidate["event_id"]
-        if event_id not in key_event_ids:
-            continue
 
-        # Reuse the event loaded during tennis snapshot prefetch when
-        # available; otherwise load it once here.
-        event_obj = candidate.get("event_obj")
-        if event_obj is None:
-            event_obj = runtime.event_repo.get_event_by_id(event_id)
-        if not event_obj or not is_supported_sport_name(event_obj.sport):
+        event_obj = runtime.event_repo.get_event_by_id(event_id)
+        if (not event_obj or not is_supported_sport_name(event_obj.sport)
+                or event_obj.id in runtime.recently_rescheduled):
             skipped_unsupported_or_rescheduled += 1
             continue
-        if event_obj.id in runtime.recently_rescheduled:
-            skipped_unsupported_or_rescheduled += 1
+        if event_obj.round != "regular_season":
+            skipped_non_regular += 1
+            logger.info("🚫 Skipping event %s because round=%s", event_obj.id, event_obj.round)
             continue
 
-        initial_minutes = candidate.get("minutes_until_start")
-        if initial_minutes is None:
-            initial_minutes = minutes_until_start(event_obj.starts_at)
         event_context = build_event_context(
             event_obj=event_obj,
-            minutes_until_start=initial_minutes,
-            metadata_snapshot=candidate.get("metadata_snapshot"),
+            minutes_until_start=candidate["minutes_until_start"],
+            metadata_snapshot=_tennis_metadata_snapshot(candidate),
             observations=candidate.get("observations"),
-            odds_trajectory=[],
-            success=True,
         )
         if event_context is None:
             skipped_context_build += 1
@@ -217,86 +131,54 @@ def _build_evaluation_payloads(
                 event_obj.id,
             )
             continue
-        if event_obj.round != "regular_season":
-            skipped_non_regular += 1
-            logger.info(
-                "🚫 Skipping event %s because round=%s",
-                event_obj.id,
-                event_obj.round,
-            )
-            continue
-
-        prepared.append(
-            {
-                "candidate": candidate,
-                "event_obj": event_obj,
-                "event_context": event_context,
-                "initial_minutes": initial_minutes,
-            }
-        )
+        if Config.ENABLE_PRE_START_SEASON_COMPLETION_GATE:
+            if event_context.competition.competitive_rules is None:
+                event_context.competition = resolve_p1_competition_context(
+                    event_context.to_identity(), event_context.competition,
+                )
+            if not meets_minimum_season_completion(event_context, evaluation_as_of, season_ratios):
+                skipped_early_season += 1
+                continue
+        contexts.append(event_context)
 
     logger.info(
         "🧩 END EventContext construction "
         "(contexts_built=%s skipped_unsupported_or_rescheduled=%s "
-        "skipped_context_build=%s skipped_non_regular=%s)",
-        len(prepared),
+        "skipped_context_build=%s skipped_non_regular=%s skipped_early_season=%s)",
+        len(contexts),
         skipped_unsupported_or_rescheduled,
         skipped_context_build,
         skipped_non_regular,
+        skipped_early_season,
     )
 
-    return [item["event_context"] for item in prepared]
-
-
-def _log_debug_payloads(contexts: list[EventContext]) -> None:
-    logger.info("EVENTS FOR PILLARS (DEBUG MODE)")
-    for index, context in enumerate(contexts, 1):
-        check_execution_budget()
-        label = (
-            context.participants_label
-            if context
-            else f"Event {getattr(context, 'event_id', '?')}"
-        )
-        sport = context.sport if context else "Unknown"
-        logger.info(
-            "[%s/%s] %s | sport=%s | minutes=%s\n%s",
-            index,
-            len(contexts),
-            label,
-            sport,
-            context.minutes_until_start,
-            pprint.pformat(context, indent=2, width=120),
-        )
+    return contexts
 
 
 def _select_pipeline_candidates(
     candidates: list[dict],
     key_moments: list[int],
+    tracked_ids: set[int] | None,
 ) -> list[dict]:
     """Select key-moment candidates shared by alert and pillar pipelines."""
-    key_candidates = [
-        candidate
-        for candidate in candidates
-        if candidate["minutes_until_start"] in key_moments
-    ]
-    if not Config.FILTER_PIPELINES_BY_TRACKED_COMPETITIONS:
-        return key_candidates
-
-    tracked_candidates = [
-        candidate
-        for candidate in key_candidates
-        if is_tracked_competition(
-            candidate.get("event_data", {}).get("competition_id")
-        )
-    ]
-    skipped_count = len(key_candidates) - len(tracked_candidates)
+    selected = []
+    skipped_count = 0
+    for candidate in candidates:
+        if candidate["minutes_until_start"] not in key_moments:
+            continue
+        if Config.FILTER_PIPELINES_BY_TRACKED_COMPETITIONS and not is_tracked_competition(
+            candidate.get("event_data", {}).get("competition_id"), within=tracked_ids,
+        ):
+            skipped_count += 1
+            continue
+        selected.append(candidate)
     if skipped_count:
         logger.info(
             "🚫 Pipeline competition ID filter skipped %s/%s key-moment events",
             skipped_count,
-            len(key_candidates),
+            len(selected) + skipped_count,
         )
-    return tracked_candidates
+    return selected
 
 
 def evaluate_pre_start_key_moments(
@@ -308,6 +190,7 @@ def evaluate_pre_start_key_moments(
     enable_alert_pipeline: bool | None = None,
     enable_pillar_pipeline: bool | None = None,
     enabled_pillars: dict[str, bool] | None = None,
+    tracked_ids: set[int] | None = None,
 ) -> None:
     """Build shared evaluation payloads, then run enabled alert pipelines."""
     legacy_alerts_enabled = (
@@ -326,9 +209,12 @@ def evaluate_pre_start_key_moments(
         return
 
     key_moments = Config.PRE_START_ODDS_MOMENTS
+    if tracked_ids is None and Config.FILTER_PIPELINES_BY_TRACKED_COMPETITIONS:
+        tracked_ids = set(tracked_competition_ids())
     pipeline_candidates = _select_pipeline_candidates(
         event_plan.candidates,
         key_moments,
+        tracked_ids,
     )
     if not pipeline_candidates:
         logger.debug(
@@ -336,25 +222,12 @@ def evaluate_pre_start_key_moments(
         )
         return
 
-    _hydrate_missing_tennis_metadata(
-        runtime,
-        pipeline_candidates,
-        key_moments,
-    )
-    key_event_ids = {
-        candidate["event_id"]
-        for candidate in pipeline_candidates
-    }
-
     logger.info(
         "Evaluating %s events at key moments for alert and pillar pipelines",
-        len(key_event_ids),
+        len(pipeline_candidates),
     )
-    contexts = _build_evaluation_payloads(
-        runtime,
-        event_plan,
-        key_event_ids,
-    )
+    contexts = _build_evaluation_payloads(runtime, pipeline_candidates)
+    del pipeline_candidates
     if not contexts:
         return
 
@@ -366,6 +239,7 @@ def evaluate_pre_start_key_moments(
             op_event_states=oddsportal_context.event_states,
             op_event_ids=oddsportal_context.event_ids,
             debug_mode=debug_mode,
+            tracked_ids=tracked_ids,
         )
 
     if pillars_enabled:
@@ -387,10 +261,8 @@ def evaluate_pre_start_key_moments(
                 )
 
         if pillar_contexts:
-            validated_event_ids = {
-                context.event_id if isinstance(context, EventContext) else int(context["event_id"])
-                for context in pillar_contexts
-            }
+            del contexts
+            validated_event_ids = {context.event_id for context in pillar_contexts}
             logger.info(
                 "📈 Loading odds trajectory for %s validated pillar event(s)",
                 len(validated_event_ids),
@@ -406,10 +278,10 @@ def evaluate_pre_start_key_moments(
                 debug_mode=debug_mode,
                 enabled_pillars=enabled_pillars,
                 trajectories_by_event_id=trajectory_payloads,
+                tracked_ids=tracked_ids,
             )
 
 
 __all__ = [
-    "enrich_event_context_competition_metadata",
     "evaluate_pre_start_key_moments",
 ]

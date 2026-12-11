@@ -98,7 +98,7 @@ def test_postgres_migration_copy_immutability_and_reconstruction(
     monkeypatch.setattr(pillar_pipeline, "db_manager", manager)
     monkeypatch.setattr(repo_module, "db_manager", manager)
     monkeypatch.setattr(
-        pillar_pipeline, "_is_pillar_competition_in_scope", lambda _: True
+        pillar_pipeline, "_is_pillar_competition_in_scope", lambda *_: True
     )
     processor = pillar_pipeline.EventPillarProcessor(
         enabled_pillars={"pillar_1": False}

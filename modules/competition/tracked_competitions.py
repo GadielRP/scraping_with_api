@@ -74,13 +74,13 @@ TRACKED_COMPETITION_IDENTITIES: Final[frozenset[CompetitionIdentity]] = frozense
 )
 
 
-def is_tracked_competition(competition_id: object) -> bool:
+def is_tracked_competition(competition_id: object, *, within=None) -> bool:
     """Return whether a value identifies a tracked canonical competition."""
     try:
         normalized_id = int(competition_id)
     except (TypeError, ValueError):
         return False
-    return normalized_id in tracked_competition_ids()
+    return normalized_id in (tracked_competition_ids() if within is None else within)
 
 
 def tracked_competition_ids() -> tuple[int, ...]:

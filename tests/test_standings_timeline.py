@@ -353,6 +353,65 @@ def test_m7_requires_a_rank_from_the_same_game_cutoff():
     assert _extract_opponent_rank(game, max_rank=20) == (None, None)
 
 
+def test_m7_uses_global_rank_when_conference_has_unresolved_tie():
+    game = {
+        "startTimestamp": 200,
+        "standings_as_of_timestamp": 200,
+        "opponent_standing": {"ranking_status": "UNRESOLVED", "league_position": 14,
+                              "league_ranking_status": "RESOLVED", "league_ranking_reason": None},
+    }
+    assert _extract_opponent_rank(game, max_rank=30) == (14, "game.opponent_standing.league_position")
+
+
+def test_m7_skips_confirmed_global_tie_and_returns_insufficient_data_with_short_sample():
+    row = _make_row(312464, 2, "Cleveland", "Kansas City", 5, 2, "1")
+    cutoff = row.starts_at.timestamp()
+    reason = "UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE"
+    game = HistoricalFormService._build_form_result(
+        row, "Cleveland", {cutoff: {"Kansas City": {
+            "rank": 4, "ranking_status": "SHARED_POSITION", "league_position": None,
+            "league_ranking_status": "UNRESOLVED", "league_ranking_reason": reason,
+        }}}, "MLB",
+    )
+    first = dict(game, event_id=1, startTimestamp=cutoff - 86400)
+    analysis = SimpleNamespace(home_team_results=[game, first], away_team_results=[])
+    identity = SimpleNamespace(event_id=314805, participants_label="Cleveland vs. Detroit",
+                               home_team_name="Cleveland", away_team_name="Detroit")
+    competition = SimpleNamespace(competitive_rules=SimpleNamespace(number_of_teams=30))
+
+    result = calculate_m7_opponent_expectation_engine(analysis, identity, competition)
+    assert result.raw["m7_status"] == "INSUFFICIENT_DATA"
+    assert result.value == 0
+    skipped, = result.raw["home"]["skipped_games"]
+    assert skipped["reason"] == reason
+    assert skipped["event_id"] == 312464
+    assert skipped["opponent_name"] == "Kansas City"
+    assert skipped["game_timestamp"] == cutoff
+
+    game["standings_as_of_timestamp"] = cutoff + 60
+    with pytest.raises(ValueError, match="M7 aborted: missing historical opponent rank"):
+        calculate_m7_opponent_expectation_engine(analysis, identity, competition)
+
+
+def test_season_progress_counts_only_results_available_before_cutoff(monkeypatch):
+    cutoff = SEASON_START + timedelta(days=1, hours=1)
+    first, second = _make_league_rows()[:2]
+    for row in (first, second):
+        row.sport = "Basketball"
+        row.finished_at = None
+    profile = SimpleNamespace(number_of_teams=4, regular_season_cancellations=((2025, SEASON_START.isoformat(), 2),),
+                              regular_season_games=lambda year: 6 if year == 2025 else 8)
+    fake_db = _FakeDb([first, second])
+    monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
+
+    assert se.read_season_completion_ratio(profile=profile, season_year=2025, competition_id=174,
+                                           cutoff=cutoff) == pytest.approx(2 / (4 * 6 - 4))
+    assert len(fake_db.execute_calls) == 1
+    query, params = fake_db.execute_calls[0]
+    assert "v.round = 'regular_season'" in query
+    assert params == {"season_year": 2025, "competition_id": 174, "cutoff_dt": cutoff}
+
+
 def test_get_team_form_from_db_filters_exclude_and_future_events(monkeypatch):
     league_rows = _make_league_rows()
     fake_db = _FakeDb(league_rows)

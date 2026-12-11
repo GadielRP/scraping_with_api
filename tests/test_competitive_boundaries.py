@@ -3,6 +3,7 @@ from dataclasses import replace
 import pytest
 
 from modules.competition import competition_ids as ids
+from modules.competition import competitive_boundaries
 from modules.competition.berth_allocation_engine.models import AllocatedBerth, BerthAllocation, QualificationDestination
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.competition_group_memberships import MLB_AMERICAN_LEAGUE
@@ -131,9 +132,7 @@ def test_nba_eighth_and_ninth_dispute_different_play_in_entries():
         assert (better.play_in_entry, worse.play_in_entry) == (PlayInEntry.TWO_CHANCES, PlayInEntry.TWO_WINS_REQUIRED)
 
 
-@pytest.mark.parametrize("wild_card_points, loses_berth", [(94, False), (97, True)])
-def test_nhl_defense_uses_the_reallocated_wild_cards(wild_card_points, loses_berth):
-    rules = COMPETITION_PROFILES[ids.NHL]
+def _nhl_wild_card_rows(wild_card_points=94):
     scores = {
         "Boston Bruins": 120, "Tampa Bay Lightning": 110, "Florida Panthers": 95, "Toronto Maple Leafs": 93,
         "Montréal Canadiens": 60, "Detroit Red Wings": 55, "Ottawa Senators": 50, "Buffalo Sabres": 45,
@@ -141,10 +140,16 @@ def test_nhl_defense_uses_the_reallocated_wild_cards(wild_card_points, loses_ber
         "Washington Capitals": 98, "New York Islanders": wild_card_points, "Philadelphia Flyers": 70,
         "Pittsburgh Penguins": 65, "Columbus Blue Jackets": 40,
     }
-    rows = {
+    return {
         name: {"points": points, "games_played": 80, "conference": "Eastern", "participant_identity": club(index)}
         for index, (name, points) in enumerate(scores.items(), 1)
     }
+
+
+@pytest.mark.parametrize("wild_card_points, loses_berth", [(94, False), (97, True)])
+def test_nhl_defense_uses_the_reallocated_wild_cards(wild_card_points, loses_berth):
+    rules = COMPETITION_PROFILES[ids.NHL]
+    rows = _nhl_wild_card_rows(wild_card_points)
     berths = phase_allocation(rows, ids.NHL, rules)
     found = team_boundaries("Florida Panthers", rows, rules, berths, games_per_team=82)
     assert found.issue is None and not found.unsupported
@@ -156,6 +161,36 @@ def test_nhl_defense_uses_the_reallocated_wild_cards(wild_card_points, loses_ber
         )
     else:
         assert not defenses
+
+
+def test_unresolved_wild_card_fallback_preserves_the_open_boundary(monkeypatch):
+    rules = COMPETITION_PROFILES[ids.NHL]
+    rows = _nhl_wild_card_rows()
+    berths = phase_allocation(rows, ids.NHL, rules)
+    monkeypatch.setattr(competitive_boundaries, "allocate_phase_berths_from_standings", lambda *_a, **_k: ())
+
+    found = team_boundaries("Florida Panthers", rows, rules, berths, games_per_team=82)
+
+    boundary, = found.boundaries
+    assert boundary.side == DEFEND and boundary.worse_outcome is None
+    assert (boundary.rival, boundary.gap, boundary.horizon) == ("Toronto Maple Leafs", 2, 4)
+    assert found.unsupported == ("phase:UNRESOLVED_WILD_CARD_FALLBACK",)
+
+
+def test_two_nhl_challengers_can_exhaust_a_wild_card_fallback_together():
+    rules = COMPETITION_PROFILES[ids.NHL]
+    rows = _nhl_wild_card_rows()
+    florida = rows["Florida Panthers"]["participant_identity"]
+
+    def keeps_place(*challengers):
+        scenario = {**rows}
+        for name in challengers:
+            scenario[name] = dict(rows[name], points=rows[name]["points"] + 3, games_played=82)
+        return any(berth.participant == florida for berth in phase_allocation(scenario, ids.NHL, rules).berths)
+
+    assert keeps_place("Toronto Maple Leafs")
+    assert keeps_place("New York Islanders")
+    assert not keeps_place("Toronto Maple Leafs", "New York Islanders")
 
 
 def test_mlb_wild_card_preserves_detroit_but_losing_the_bye_changes_torontos_round():

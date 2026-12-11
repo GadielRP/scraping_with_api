@@ -64,11 +64,12 @@ def test_alert_waits_for_oddsportal_commit_without_sofascore_payload(tmp_path, m
     context = SimpleNamespace(event_id=event_id, minutes_until_start=5, season_id=None, discovery_source="",
                               home=SimpleNamespace(name="Home"), away=SimpleNamespace(name="Away"), sport="Football",
                               competition=SimpleNamespace(competition_id=1, display_name="Test"), slug="home-away")
-    monkeypatch.setattr(odds_alert, "is_tracked_competition", lambda _: True)
     monkeypatch.setattr(odds_alert.pre_start_notifier, "telegram_enabled", True)
     sent = []
     monkeypatch.setattr(odds_alert.pre_start_notifier, "send_telegram_message", lambda message: sent.append(message) or True)
-    processor = alert_pipeline.EventAlertProcessor(None, op_event_states=states, op_event_ids={event_id})
+    processor = alert_pipeline.EventAlertProcessor(
+        None, op_event_states=states, op_event_ids={event_id}, tracked_ids={1},
+    )
     monkeypatch.setattr(processor, "_ensure_dual_process_evaluation", lambda *_args: None)
 
     allow_commit = ThreadEvent()

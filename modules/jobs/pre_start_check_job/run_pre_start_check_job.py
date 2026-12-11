@@ -116,15 +116,19 @@ def _maintain_recently_started_events(
         _split_recently_started_events(started_events)
     )
 
+    tracked_ids = active_tracked_competition_ids
+    if tracked_ids is None and (Config.TIMESTAMP_CORRECTIONS_TRACKED_COMPETITIONS_ONLY
+                                or Config.INTRADAY_RESULT_FRESHNESS_TRACKED_COMPETITIONS_ONLY):
+        tracked_ids = set(tracked_competition_ids())
+
     if Config.TIMESTAMP_CORRECTIONS_TRACKED_COMPETITIONS_ONLY:
-        timestamp_tracked_ids = tracked_competition_ids()
         include_all_tennis = getattr(
             Config, "TIMESTAMP_CORRECTIONS_INCLUDE_ALL_TENNIS", True
         )
         timestamp_candidates = [
             event
             for event in timestamp_candidates
-            if event.get("competition_id") in timestamp_tracked_ids
+            if event.get("competition_id") in tracked_ids
             or (
                 include_all_tennis
                 and (
@@ -149,11 +153,10 @@ def _maintain_recently_started_events(
         )
 
     if Config.INTRADAY_RESULT_FRESHNESS_TRACKED_COMPETITIONS_ONLY:
-        freshness_tracked_ids = tracked_competition_ids()
         result_freshness_candidates = [
             event
             for event in result_freshness_candidates
-            if event.get("competition_id") in freshness_tracked_ids
+            if event.get("competition_id") in tracked_ids
         ]
 
     logger.info(
@@ -260,6 +263,7 @@ def run_pre_start_odds_moments(
     debug_mode: bool = False,
     timestamp_correction_enabled: bool | None = None,
     evaluate_key_moments: bool = True,
+    tracked_ids: set[int] | None = None,
 ) -> PreStartEventPlan:
     """Run candidate selection and provider ingestion, optionally evaluating downstream flows."""
     source_states = load_pre_start_odds_source_states(upcoming_events)
@@ -277,7 +281,8 @@ def run_pre_start_odds_moments(
     restrict_general_odds_extraction = (
         Config.ODDS_EXTRACTION_GENERAL_TRACKED_COMPETITIONS_ONLY
     )
-    tracked_ids = set(tracked_competition_ids())
+    if tracked_ids is None:
+        tracked_ids = set(tracked_competition_ids())
     include_all_tennis = getattr(
         Config, "TIMESTAMP_CORRECTIONS_INCLUDE_ALL_TENNIS", True
     )
@@ -312,7 +317,7 @@ def run_pre_start_odds_moments(
             "⏱️ [TRACKED] START candidate build & timestamp verification (%s events)",
             len(ts_events),
         )
-    plan_ts = build_pre_start_event_candidates(
+    event_plan = build_pre_start_event_candidates(
         runtime,
         ts_events,
         timings,
@@ -325,7 +330,7 @@ def run_pre_start_odds_moments(
     if ts_events:
         logger.info(
             "⏱️ [TRACKED] END candidate build & timestamp verification (%s candidates)",
-            len(plan_ts.candidates),
+            len(event_plan.candidates),
         )
 
     if no_ts_events:
@@ -347,13 +352,11 @@ def run_pre_start_odds_moments(
             "🚫 [UNTRACKED] END candidate build (%s candidates)",
             len(plan_no_ts.candidates),
         )
-        event_plan = PreStartEventPlan(
-            candidates=plan_ts.candidates + plan_no_ts.candidates,
-            by_event_id={**plan_ts.by_event_id, **plan_no_ts.by_event_id},
-        )
-    else:
-        event_plan = plan_ts
+        event_plan.candidates.extend(plan_no_ts.candidates)
+        event_plan.by_event_id.update(plan_no_ts.by_event_id)
+        del plan_no_ts
 
+    del ts_events, no_ts_events
     attach_stored_observations(event_plan.candidates)
     persist_snapshot_observations(event_plan.candidates)
     _ingest_provider_odds(
@@ -363,6 +366,7 @@ def run_pre_start_odds_moments(
         tracked_competition_ids=tracked_ids,
         cooldown=runtime.missing_odds,
     )
+    del source_states
     logger.info(
         "Provider odds ingestion completed for %s candidates",
         sum(
@@ -380,6 +384,7 @@ def run_pre_start_odds_moments(
             event_plan,
             oddsportal_context,
             debug_mode=debug_mode,
+            tracked_ids=tracked_ids,
         )
     return event_plan
 
@@ -453,7 +458,9 @@ def run_pre_start_check_job(runtime, global_debug_mode: bool = False, scheduled_
             key_moments=key_moments,
             oddsportal_context=oddsportal_context,
             debug_mode=global_debug_mode,
+            tracked_ids=set(tracked_competition_ids) if tracked_competition_ids is not None else None,
         )
+        del upcoming_events, timings, oddsportal_context
         check_execution_budget()
         with observe_operation('pre-start:intraday'):
             _maintain_recently_started_events(runtime, tracked_competition_ids)

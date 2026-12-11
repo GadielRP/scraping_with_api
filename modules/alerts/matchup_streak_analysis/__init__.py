@@ -7,7 +7,6 @@ from .historical_form_service import (
 from .run_matchup_streak_analysis import (
     MatchupStreakContext,
     build_matchup_streak_context,
-    should_send_streak_alert,
 )
 
 __all__ = [
@@ -15,5 +14,4 @@ __all__ = [
     "MatchupStreakContext",
     "build_matchup_streak_context",
     "historical_form_service",
-    "should_send_streak_alert",
 ]

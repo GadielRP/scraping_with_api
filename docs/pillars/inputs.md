@@ -21,13 +21,13 @@ El coordinador está en [pillar_pipeline.py](../../modules/jobs/pre_start_check_
 
 El flujo actual hace lo siguiente:
 
-1. Construye y completa `EventContext`. En este recorrido, `odds_trajectory` comienza vacío.
+1. Construye y completa `EventContext` con la identidad y los antecedentes deportivos del partido.
 2. Carga por lote un diccionario `trajectories_by_event_id`: identificador de evento → lista de `OddsTrajectoryPoint`.
 3. Después de esa lectura fija `evaluation_as_of`, el corte UTC compartido de la evaluación.
 4. Al comenzar un partido, su procesador retira la lista del diccionario del lote y construye un `OddsTrajectoryContext` local. Utiliza inicio, minutos restantes y corte.
 5. Obtiene `EventIdentity` mediante `to_identity()`, elige un `TargetMinuteSelection` y prepara un `EventMarketEvaluation`.
 6. P2, P3, P4 y P5 reciben los mismos objetos compartidos. Cada uno calcula sus lecturas.
-7. Antes de P1 libera las referencias al historial crudo de cuotas. P1 continúa con `EventContext` y `streak_analysis`.
+7. P1 recibe la identidad, el contexto competitivo y `streak_analysis`. La evaluación guarda las observaciones y contratos de mercado para auditoría.
 
 Se organiza el historial una vez por partido. Las vistas de los pilares conservan referencias a los datos; no reconstruyen cuatro historias independientes. El contexto de mercado queda local al procesador y no se instala en `EventContext` en este recorrido de producción.
 
@@ -58,16 +58,19 @@ Definido en [context.py](../../modules/pillars/context.py). Puede completarse du
 | Campo | Significado |
 |---|---|
 | `observations` | Datos adicionales del encuentro, como superficie o recinto. |
-| `odds_trajectory` | Historial alternativo para llamadores anteriores. El recorrido por lotes actual pasa las filas por separado. |
-| `odds_trajectory_context`, `ft_1x2_odds_trajectory_context` | Campos de compatibilidad para contextos de cuotas. El recorrido actual mantiene su contexto de mercado local y no los completa. |
 | `streak_analysis` | Historia deportiva preparada: resultados, enfrentamientos, clasificación y referencias de liga. Es la entrada deportiva de P1. |
-| `should_send_streak_alert` | Decisión del recorrido de alertas sobre participación de una alerta de rachas. |
 | `dual_report` | Reporte del análisis de alertas de doble proceso, cuando existe. |
 | `competition_metadata_resolved` | Indica si ya se intentó completar metadatos de competición. |
 | `success` | Si se pudo preparar el expediente para continuar. |
 | `alert_sent` | Si el recorrido correspondiente envió una alerta. |
 
 Las banderas de alertas y preparación no representan probabilidades ni pesos deportivos. El expediente actual **no contiene `odds_response`**: no debe construirse una segunda entrada de cuotas basada en ese campo antiguo.
+
+El procesador de pilares recibe la trayectoria de cuotas por separado. `EventContext` conserva la identidad y la historia deportiva del evento.
+
+### Elegibilidad de temporada en pre-start
+
+El orquestador aplica un mínimo del 10 % de la temporada regular una vez por evento y evaluación, antes de ejecutar alertas o pilares. Usa el calendario del perfil para esa edición y los resultados disponibles al momento de evaluar. Si el formato o el avance no se pueden determinar, registra el caso y conserva el evento. `ENABLE_PRE_START_SEASON_COMPLETION_GATE=false` desactiva el filtro para ambos flujos. La ingesta de cuotas ocurre antes de esta validación.
 
 ## 3. ParticipantContext y CompetitionContext
 

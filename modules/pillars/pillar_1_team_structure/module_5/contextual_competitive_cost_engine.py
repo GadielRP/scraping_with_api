@@ -26,7 +26,7 @@ from modules.pillars.common import (
     classify_strength,
 )
 from modules.competition.competitive_boundaries import (
-    DEFEND, Boundary, Outcome, TeamBoundaries, fixture_boundaries, outcome_label,
+    DEFEND, UNRESOLVED_WILD_CARD_FALLBACK, Boundary, Outcome, TeamBoundaries, fixture_boundaries, outcome_label,
 )
 from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.rule_terms import CompetitiveValueCategory, SportingOutcome
@@ -250,25 +250,37 @@ def _price_boundary(boundary: Boundary, rules: CompetitionRules) -> Dict[str, An
     """What the team stands to win or lose across this boundary, scaled by how open it is."""
     urgency_factor = _calculate_urgency_factor(boundary.gap, boundary.horizon)
     value_better, source_better = _outcome_value(boundary.better_outcome, rules)
-    value_worse, source_worse = _outcome_value(boundary.worse_outcome, rules)
+    value_worse, source_worse = (
+        (None, UNRESOLVED_WILD_CARD_FALLBACK) if boundary.worse_outcome is None
+        else _outcome_value(boundary.worse_outcome, rules)
+    )
+    cost_upper_bound = None
     value_issue = None
-    if value_better is None or value_worse is None:
+    if boundary.worse_outcome is None:
+        value_issue = UNRESOLVED_WILD_CARD_FALLBACK
+        if urgency_factor > 0:
+            # The worst case loses the whole known value. All values lie in [0, 1].
+            cost_upper_bound = (1.0 if value_better is None else value_better) * urgency_factor
+    elif value_better is None or value_worse is None:
         value_issue = source_better if value_better is None else source_worse
     elif value_better < value_worse:
         value_issue = "INVERTED_COMPETITIVE_VALUE"
-    final_cost = 0.0 if value_issue else (value_better - value_worse) * urgency_factor
+    final_cost = None if cost_upper_bound is not None else (
+        0.0 if value_issue else (value_better - value_worse) * urgency_factor
+    )
     return {
         "objective_type": boundary.objective_type,
         "boundary_side": boundary.side,
         "outcome": boundary.outcome,
         "better_outcome": boundary.better_outcome,
         "worse_outcome": boundary.worse_outcome,
-        "worse_outcome_label": outcome_label(boundary.worse_outcome),
+        "worse_outcome_label": outcome_label(boundary.worse_outcome) if boundary.worse_outcome is not None else None,
         "value_better": value_better,
         "value_worse": value_worse,
         "value_source": {"better": source_better, "worse": source_worse},
         # A boundary already decided costs nothing, whatever its configuration.
         "value_issue": value_issue if urgency_factor > 0 else None,
+        "cost_upper_bound": cost_upper_bound,
         "rival": boundary.rival,
         "table": boundary.table,
         "points_cutoff": boundary.cutoff,
@@ -302,15 +314,19 @@ def _build_team_metrics(
     measures = _measures(standing)
     rule_reason = found.issue if found is not None else None
     priced = [] if found is None or rule_reason else [_price_boundary(b, rules) for b in found.boundaries]
-    # A live boundary without a usable value cannot be priced: no misleading zero.
-    unvalued = next((item for item in priced if item["value_issue"]), None)
+    # Ties go to defending: losing a place already held weighs more than missing the next one.
+    chosen = max(
+        (item for item in priced if not item["value_issue"]),
+        key=lambda item: (item["final_cost"], item["boundary_side"] == DEFEND), default=None,
+    )
+    known_cost = chosen["final_cost"] if chosen is not None else 0.0
+    # Unknown outcomes matter only if they could increase the highest cost.
+    unvalued = next((item for item in priced if item["value_issue"] and (
+        item["cost_upper_bound"] is None or item["cost_upper_bound"] > known_cost
+    )), None)
     if unvalued is not None:
         rule_reason = unvalued["value_issue"]
-    # Ties go to defending: losing a place already held weighs more than missing the next one.
-    chosen = None if rule_reason else max(
-        priced, key=lambda item: (item["final_cost"], item["boundary_side"] == DEFEND), default=None,
-    )
-    if chosen is None:
+    if chosen is None or rule_reason:
         chosen = {**_EMPTY_CHOICE, "objective_type": None if rule_reason else NO_APPLICABLE_OBJECTIVE}
     metrics = {
         **chosen,
@@ -322,7 +338,8 @@ def _build_team_metrics(
         "rule_reason": rule_reason,
         "unvalued_boundary": None if unvalued is None else {
             "outcome": unvalued["outcome"], "worse_outcome": unvalued["worse_outcome_label"],
-            "value_source": unvalued["value_source"],
+            "value_source": unvalued["value_source"], "rival": unvalued["rival"],
+            "cost_upper_bound": unvalued["cost_upper_bound"],
         },
         "boundaries": priced,
         "unsupported_boundaries": list(found.unsupported) if found is not None else [],

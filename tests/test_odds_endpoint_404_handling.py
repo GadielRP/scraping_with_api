@@ -1196,6 +1196,7 @@ def test_oddspapi_historical_response_without_bookmaker_odds_does_not_mark_unava
 
 
 def test_oddspapi_missing_api_key_skips_mapping_query(monkeypatch):
+    monkeypatch.setattr(oddspapi_odds_phase.Config, "ENABLE_ODDSPAPI_PRE_START_HISTORICAL", True)
     monkeypatch.setattr(
         oddspapi_odds_phase.Config,
         "ENABLE_ODDSPAPI_PRE_START_ODDS",
@@ -1413,6 +1414,7 @@ def test_sofascore_entry_skips_untracked_competition(monkeypatch, caplog):
 
 
 def test_oddspapi_entry_skips_untracked_competition(monkeypatch, caplog):
+    monkeypatch.setattr(oddspapi_odds_phase.Config, "ENABLE_ODDSPAPI_PRE_START_HISTORICAL", True)
     seen = []
     tracked = _event_info(101)
     tracked["event_data"]["competition_id"] = 176

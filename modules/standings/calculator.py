@@ -6,7 +6,7 @@ Used by the matchup streak alert, the P1 pillar and the standings script.
 
 import logging
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import repeat
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
@@ -232,6 +232,19 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
         yield totals, expected_games
 
 
+def _select_profile_standings_policy(games_played, profile, season_year, as_of):
+    cancelled_games = sum(
+        games for year, effective_at, games in profile.regular_season_cancellations
+        if year == season_year and as_of is not None and as_of >= datetime.fromisoformat(effective_at)
+    )
+    return select_standings_policy(
+        games_played,
+        number_of_teams=profile.number_of_teams,
+        games_per_team=profile.regular_season_games(season_year),
+        cancelled_games=cancelled_games,
+    )
+
+
 def _finalize_standings_snapshot(
     team_stats: Dict[str, Dict[str, object]],
     profile: CompetitionRules,
@@ -256,15 +269,9 @@ def _finalize_standings_snapshot(
         _finalize_team_stats(stats, profile)
     # Progress is read across the whole competition, before grouping into zones or conferences.
     season_year = match_records[0].get("season_year") if match_records else None
-    cancelled_games = sum(
-        games for year, effective_at, games in profile.regular_season_cancellations
-        if year == season_year and as_of is not None and as_of >= datetime.fromisoformat(effective_at)
-    )
-    completion_ratio, standings_policy = select_standings_policy(
+    completion_ratio, standings_policy = _select_profile_standings_policy(
         (stats["games_played"] for stats in finalized_stats.values()),
-        number_of_teams=profile.number_of_teams,
-        games_per_team=profile.regular_season_games(season_year),
-        cancelled_games=cancelled_games,
+        profile, season_year, as_of,
     )
     snapshot = build_standings_snapshot(
         finalized_stats, profile, match_records,
@@ -277,7 +284,12 @@ def _finalize_standings_snapshot(
         ranking_scope=RankingScope.GLOBAL,
     )
     for team, row in snapshot.items():
-        row["league_position"] = league[team]["position"]
+        global_rank = league[team]
+        row.update(
+            league_position=global_rank["position"],
+            league_ranking_status=global_rank["ranking_status"],
+            league_ranking_reason=global_rank["ranking_reason"],
+        )
     return snapshot
 
 
@@ -501,6 +513,42 @@ def _attach_card_totals(football_records: List[Dict[str, Any]], profile: Competi
                 record[f"{side}_{stat}"] = totals.get((record["event_id"], side, kind))
 
 
+def _regular_season_scope(cutoff, competition_id, unique_tournament_id, season_year, season_id):
+    where = "WHERE v.round = 'regular_season' AND v.starts_at < :cutoff_dt"
+    params = {"cutoff_dt": cutoff}
+    if competition_id is not None:
+        where += " AND v.competition_id = :competition_id"
+        params["competition_id"] = int(competition_id)
+    elif unique_tournament_id is not None:
+        where += " AND v.source_unique_tournament_id = :source_unique_tournament_id"
+        params["source_unique_tournament_id"] = unique_tournament_id
+
+    if season_year is not None:
+        where += " AND v.season_year = :season_year"
+        params["season_year"] = int(season_year)
+    else:
+        where += " AND v.season_id = :season_id"
+        params["season_id"] = int(season_id)
+    return where, params
+
+
+def read_season_completion_ratio(*, profile: CompetitionRules, season_year: int, competition_id: int,
+                                 cutoff: datetime) -> float | None:
+    """Read competition progress without building or caching rankings or team histories."""
+    where, params = _regular_season_scope(cutoff, competition_id, None, season_year, None)
+    query = text(f"""
+        SELECT v.home_team, v.away_team, v.starts_at, v.finished_at, v.sport
+        FROM season_events_with_results v
+        {where}
+    """)
+    played = Counter()
+    with db_manager.get_session() as session:
+        for row in session.execute(query, params):
+            if available_at(row.starts_at, row.finished_at, row.sport) < cutoff:
+                played.update((row.home_team, row.away_team))
+    return _select_profile_standings_policy(played.values(), profile, season_year, cutoff)[0]
+
+
 class HistoricalStandingsCalculator:
     """Compute standings at any point in time for a collected season."""
 
@@ -535,8 +583,6 @@ class HistoricalStandingsCalculator:
             JOIN events e ON e.id = v.event_id
             LEFT JOIN participants hp ON hp.participant_id = e.home_participant_id
             LEFT JOIN participants ap ON ap.participant_id = e.away_participant_id{regulation_join}{matchday_join}
-            WHERE v.round = 'regular_season'
-              AND v.starts_at < :cutoff_dt
         """.format(
             regulation_columns=", r.home_sets, r.away_sets" if regulation_scores_only else "",
             regulation_join=" LEFT JOIN results r ON r.event_id = v.event_id" if regulation_scores_only else "",
@@ -551,26 +597,10 @@ class HistoricalStandingsCalculator:
                 ORDER BY o.received_at, o.observation_id LIMIT 1
             ) matchday ON true""" if needs_matchday else "",
         )
-        query_params: Dict[str, Any] = {
-            "cutoff_dt": cutoff_dt,
-        }
-        if competition_id is not None:
-            query_sql += " AND v.competition_id = :competition_id"
-            query_params["competition_id"] = int(competition_id)
-        elif source_unique_tournament_id is not None:
-            query_sql += " AND v.source_unique_tournament_id = :source_unique_tournament_id"
-            query_params["source_unique_tournament_id"] = source_unique_tournament_id
-
-        if season_year is not None:
-            query_sql += " AND v.season_year = :season_year"
-            query_params["season_year"] = int(season_year)
-        else:
-            query_sql += " AND v.season_id = :season_id"
-            query_params["season_id"] = int(season_id)
-
-        query_sql += "\n            ORDER BY v.starts_at\n            "
-
-        query = text(query_sql)
+        where, query_params = _regular_season_scope(
+            cutoff_dt, competition_id, source_unique_tournament_id, season_year, season_id,
+        )
+        query = text(f"{query_sql}\n{where}\nORDER BY v.starts_at")
 
         match_records: List[Dict[str, Any]] = []
         football_records: List[Dict[str, Any]] = []
@@ -843,5 +873,6 @@ standings_calculator = HistoricalStandingsCalculator()
 
 __all__ = [
     "HistoricalStandingsCalculator",
+    "read_season_completion_ratio",
     "standings_calculator",
 ]

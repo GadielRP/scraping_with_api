@@ -84,6 +84,34 @@ def test_a_live_boundary_without_a_value_is_insufficient_data():
     assert decided["rule_reason"] is None and decided["final_cost"] == 0
 
 
+def test_unresolved_fallback_blocks_m5_only_when_it_can_change_the_team_cost(monkeypatch):
+    unknown = boundary(UCL, None, gap=2, horizon=4)
+    retention = boundary(SportingOutcome.DIVISION_RETAINED, SportingOutcome.DIRECT_RELEGATION,
+                         objective_type=RETENTION)
+
+    def calculate(*home):
+        given = {"Valencia": TeamBoundaries(home), "Real Sociedad": TeamBoundaries()}
+        monkeypatch.setattr(m5, "fixture_boundaries", lambda names, *_a, **_k: {name: given[name] for name in names})
+        return _calculate_m5(_analysis())
+
+    blocked = calculate(unknown, boundary(UCL, UEL))
+    assert blocked.raw["m5_status"] == "INSUFFICIENT_DATA"
+    assert blocked.raw["m5_status_reason"] == "UNRESOLVED_WILD_CARD_FALLBACK"
+    uncertain, known = blocked.raw["home"]["boundaries"]
+    assert uncertain["final_cost"] is None and uncertain["cost_upper_bound"] == pytest.approx(0.35)
+    assert known["final_cost"] == pytest.approx(0.245)
+    assert blocked.value == 0
+
+    decided = calculate(unknown, retention)
+    assert decided.raw["m5_status"] == "ACTIVE"
+    assert decided.raw["home"]["objective_type"] == RETENTION
+    assert decided.value == 1.0
+
+    closed = calculate(replace(unknown, gap=4))
+    assert closed.raw["m5_status"] == "ACTIVE"
+    assert closed.value == 0
+
+
 def _all_profiles():
     for identity, rules in COMPETITION_PROFILES.items():
         yield identity, rules

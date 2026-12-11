@@ -1,4 +1,6 @@
 from contextlib import contextmanager
+from dataclasses import replace
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from infrastructure.persistence.repositories import event_repository
@@ -8,9 +10,11 @@ from modules.competition.tracked_competitions import (
 )
 from modules.jobs.pre_start_check_job import key_moment_evaluation
 from modules.jobs.pre_start_check_job import oddsportal_worker
+from modules.jobs.pre_start_check_job import season_eligibility
 from modules.jobs.pre_start_check_job import (
     run_pre_start_check_job as pre_start_job,
 )
+from tests.pillars.test_structural_target_selection import _event_context
 
 
 EXPECTED_TRACKED_COMPETITION_IDS = {
@@ -98,7 +102,8 @@ def test_oddsportal_candidate_does_not_depend_on_season_id(monkeypatch):
 
     candidates = oddsportal_worker.build_oddsportal_scrape_candidates(
         events,
-        {1: -5, 2: -5},
+        {1: oddsportal_worker.Config.ODDSPORTAL_OPENING_CAPTURE_MINUTES,
+         2: oddsportal_worker.Config.ODDSPORTAL_OPENING_CAPTURE_MINUTES},
     )
 
     assert [candidate["event_id"] for candidate in candidates] == [1]
@@ -125,6 +130,7 @@ def test_pipeline_gate_filters_before_alerts_and_pillars(monkeypatch):
         "PRE_START_ODDS_MOMENTS",
         [30],
     )
+    monkeypatch.setattr(key_moment_evaluation.Config, "PILLAR_PIPELINE_EXECUTION_MOMENTS", [30])
     event_plan = SimpleNamespace(
         candidates=[
             {
@@ -141,33 +147,29 @@ def test_pipeline_gate_filters_before_alerts_and_pillars(monkeypatch):
         by_event_id={},
     )
     calls = []
-    monkeypatch.setattr(
-        key_moment_evaluation,
-        "_hydrate_missing_tennis_metadata",
-        lambda _scheduler, candidates, _moments: calls.append(
-            ("hydrate", [candidate["event_id"] for candidate in candidates])
-        ),
-    )
+    catalog_lookups = []
+    monkeypatch.setattr(key_moment_evaluation, "tracked_competition_ids",
+                        lambda: catalog_lookups.append(True) or EXPECTED_TRACKED_COMPETITION_IDS)
     monkeypatch.setattr(
         key_moment_evaluation,
         "_load_trajectory_payloads",
-        lambda event_ids, _moments: (
+        lambda event_ids: (
             calls.append(("trajectory", set(event_ids))) or {}
         ),
     )
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, event_ids, *_args: [
-            {"event_id": event_id}
-            for event_id in event_ids
+        lambda _scheduler, candidates: [
+            replace(_event_context(), event_id=candidate["event_id"], minutes_until_start=30)
+            for candidate in candidates
         ],
     )
     monkeypatch.setattr(
         key_moment_evaluation,
         "evaluate_and_dispatch_alerts_batch",
         lambda payloads, *_args, **_kwargs: calls.append(
-            ("alerts", [payload["event_id"] for payload in payloads])
+            ("alerts", [payload.event_id for payload in payloads])
         ),
     )
     monkeypatch.setattr(
@@ -176,7 +178,7 @@ def test_pipeline_gate_filters_before_alerts_and_pillars(monkeypatch):
         lambda events_for_pillars, *_args, **_kwargs: calls.append(
             (
                 "pillars",
-                [payload["event_id"] for payload in events_for_pillars],
+                [payload.event_id for payload in events_for_pillars],
             )
         ),
     )
@@ -188,11 +190,11 @@ def test_pipeline_gate_filters_before_alerts_and_pillars(monkeypatch):
     )
 
     assert calls == [
-        ("hydrate", [1]),
         ("alerts", [1]),
         ("trajectory", {1}),
         ("pillars", [1]),
     ]
+    assert catalog_lookups == [True]
 
 
 def test_legacy_alert_pipeline_does_not_load_pillar_trajectory(monkeypatch):
@@ -230,20 +232,14 @@ def test_legacy_alert_pipeline_does_not_load_pillar_trajectory(monkeypatch):
     calls = []
     monkeypatch.setattr(
         key_moment_evaluation,
-        "_hydrate_missing_tennis_metadata",
-        lambda *_args: None,
-    )
-    monkeypatch.setattr(
-        key_moment_evaluation,
         "_load_trajectory_payloads",
         lambda *_args: calls.append("trajectory") or {},
     )
     monkeypatch.setattr(
         key_moment_evaluation,
         "_build_evaluation_payloads",
-        lambda _scheduler, _plan, event_ids, *_args: [
-            {"event_id": event_id}
-            for event_id in event_ids
+        lambda _scheduler, candidates: [
+            replace(_event_context(), event_id=candidate["event_id"]) for candidate in candidates
         ],
     )
     monkeypatch.setattr(
@@ -259,3 +255,58 @@ def test_legacy_alert_pipeline_does_not_load_pillar_trajectory(monkeypatch):
     )
 
     assert calls == ["alerts"]
+
+
+@pytest.mark.parametrize("enabled, expected_ids", [(True, [2, 3]), (False, [1, 2, 3])])
+def test_season_gate_shares_one_decision_with_alerts_and_pillars(monkeypatch, enabled, expected_ids):
+    config = key_moment_evaluation.Config
+    monkeypatch.setattr(config, "ENABLE_PRE_START_SEASON_COMPLETION_GATE", enabled)
+    monkeypatch.setattr(config, "PRE_START_ODDS_MOMENTS", [5])
+    monkeypatch.setattr(config, "PILLAR_PIPELINE_EXECUTION_MOMENTS", [5])
+    monkeypatch.setattr(config, "FILTER_PIPELINES_BY_TRACKED_COMPETITIONS", False)
+    as_of = datetime(2025, 3, 30, 18, 5, tzinfo=timezone.utc)
+    monkeypatch.setattr(key_moment_evaluation, "utc_now", lambda: as_of)
+    contexts = []
+    profiles = {}
+    for event_id in (1, 2, 3, 4):
+        context = _event_context()
+        context.event_id = event_id
+        context.season_year = 2025
+        context.starts_at = as_of.replace(minute=10)
+        context.minutes_until_start = 5
+        competition_id = 2 if event_id == 4 else event_id
+        context.competition.competition_id = competition_id
+        if competition_id not in profiles:
+            profiles[competition_id] = SimpleNamespace(number_of_teams=30, regular_season_games=lambda year: 162)
+        context.competition.competitive_rules = profiles[competition_id]
+        contexts.append(context)
+
+    monkeypatch.setattr(key_moment_evaluation, "build_event_context", lambda event_obj, **_: contexts[event_obj.id - 1])
+    calls = []
+
+    def read(*, profile, competition_id, season_year, cutoff):
+        assert profile is profiles[competition_id]
+        assert season_year == 2025 and cutoff == as_of
+        calls.append(competition_id)
+        return {1: 0.099, 2: 0.10, 3: None}[competition_id]
+
+    monkeypatch.setattr(season_eligibility, "read_season_completion_ratio", read)
+    outputs = {}
+    monkeypatch.setattr(key_moment_evaluation, "evaluate_and_dispatch_alerts_batch",
+                        lambda events, *_args, **_kwargs: outputs.update(alerts=[ctx.event_id for ctx in events]))
+    monkeypatch.setattr(key_moment_evaluation, "_load_trajectory_payloads", lambda _ids: {})
+    monkeypatch.setattr(key_moment_evaluation, "evaluate_and_calculate_pillars_batch",
+                        lambda events_for_pillars, **_: outputs.update(pillars=[ctx.event_id for ctx in events_for_pillars]))
+
+    plan = SimpleNamespace(candidates=[{"event_id": ctx.event_id, "minutes_until_start": 5} for ctx in contexts])
+    event_repo = SimpleNamespace(get_event_by_id=lambda event_id: SimpleNamespace(
+        id=event_id, sport="Baseball", round="regular_season",
+    ))
+    runtime = SimpleNamespace(event_repo=event_repo, recently_rescheduled=set())
+    key_moment_evaluation.evaluate_pre_start_key_moments(
+        runtime, plan, SimpleNamespace(event_states={}, event_ids=set()),
+        enable_alert_pipeline=True, enable_pillar_pipeline=True,
+    )
+
+    assert calls == ([1, 2, 3] if enabled else [])
+    assert outputs == {"alerts": [*expected_ids, 4], "pillars": [*expected_ids, 4]}

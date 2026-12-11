@@ -4,7 +4,7 @@ Matchup Streak Analysis Orchestrator.
 This module is the public entry point for matchup streak analysis.
 It:
   - Re-exports the MatchupStreakContext dataclass
-  - Exposes build_matchup_streak_context() and should_send_streak_alert()
+  - Exposes build_matchup_streak_context()
   - Wires together head_to_head, historical_form and constants
     into a single analysis pipeline.
 
@@ -592,75 +592,3 @@ def build_matchup_streak_context(
     except Exception as e:
         logger.error(f"Error analyzing H2H events: {e}")
         return None
-
-
-def should_send_streak_alert(
-    streak: MatchupStreakContext,
-    event_context=None,
-) -> bool:
-    """
-    Determine if a streak alert should be sent.
-
-    UPDATED: Now requires at least one team to have ≥STREAK_ALERT_MIN_RESULTS past results.
-    This filters out events with insufficient historical data.
-
-    Send alerts if we have sufficient data AND at least one of:
-    1. Matchup data (at least 1 match analyzed), OR
-    2. Team form data (at least one team has results)
-
-    Args:
-        streak: MatchupStreakContext object
-
-    Returns:
-        True if we have any meaningful data to show AND sufficient historical data
-    """
-    participants = (
-        getattr(event_context, "participants_label", None)
-        or getattr(streak, "participants", "")
-    )
-
-    # Calculate total games for each team
-    home_total_games = len(streak.home_team_results) if hasattr(streak, 'home_team_results') and streak.home_team_results else 0
-    away_total_games = len(streak.away_team_results) if hasattr(streak, 'away_team_results') and streak.away_team_results else 0
-
-    # NEW REQUIREMENT: At least one team must have ≥STREAK_ALERT_MIN_RESULTS past results
-    min_results_threshold = Config.STREAK_ALERT_MIN_RESULTS
-    has_sufficient_data = home_total_games >= min_results_threshold or away_total_games >= min_results_threshold
-
-    if not has_sufficient_data:
-        logger.info(
-            f"⏭️ Matchup streak alert skipped for {participants}: "
-            f"Insufficient data (home: {home_total_games}, away: {away_total_games}, need ≥{min_results_threshold})"
-        )
-        return False
-
-    # Check if we have Matchup data
-    has_h2h_data = streak.h2h_matchup_matches_analyzed >= 1
-
-    # Check if we have team form data
-    has_team_form = (
-        (streak.home_team_wins + streak.home_team_losses + streak.home_team_draws > 0) or
-        (streak.away_team_wins + streak.away_team_losses + streak.away_team_draws > 0)
-    )
-
-    should_send = has_h2h_data or has_team_form
-
-    if should_send:
-        reasons = []
-        if has_h2h_data:
-            reasons.append(f"Matchup data ({streak.h2h_matchup_matches_analyzed} matches)")
-        if has_team_form:
-            reasons.append("team form data")
-        logger.info(
-            f"✅ Matchup streak alert will send for {participants}: "
-            f"{', '.join(reasons)} (data: home={home_total_games}, away={away_total_games})"
-        )
-    else:
-        logger.info(
-            f"⏭️ Matchup streak alert skipped for {participants}: "
-            f"No meaningful data (Matchup: {streak.h2h_matchup_matches_analyzed}, "
-            f"Home form: {streak.home_team_wins + streak.home_team_losses + streak.home_team_draws}, "
-            f"Away form: {streak.away_team_wins + streak.away_team_losses + streak.away_team_draws})"
-        )
-
-    return should_send
