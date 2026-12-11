@@ -24,9 +24,7 @@ jobs:
           python -m pip install -r requirements.txt
       - name: Run focused edition policy regression
         run: |
-          python -m pytest -q -ra \
-            tests/test_m7_edition_rank_policy_audit.py \
-
+          python -m pytest -q -ra tests/test_m7_edition_rank_policy_audit.py
       - name: Explicitly surface failing ranking consistency assertion
         shell: bash
         run: |
