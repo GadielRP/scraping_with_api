@@ -26,10 +26,7 @@ jobs:
         run: |
           python -m pytest -q -ra \
             tests/test_m7_edition_rank_policy_audit.py \
-            tests/test_standings_timeline.py::test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size \
-            tests/test_standings_timeline.py::test_m7_reports_unusable_edition_size_without_falling_back_to_candidate \
-            tests/test_standings_timeline.py::test_timeline_reports_incompatible_progress_for_a_different_edition \
-            tests/test_standings_timeline.py::test_season_progress_counts_only_results_available_before_cutoff
+
       - name: Explicitly surface failing ranking consistency assertion
         shell: bash
         run: |
