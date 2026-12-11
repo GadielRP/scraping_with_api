@@ -9,7 +9,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import repeat
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from sqlalchemy import select, text
 
@@ -24,7 +24,7 @@ from modules.events.result_availability import available_at
 from shared.temporal import from_unix_timestamp
 
 from infrastructure.persistence.repositories.competition_repository import get_competition_profile_for_local_id
-from modules.competition.competitive_rules import CompetitionRules
+from modules.competition.competitive_rules import CompetitionRules, StandingsFormatResolution
 from modules.discipline.contracts import IncidentType
 from modules.discipline.policies import accumulate_football_fair_play
 from .telegram_report import format_standings_table_for_telegram
@@ -32,6 +32,14 @@ from modules.competition.competition_group_memberships import get_team_group
 from .ranking import normalize_result_subtype, rank_division_seeded, rank_standings, select_standings_policy
 
 logger = logging.getLogger(__name__)
+
+
+class HistoricalSeasonProgress(NamedTuple):
+    ratio: float | None
+    reason: str | None
+    standings_format: StandingsFormatResolution | None = None
+
+
 FOOTBALL_CARD_STATS = (("yellow_cards", "yellow_card"), ("red_cards", "red_card"))
 SECOND_YELLOW_CARD_STAT = ("second_yellow_dismissals", IncidentType.RED_CARD_SECOND_YELLOW.value)
 
@@ -232,16 +240,19 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
         yield totals, expected_games
 
 
-def _select_profile_standings_policy(games_played, profile, season_year, as_of):
-    cancelled_games = sum(
+def _regular_season_cancelled_games(profile, season_year, as_of):
+    return sum(
         games for year, effective_at, games in profile.regular_season_cancellations
         if year == season_year and as_of is not None and as_of >= datetime.fromisoformat(effective_at)
     )
+
+
+def _select_profile_standings_policy(games_played, profile, season_year, as_of):
     return select_standings_policy(
         games_played,
         number_of_teams=profile.number_of_teams,
         games_per_team=profile.regular_season_games(season_year),
-        cancelled_games=cancelled_games,
+        cancelled_games=_regular_season_cancelled_games(profile, season_year, as_of),
     )
 
 
@@ -707,27 +718,35 @@ class HistoricalStandingsCalculator:
         source_unique_tournament_id: Optional[int] = None,
         competition_id: Optional[int] = None,
         season_year: Optional[int] = None,
+        *,
+        progress_by_cutoff: dict[float, HistoricalSeasonProgress] | None = None,
     ) -> Dict[float, Dict[str, Dict]]:
         """Compute standings snapshots for many cutoffs with one league fetch.
 
         Returns a mapping of each requested cutoff timestamp to the same
         standings payload that calculate_standings_bundle_at()["standings"] would produce for that
         cutoff, but performing a single league-wide SQL query instead of one
-        per cutoff. On failure every cutoff maps to an empty dict, mirroring
-        the per-cutoff error behavior.
+        per cutoff. An optional progress mapping is populated from the same
+        result stream after a successful calculation, including zero-result cuts.
+        On failure every cutoff maps to an empty dict.
         """
         unique_cutoffs = sorted({float(cutoff) for cutoff in cutoff_timestamps})
         if not unique_cutoffs:
             return {}
 
         try:
-            return self._calculate_standings_timeline_internal(
+            captured_progress: dict[float, HistoricalSeasonProgress] = {}
+            snapshots = self._calculate_standings_timeline_internal(
                 season_id=season_id,
                 unique_cutoffs=unique_cutoffs,
                 source_unique_tournament_id=source_unique_tournament_id,
                 competition_id=competition_id,
                 season_year=season_year,
+                progress_by_cutoff=captured_progress if progress_by_cutoff is not None else None,
             )
+            if progress_by_cutoff is not None:
+                progress_by_cutoff.update(captured_progress)
+            return snapshots
         except Exception as exc:
             logger.error("Error computing standings timeline for season %s: %s", season_id, exc)
             return {cutoff: {} for cutoff in unique_cutoffs}
@@ -739,6 +758,7 @@ class HistoricalStandingsCalculator:
         source_unique_tournament_id: Optional[int],
         competition_id: Optional[int] = None,
         season_year: Optional[int] = None,
+        progress_by_cutoff: dict[float, HistoricalSeasonProgress] | None = None,
     ) -> Dict[float, Dict[str, Dict]]:
         profile = get_competition_profile_for_local_id(competition_id)
         if profile is None:
@@ -797,6 +817,29 @@ class HistoricalStandingsCalculator:
                 previous_ranks,
                 as_of=cutoff_dt,
             )
+            if progress_by_cutoff is not None:
+                edition_year = season_year
+                if edition_year is None and snapshot_matches:
+                    edition_year = snapshot_matches[0].get("season_year")
+                fmt = profile.resolve_standings_format(
+                    edition_year, "regular_season", cutoff_dt, observed_teams=len(team_stats),
+                )
+                ratio = None
+                if fmt.status == "INCOMPATIBLE":
+                    reason = "INCOMPATIBLE_SEASON_FORMAT"
+                elif fmt.status == "UNKNOWN":
+                    reason = fmt.reason
+                elif fmt.games_per_team is None:
+                    reason = "SEASON_FORMAT_UNCONFIGURED"
+                else:
+                    # The successful result fetch and strict cutoff also establish zero available results.
+                    ratio, _ = select_standings_policy(
+                        (stats["games_played"] for stats in team_stats.values()),
+                        number_of_teams=fmt.number_of_teams, games_per_team=fmt.games_per_team,
+                        cancelled_games=_regular_season_cancelled_games(profile, edition_year, cutoff_dt),
+                    )
+                    reason = "INCOMPATIBLE_SEASON_FORMAT" if ratio is None else None
+                progress_by_cutoff[cutoff] = HistoricalSeasonProgress(ratio, reason, fmt)
 
         return snapshots
 

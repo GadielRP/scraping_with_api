@@ -338,21 +338,6 @@ class OddsTrajectoryContext:
         )
         return _build_filtered_context(self, filtered_markets)
 
-    def filter_by_bookie_ids(
-        self,
-        allowed_bookie_ids: set[int] | list[int] | tuple[int, ...] = (1,),
-    ) -> OddsTrajectoryContext:
-        allowed_set = {
-            int(bookie_id) for bookie_id in allowed_bookie_ids if bookie_id is not None
-        }
-        filtered_markets = _filter_market_tree(
-            self.markets,
-            keep_group=lambda _group: True,
-            keep_period=lambda _period: True,
-            keep_bookie=lambda bookie: bookie.bookie_id in allowed_set,
-        )
-        return _build_filtered_context(self, filtered_markets)
-
 
 def _filter_market_tree(
     source_markets: Dict[
@@ -361,7 +346,6 @@ def _filter_market_tree(
     *,
     keep_group: Callable[[str], bool],
     keep_period: Callable[[str], bool] | None = None,
-    keep_bookie: Callable[[BookieOddsTrajectory], bool] | None = None,
 ) -> Dict[str, Dict[str, Dict[str, Dict[str, MarketLineOddsTrajectory]]]]:
     filtered_markets: Dict[
         str, Dict[str, Dict[str, Dict[str, MarketLineOddsTrajectory]]]
@@ -383,7 +367,6 @@ def _filter_market_tree(
                     filtered_bookies = {
                         bookie_key: _copy_bookie_trajectory(bookie)
                         for bookie_key, bookie in market_line.bookies.items()
-                        if keep_bookie is None or keep_bookie(bookie)
                     }
                     if not filtered_bookies:
                         continue
@@ -956,70 +939,3 @@ def build_odds_trajectory_context(
         markets=markets,
     )
 
-
-def get_market_line(
-    context: OddsTrajectoryContext,
-    market_group: str,
-    market_period: str,
-    market_name: Optional[str] = None,
-    line_value: Optional[str] = None,
-) -> Optional[MarketLineOddsTrajectory]:
-    market_groups = context.markets.get(market_group)
-    if not market_groups:
-        return None
-
-    market_periods = market_groups.get(market_period)
-    if not market_periods:
-        return None
-
-    resolved_market_name = market_name
-    if resolved_market_name is None:
-        if len(market_periods) != 1:
-            return None
-        resolved_market_name = next(iter(market_periods))
-
-    market_lines = market_periods.get(resolved_market_name)
-    if not market_lines:
-        return None
-
-    line_value_key = _normalize_line_value_key(line_value)
-    return market_lines.get(line_value_key)
-
-
-def get_choice_odds_values(
-    market_line: MarketLineOddsTrajectory,
-    choice_name: str,
-    bookie_name: str = "SofaScore",
-    *,
-    bookie_id: Optional[int] = 1,
-    source: Optional[str] = "sofascore",
-    exchange_side: Optional[str] = None,
-    exchange_level: Optional[int] = 0,
-) -> Dict[int, Decimal]:
-    if market_line is None:
-        return {}
-
-    matches = [
-        bookie
-        for bookie in market_line.bookies.values()
-        if bookie.bookie_name == bookie_name
-        and (bookie_id is None or bookie.bookie_id == bookie_id)
-        and (source is None or bookie.source == source)
-        and bookie.exchange_side == exchange_side
-        and (exchange_level is None or bookie.exchange_level == exchange_level)
-    ]
-    if not matches:
-        return {}
-    if len(matches) > 1:
-        raise ValueError(
-            "Ambiguous odds trajectory bookie selection: "
-            f"name={bookie_name!r} id={bookie_id!r} source={source!r} "
-            f"side={exchange_side!r} level={exchange_level!r}"
-        )
-    bookie = matches[0]
-
-    choice = bookie.choices.get(choice_name)
-    if choice is None:
-        return {}
-
-    return choice.odds_values

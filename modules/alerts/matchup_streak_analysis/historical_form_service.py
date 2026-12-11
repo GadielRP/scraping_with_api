@@ -14,6 +14,7 @@ modules.standings.telegram_report.
 import logging
 import os
 from collections import OrderedDict
+from dataclasses import asdict
 from threading import Lock
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,7 +29,7 @@ from modules.standings.telegram_report import (
     format_standings_table_for_telegram,
 )
 from infrastructure.network.telegram import send_telegram_message
-from modules.standings.calculator import standings_calculator
+from modules.standings.calculator import HistoricalSeasonProgress, standings_calculator
 
 logger = logging.getLogger(__name__)
 _MAX_RECENT_GLOBAL_DEBUG_TABLES = 256
@@ -174,6 +175,7 @@ class HistoricalFormService:
         team_name: str,
         standings_by_cutoff: Dict[float, Dict[str, Dict]],
         standings_method: str,
+        progress: HistoricalSeasonProgress | None = None,
     ) -> Dict:
         """Transform one DB row into the canonical form-result dict."""
         is_team_home = row.home_team == team_name
@@ -223,7 +225,13 @@ class HistoricalFormService:
             "startTimestamp": int(game_timestamp),
             "standings_as_of_timestamp": game_timestamp,
             # Progress is league-wide and can be known before either participant appears.
-            "season_completion_ratio": next(iter(standings.values()), {}).get("season_completion_ratio"),
+            "season_completion_ratio": (
+                progress.ratio if progress is not None else next(iter(standings.values()), {}).get("season_completion_ratio")
+            ),
+            "season_completion_reason": progress.reason if progress is not None else None,
+            "historical_standings_format": (
+                asdict(progress.standings_format) if progress is not None and progress.standings_format is not None else None
+            ),
             # League-wide positions: opponent strength is not read within a conference or zone.
             "opponent_ranking": opponent_standing.get("league_position"),
             "own_ranking": team_standing.get("league_position"),
@@ -347,6 +355,7 @@ class HistoricalFormService:
 
             # Single-pass standings walk: one league fetch covers every game
             # cutoff, instead of one league-wide recompute per game.
+            progress_by_cutoff: dict[float, HistoricalSeasonProgress] = {}
             standings_by_cutoff = self.standings_calculator.calculate_standings_timeline(
                 season_id,
                 [
@@ -356,14 +365,18 @@ class HistoricalFormService:
                 source_unique_tournament_id=source_unique_tournament_id,
                 competition_id=competition_id,
                 season_year=season_year,
+                progress_by_cutoff=progress_by_cutoff,
             )
 
             results = []
             missing_opponents = {}
             for row in applicable_rows:
-                result = self._build_form_result(row, team_name, standings_by_cutoff, standings_method)
+                kickoff = row.starts_at.timestamp()
+                result = self._build_form_result(
+                    row, team_name, standings_by_cutoff, standings_method, progress_by_cutoff.get(kickoff),
+                )
                 results.append(result)
-                standings = standings_by_cutoff.get(row.starts_at.timestamp())
+                standings = standings_by_cutoff.get(kickoff)
                 if standings is not None and result["opponent_name"] not in standings:
                     missing_opponents[row.event_id] = result["opponent_standing"]
             for event_id in self._confirm_opponent_openers(team_name, list(missing_opponents), season_year):

@@ -166,11 +166,6 @@ def _extract_float_field(data: Optional[Dict], keys: Tuple[str, ...]) -> Optiona
     return None
 
 
-def _count_wins(results: List[Dict]) -> int:
-    """Count wins from form results (team_result_code == '1')."""
-    return sum(1 for r in results if r.get("team_result_code") == "1")
-
-
 def _try_extract_gd(game: Dict) -> Optional[float]:
     """Return a single game GD from *game*, or ``None``."""
     gd = game.get("goal_diff")

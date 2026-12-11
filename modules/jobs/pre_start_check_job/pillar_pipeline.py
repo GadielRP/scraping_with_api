@@ -170,8 +170,8 @@ def _save_pillar_debug_snapshots(
     streak_analysis: Any = None,
     competition_slug: str | None = None,
 ) -> None:
+    event_id = getattr(event_identity, "event_id", "unknown_event")
     try:
-        event_id = getattr(event_identity, "event_id", "unknown_event")
         participants = getattr(event_identity, "participants_label", "unknown_matchup")
 
         safe_participants = _safe_debug_name(participants)
@@ -231,23 +231,19 @@ def _save_pillar_debug_snapshots(
                     exc,
                 )
 
-        resolved_streak = streak_analysis
-        if resolved_streak is not None:
+        if streak_analysis is not None:
             _write_debug_json(
-                debug_dir / f"{event_id}_streak_analysis.json", resolved_streak
+                debug_dir / f"{event_id}_streak_analysis.json", streak_analysis
             )
 
         logger.info(
             "💾 Pillar debug snapshots saved for event %s at %s (streak_analysis_saved=%s)",
             event_id,
             debug_dir,
-            resolved_streak is not None,
+            streak_analysis is not None,
         )
     except Exception:
-        logger.exception(
-            "Failed to save pillar debug snapshots for event %s",
-            event_id if "event_id" in locals() else "unknown_event",
-        )
+        logger.exception("Failed to save pillar debug snapshots for event %s", event_id)
 
 
 PILLAR_DEFINITIONS = {
@@ -255,6 +251,13 @@ PILLAR_DEFINITIONS = {
     3: ("pillar_3_totals_market_context", P3_ENGINE_VERSION),
     4: ("pillar_4_temporal_market_drift", P4_ENGINE_VERSION),
     5: ("pillar_5", P5_ENGINE_VERSION),
+}
+# number -> (calculator, interpreter, executive summary builder)
+PILLAR_FUNCTIONS = {
+    2: (calculate_pillar_2, interpret_p2_result, build_p2_executive_summary),
+    3: (calculate_pillar_3, interpret_p3_result, build_p3_executive_summary),
+    4: (calculate_pillar_4, interpret_p4_result, build_p4_executive_summary),
+    5: (calculate_pillar_5, interpret_p5_result, build_p5_executive_summary),
 }
 
 
@@ -552,12 +555,7 @@ class EventPillarProcessor:
                         result
                     )
                 for number, (pillar_id, version) in PILLAR_DEFINITIONS.items():
-                    calculator = {
-                        2: calculate_pillar_2,
-                        3: calculate_pillar_3,
-                        4: calculate_pillar_4,
-                        5: calculate_pillar_5,
-                    }[number]
+                    calculator, interpret, summarize = PILLAR_FUNCTIONS[number]
                     if skipped or not self._enabled(number):
                         result = EvaluationResult(
                             identity.event_id,
@@ -596,18 +594,13 @@ class EventPillarProcessor:
                             result = _build_market_error_result(
                                 identity, number, markets, exc
                             )
+                    # Calculators fill these; skipped and failed results do not.
                     if "INTERPRETATION" not in result:
-                        result["INTERPRETATION"] = {
-                            2: interpret_p2_result, 3: interpret_p3_result,
-                            4: interpret_p4_result, 5: interpret_p5_result,
-                        }[number](result)
+                        result["INTERPRETATION"] = interpret(result)
                     if "EXECUTIVE_SUMMARY" not in result:
-                        result["EXECUTIVE_SUMMARY"] = {
-                            2: build_p2_executive_summary,
-                            3: build_p3_executive_summary,
-                            4: build_p4_executive_summary,
-                            5: build_p5_executive_summary,
-                        }[number](result, result["INTERPRETATION"])
+                        result["EXECUTIVE_SUMMARY"] = summarize(
+                            result, result["INTERPRETATION"]
+                        )
                     result["evaluation_as_of"] = evaluation_as_of
                     result["calculation_trace"] = {
                         key: steps

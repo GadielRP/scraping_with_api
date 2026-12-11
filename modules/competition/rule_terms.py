@@ -59,6 +59,10 @@ Campos de CompetitionRules
 --------------------------
 reference_season: edición descriptiva del perfil vigente; no filtra eventos ni
     selecciona versiones históricas del perfil.
+standings_reference_year: año estructurado de la edición regular cubierta por
+    los valores vigentes de tamaño y calendario.
+edition_standings_formats: formatos de tabla por año y fase, con tamaño, duración
+    cuando se conoce y evidencia fechada. El corte debe alcanzar la fecha de publicación.
 number_of_teams: población total de la competición; None si no se configuró.
 total_regular_season_games: partidos regulares por equipo; None si se desconoce.
 scoring: puntos otorgados por resultado, compartidos con tablas y cálculos.

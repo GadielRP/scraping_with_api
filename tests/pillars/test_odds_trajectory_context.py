@@ -63,36 +63,6 @@ def _make_rows() -> list[dict[str, object]]:
     ]
 
 
-def test_filter_by_bookie_ids_keeps_only_requested_bookie() -> None:
-    context = build_odds_trajectory_context(
-        _make_rows(), target_minutes_expected=[1], event_starts_at=START
-    )
-
-    filtered = context.filter_by_bookie_ids({1})
-
-    assert filtered.available is True
-    assert filtered.target_minutes_present == [1]
-    assert filtered.missing_target_minutes == []
-
-    original_bookies = context.markets["1X2"]["Full Time"]["1X2 Full Time"][
-        "__default__"
-    ].bookies
-    filtered_bookies = filtered.markets["1X2"]["Full Time"]["1X2 Full Time"][
-        "__default__"
-    ].bookies
-
-    assert set(original_bookies.keys()) == {
-        "1:sofascore:single:0",
-        "2:oddspapi:single:0",
-    }
-    assert set(filtered_bookies.keys()) == {"1:sofascore:single:0"}
-    assert all(bookie.bookie_name != "Pinnacle" for bookie in filtered_bookies.values())
-    assert set(original_bookies.keys()) == {
-        "1:sofascore:single:0",
-        "2:oddspapi:single:0",
-    }
-
-
 def test_meta_by_minute_exposes_source_collected_at_as_changed_at() -> None:
     context = build_odds_trajectory_context(
         _make_rows(), target_minutes_expected=[1], event_starts_at=START
@@ -209,21 +179,6 @@ def test_minute_maps_are_serialized_in_descending_order() -> None:
 
     assert list(choice.meta_by_minute) == [120, 30, 5, 1, -5]
     assert list(choice.odds_values) == [120, 30, 5, 1, -5]
-
-
-def test_filter_by_bookie_ids_returns_unavailable_context_when_no_bookie_matches() -> (
-    None
-):
-    context = build_odds_trajectory_context(
-        _make_rows(), target_minutes_expected=[1], event_starts_at=START
-    )
-
-    filtered = context.filter_by_bookie_ids({999})
-
-    assert filtered.available is False
-    assert filtered.markets == {}
-    assert filtered.target_minutes_present == []
-    assert filtered.missing_target_minutes == [1]
 
 
 def test_market_group_and_period_filters_still_preserve_shape_and_availability() -> (
@@ -542,7 +497,7 @@ def test_filtered_context_copies_snapshot_lists() -> None:
     context = build_odds_trajectory_context(
         _make_rows(), target_minutes_expected=[1], event_starts_at=START
     )
-    filtered = context.filter_by_bookie_ids({1})
+    filtered = context.filter_by_market_groups({"1X2"})
     original_choice = (
         context.markets["1X2"]["Full Time"]["1X2 Full Time"]["__default__"]
         .bookies["1:sofascore:single:0"]

@@ -90,8 +90,8 @@ El flujo existente se conserva:
    comunes. Los módulos anteriores reexportan sus nombres para compatibilidad.
 6. `models.py`, `signal_engine.py`, `metrics.py` y `relations.py` conservan los
    contratos y cálculos específicos de Side y Totals.
-7. `market_audit.py` serializa inputs y metadatos; `extraction_logging.py` comparte
-   los logs de cobertura y linaje. Los orquestadores ensamblan la respuesta.
+7. `mining/serialization.py` serializa inputs y metadatos. Los orquestadores ensamblan la
+   respuesta.
 8. `mining/adapters/pillar_2.py` y `pillar_3.py` incluyen tanto periodos `COMPLETE`
    como `PARTIAL` en las dimensiones persistidas.
 

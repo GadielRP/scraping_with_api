@@ -281,7 +281,7 @@ Cuando se conserva auditoría, `p5_memory_samples` guarda la consulta, corte, po
 
 Captura y resultado se conservan en una misma transacción: se confirman juntos o se revierten juntos. Cada consulta independiente utiliza un punto de recuperación para que su fallo pueda representarse sin perder consultas anteriores.
 
-`SampleAuditReader.get_sample_page(sample_id, cursor, page_size)` devuelve una página de miembros y un cursor para seguir. El tamaño predeterminado es 100, el máximo 1.000; el orden es fecha de inicio e identificador descendentes. Lee la muestra conservada sin rehacer la consulta contra precios posteriores.
+`Pillar5PriceMemoryRepository.get_sample_page(sample_id, cursor, page_size)` devuelve una página de miembros y un cursor para seguir. El tamaño predeterminado es 100, el máximo 1.000; el orden es fecha de inicio e identificador descendentes. Lee la muestra conservada sin rehacer la consulta contra precios posteriores.
 
 Sin conservación, P5 puede consultar los agregados históricos y calcular el mismo perfil; `sample_id` queda ausente y `audit_persisted` es falso. Si guardar falla, el pipeline elimina referencias a muestras no conservadas y registra PERSISTENCE_ERROR, manteniendo cálculos disponibles.
 

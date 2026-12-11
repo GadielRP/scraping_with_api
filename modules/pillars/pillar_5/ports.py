@@ -18,12 +18,3 @@ class PriceMemoryReader(Protocol):
         current_starts_at: datetime,
         population_filters: PopulationFilters
     ) -> MemorySample: ...
-
-
-class SampleAuditReader(Protocol):
-    def get_sample_page(
-        self,
-        sample_id: str,
-        cursor: tuple[str, int] | None = None,
-        page_size: int = 100,
-    ) -> dict: ...

@@ -219,10 +219,6 @@ def _resolve_final_state_and_bias(
     if pressure_relation == "NO_PRESSURE":
         return "CONFIRMED", core_bias, anomalies
 
-    if pressure_relation == "INTERNAL_INCONSISTENCY":
-        anomalies.append("CORE_BIAS_NONE_WITH_OPERATIVE_CORE")
-        return "NO_BET", "NONE", anomalies
-
     if pressure_relation == "PRESSURE_SUPPORTS_CORE":
         if core_strength == "LOW" and m5_strength == "LOW":
             return "DEGRADED", core_bias, anomalies

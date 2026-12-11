@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import (
@@ -329,6 +330,38 @@ class CompetitiveValue:
 
 
 @dataclass(frozen=True, slots=True)
+class EditionStandingsFormat:
+    """Published format of a standings population in one edition and phase."""
+
+    season_year: int
+    phase: str
+    number_of_teams: int
+    games_per_team: int | None
+    known_from: str
+    source: str
+
+    def __post_init__(self) -> None:
+        if (not self.phase or not self.source or self.number_of_teams < 2
+                or datetime.fromisoformat(self.known_from).utcoffset() is None):
+            raise ValueError("edition format requires a phase, population and dated source")
+        if self.games_per_team is not None and self.games_per_team <= 0:
+            raise ValueError("edition duration must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class StandingsFormatResolution:
+    season_year: int | None
+    phase: str
+    status: str
+    number_of_teams: int | None = None
+    games_per_team: int | None = None
+    source: str | None = None
+    reason: str | None = None
+    observed_teams: int | None = None
+    known_from: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CompetitionRules:
     """The single sporting configuration for a canonical competition.
 
@@ -361,6 +394,33 @@ class CompetitionRules:
     competitive_values: tuple[CompetitiveValue, ...] = ()
     # Measure losses of a phase place after rerunning the divisional and Wild Card routes.
     protect_wild_card_fallback: bool = False
+    # Explicit coverage of the existing regular-season profile facts. The display label is never parsed.
+    standings_reference_year: int | None = None
+    edition_standings_formats: tuple[EditionStandingsFormat, ...] = ()
+
+    def resolve_standings_format(
+        self, season_year: int | None, phase: str, as_of: datetime, *, observed_teams: int | None = None,
+    ) -> StandingsFormatResolution:
+        match = next((item for item in self.edition_standings_formats
+                      if item.season_year == season_year and item.phase == phase), None)
+        if match is not None:
+            if datetime.fromisoformat(match.known_from) > as_of:
+                return StandingsFormatResolution(season_year, phase, "UNKNOWN",
+                                                 reason="FORMAT_NOT_YET_PUBLISHED", observed_teams=observed_teams)
+            teams, games, source = match.number_of_teams, match.games_per_team, match.source
+        elif (season_year is not None and season_year == self.standings_reference_year
+              and phase == "regular_season" and self.number_of_teams is not None):
+            teams, games, source = self.number_of_teams, self.regular_season_games(season_year), "reference_edition_profile"
+        else:
+            return StandingsFormatResolution(season_year, phase, "UNKNOWN",
+                                             reason="EDITION_PHASE_FORMAT_UNCONFIGURED", observed_teams=observed_teams)
+
+        if observed_teams is not None and observed_teams > teams:
+            return StandingsFormatResolution(season_year, phase, "INCOMPATIBLE", teams, games, source,
+                                             "OBSERVED_TEAMS_EXCEED_EDITION_SIZE", observed_teams,
+                                             match.known_from if match is not None else None)
+        return StandingsFormatResolution(season_year, phase, "CONFIRMED", teams, games, source,
+                                         observed_teams=observed_teams, known_from=match.known_from if match is not None else None)
 
     def regular_season_games(self, season_year: int | None) -> int | None:
         """Games per team in the edition starting in ``season_year``."""
@@ -375,6 +435,9 @@ class CompetitionRules:
             raise ValueError("competition size must exceed one")
         if self.total_regular_season_games is not None and self.total_regular_season_games <= 0:
             raise ValueError("competition duration must be positive")
+        formats = {(item.season_year, item.phase) for item in self.edition_standings_formats}
+        if len(formats) != len(self.edition_standings_formats):
+            raise ValueError("an edition and phase can declare only one standings format")
         if self.phase_division_grouping is None and (self.division_seeded_table or any(
             rule.rank_selection.selection_method == SelectionMethod.DIVISION_WINNERS for rule in self.objectives or ()
         )):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional, Tuple
+from typing import Optional, Tuple
 
 from infrastructure.persistence.repositories import DualProcessOddsRepository
 from infrastructure.settings import Config

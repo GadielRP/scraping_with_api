@@ -14,10 +14,6 @@ DEFAULT_STRENGTH_THRESHOLDS: List[tuple[float, str]] = [
 ]
 DEFAULT_STRENGTH_MAX_LABEL = "EXTREME"
 
-# Backward-compatible aliases for older imports/internal references.
-_STRENGTH_THRESHOLDS = DEFAULT_STRENGTH_THRESHOLDS
-_STRENGTH_MAX_LABEL = DEFAULT_STRENGTH_MAX_LABEL
-
 
 # ---------------------------------------------------------------------------
 # Helper functions

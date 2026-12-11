@@ -140,16 +140,6 @@ READING_CAPABILITIES = (
 )
 
 
-def valid_price(value: object) -> bool:
-    if value is None or isinstance(value, bool):
-        return False
-    try:
-        price = Decimal(str(value))
-        return price.is_finite() and price > 1
-    except (InvalidOperation, ValueError, TypeError):
-        return False
-
-
 def contract_key(line: MarketLineOddsTrajectory) -> str:
     identity = (
         line.canonical_market_key,

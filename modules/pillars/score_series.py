@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 
 def _coerce_float(value) -> Optional[float]:
@@ -31,13 +31,3 @@ def extract_score_for_against(game: Dict) -> Optional[Tuple[float, float]]:
             return gf, ga
 
     return None
-
-
-def extract_gf_ga_series(results: List[Dict]) -> List[Tuple[float, float]]:
-    """Build a GF/GA series from a list of game result payloads."""
-    series: List[Tuple[float, float]] = []
-    for game in results:
-        score = extract_score_for_against(game)
-        if score is not None:
-            series.append(score)
-    return series

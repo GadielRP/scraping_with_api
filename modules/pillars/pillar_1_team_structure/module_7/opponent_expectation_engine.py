@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import logging
 import math
+from dataclasses import asdict
 from typing import Any, Dict, List, Optional, Tuple
 
 from modules.competition.rule_terms import RankingIssue, RankingStatus
@@ -182,19 +183,6 @@ def _extract_timestamp_value(game: Dict[str, Any]) -> Optional[float]:
     return None
 
 
-def _resolve_max_rank(
-    streak_analysis: Any,
-    competition_context: CompetitionContext,
-    debug_mode: bool = False,
-) -> Tuple[Optional[int], str]:
-    """Use the competition size from the profile bound to this event."""
-    rules = competition_context.competitive_rules
-    value = _coerce_int(rules.number_of_teams) if rules else None
-    if value is not None and value > 1:
-        return value, "competitive_rules.number_of_teams"
-    return None, "unresolved"
-
-
 def _extract_opponent_name(game: Dict[str, Any]) -> Optional[str]:
     for key in _OPPONENT_NAME_KEYS:
         value = game.get(key)
@@ -237,6 +225,9 @@ def _historical_opponent_standing(game: Dict[str, Any]) -> Dict[str, Any]:
 
 def _historical_season_completion_ratio(game: Dict[str, Any]) -> Optional[float]:
     if _has_historical_standings_cutoff(game):
+        if game.get("historical_standings_format") is not None:
+            ratio = _coerce_float(game.get("season_completion_ratio"))
+            return ratio if ratio is not None and 0.0 <= ratio <= 1.0 else None
         for source in (game, game.get("team_standing"), game.get("opponent_standing")):
             if isinstance(source, dict):
                 ratio = _coerce_float(source.get("season_completion_ratio"))
@@ -247,19 +238,15 @@ def _historical_season_completion_ratio(game: Dict[str, Any]) -> Optional[float]
 
 def _extract_opponent_rank(
     game: Dict[str, Any],
-    max_rank: Optional[int] = None,
     team_label: str = "",
     game_index: int = 0,
     debug_mode: bool = False,
 ) -> Tuple[Optional[int], Optional[str]]:
     """Use only the standings snapshot computed before this historical game."""
-    if max_rank is None or max_rank <= 1:
-        return None, None
-
     opponent_standing = _historical_opponent_standing(game)
     if opponent_standing.get("league_ranking_status") != RankingStatus.UNRESOLVED:
         rank = _coerce_int(opponent_standing.get("league_position"))
-        if rank is not None and 1 <= rank <= max_rank:
+        if rank is not None and rank >= 1:
             if debug_mode:
                 _debug_line("    [%s][%d] Puesto histórico del rival en toda la liga: %d", team_label, game_index, rank)
             return rank, "game.opponent_standing.league_position"
@@ -347,7 +334,6 @@ def _skipped_game(index: int, team_label: str, reason: str, game: Any) -> Dict[s
 
 def _build_team_context_series(
     results: List[Dict[str, Any]],
-    max_rank: int,
     team_label: str,
     debug_mode: bool = False,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -357,7 +343,7 @@ def _build_team_context_series(
 
     if debug_mode:
         _debug_section(f"Procesamiento de la Serie Contextual ({team_label})")
-        _debug_line("building context series: total_games=%s max_rank=%s", len(results), max_rank)
+        _debug_line("building context series: total_games=%s", len(results))
 
     for index, game in enumerate(results):
         opp_name = _extract_opponent_name(game) if isinstance(game, dict) else "Desconocido"
@@ -379,21 +365,22 @@ def _build_team_context_series(
                 _debug_line("    -> Omitido: marcador no interpretable (missing_score)")
             continue
 
-        if minimum_ratio > 0:
-            historical_ratio = _historical_season_completion_ratio(game)
-            if historical_ratio is not None and historical_ratio < minimum_ratio:
-                skipped = _skipped_game(index, team_label, "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION", game)
-                skipped.update(season_completion_ratio=historical_ratio, minimum_season_completion_ratio=minimum_ratio)
-                skipped_games.append(skipped)
-                if debug_mode:
-                    _debug_line("    -> Omitido: avance histórico de liga %.2f%% < %.2f%%", historical_ratio * 100, minimum_ratio * 100)
-                continue
+        historical_ratio = _historical_season_completion_ratio(game)
+        if historical_ratio is not None and historical_ratio < minimum_ratio:
+            skipped = _skipped_game(index, team_label, "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION", game)
+            skipped.update(season_completion_ratio=historical_ratio, minimum_season_completion_ratio=minimum_ratio)
+            if _historical_opponent_standing(game).get("league_ranking_reason") == RankingIssue.OPPONENT_SEASON_OPENER:
+                skipped["opponent_season_opener"] = True
+            skipped_games.append(skipped)
+            if debug_mode:
+                _debug_line("    -> Omitido: avance histórico de liga %.2f%% < %.2f%%", historical_ratio * 100, minimum_ratio * 100)
+            continue
 
         goals_for, goals_against = score
         game_gd = goals_for - goals_against
         
         opponent_rank, opponent_rank_source = _extract_opponent_rank(
-            game, max_rank, team_label, index + 1, debug_mode
+            game, team_label, index + 1, debug_mode
         )
         if opponent_rank is None:
             historical = _historical_opponent_standing(game)
@@ -417,12 +404,24 @@ def _build_team_context_series(
             logger.error(message)
             raise ValueError(message)
 
+        fmt = game.get("historical_standings_format") or {}
+        size_status = fmt.get("status", "UNKNOWN")
+        max_rank = _coerce_int(fmt.get("number_of_teams")) if size_status == "CONFIRMED" else None
+        if max_rank is None or max_rank < 2:
+            reason = "HISTORICAL_STANDINGS_SIZE_INCOMPATIBLE" if size_status == "INCOMPATIBLE" else "HISTORICAL_STANDINGS_SIZE_UNKNOWN"
+            skipped = _skipped_game(index, team_label, reason, game)
+            skipped["historical_standings_format"] = fmt or None
+            skipped_games.append(skipped)
+            if debug_mode:
+                _debug_line("    -> Omitido: %s (event_id=%s)", reason, game.get("event_id"))
+            continue
         opp_strength = _calculate_opponent_strength(opponent_rank, max_rank)
         if opp_strength is None:
-            skipped_games.append(_skipped_game(index, team_label, "invalid_opponent_rank", game))
-            if debug_mode:
-                _debug_line("    -> Omitido: ranking del rival inválido o fuera de rango (invalid_opponent_rank, rank=%s, max_rank=%s)", _fmt(opponent_rank), _fmt(max_rank))
-            continue
+            message = (f"M7 aborted: historical opponent rank outside confirmed standings size; "
+                       f"event_id={game.get('event_id')} team={team_label} opponent={opp_name} "
+                       f"rank={opponent_rank} max_rank={max_rank}")
+            logger.error(message)
+            raise ValueError(message)
 
         own_rank, own_rank_source = _extract_own_rank(game)
         expected_result = _calculate_expected_result(opp_strength)
@@ -487,6 +486,13 @@ def _build_team_context_series(
 
         valid_game = {
             "index": index,
+            "event_id": game.get("event_id"),
+            "season_completion_ratio": historical_ratio,
+            "season_completion_status": "KNOWN" if historical_ratio is not None else "UNKNOWN",
+            "season_completion_reason": (
+                (game.get("season_completion_reason") or "HISTORICAL_PROGRESS_UNAVAILABLE")
+                if historical_ratio is None else None
+            ),
             "team_label": team_label,
             "opponent_name": opp_name,
             "opponent_rank": opponent_rank,
@@ -494,6 +500,7 @@ def _build_team_context_series(
             "own_rank": own_rank,
             "own_rank_source": own_rank_source,
             "max_rank": max_rank,
+            "historical_standings_format": fmt,
             "goals_for": goals_for,
             "goals_against": goals_against,
             "game_gd": game_gd,
@@ -528,12 +535,15 @@ def _aggregate_team_context(series: List[Dict[str, Any]]) -> Dict[str, Any]:
             "neutrals": 0,
             "volatility": 0.0,
             "games_valid": 0,
+            "games_valid_known_progress": 0,
+            "games_valid_unknown_progress": 0,
         }
 
     scores = [float(game["game_context_score"]) for game in series]
     roes = [float(game["roe"]) for game in series]
     gdoes = [float(game["gdoe"]) for game in series]
     neutral_epsilon = 1e-9
+    known_progress = sum(game["season_completion_status"] == "KNOWN" for game in series)
 
     return {
         "team_context_score": _safe_mean(scores),
@@ -546,6 +556,8 @@ def _aggregate_team_context(series: List[Dict[str, Any]]) -> Dict[str, Any]:
         "neutrals": sum(1 for score in scores if abs(score) < neutral_epsilon),
         "volatility": _population_std(scores),
         "games_valid": len(series),
+        "games_valid_known_progress": known_progress,
+        "games_valid_unknown_progress": len(series) - known_progress,
     }
 
 
@@ -591,35 +603,28 @@ def calculate_m7_opponent_expectation_engine(
         _debug_line("Equipo Local (Home): %s", _fmt(home_team))
         _debug_line("Equipo Visitante (Away): %s", _fmt(away_team))
 
-        _debug_section("Resolución de max_rank (Tamaño de la Liga)")
-
-    max_rank, max_rank_source = _resolve_max_rank(
-        streak_analysis, competition_context, debug_mode
-    )
-
-    if max_rank is None:
-        return ModuleResult(
-            pillar_id="pillar_1_team_structure", module_id="M7",
-            module_name="Opponent Expectation Engine",
-            event_id=event_identity.event_id,
-            participants=event_identity.participants_label,
-            value=0.0, bias="NONE", strength="INSUFFICIENT_DATA",
-            raw={"m7_status": "INSUFFICIENT_DATA",
-                 "m7_status_reason": "MISSING_COMPETITION_SIZE"},
+    rules = competition_context.competitive_rules
+    candidate_format = None
+    if rules is not None:
+        phase = event_identity.round or "unknown"
+        standings_cutoff = _coerce_float(getattr(streak_analysis, "current_standings_cutoff_timestamp", None))
+        standings = getattr(streak_analysis, "current_standings", None)
+        observed_teams = None
+        if (phase == "regular_season" and isinstance(standings, dict) and standings_cutoff is not None
+                and standings_cutoff <= event_identity.starts_at.timestamp()
+                and getattr(streak_analysis, "current_standings_source", None) == "db_standings_calculator"):
+            observed_teams = len(standings)
+        candidate_format = rules.resolve_standings_format(
+            event_identity.season_year, phase, event_identity.starts_at, observed_teams=observed_teams,
         )
-
-    if debug_mode:
-        _debug_line("max_rank final resuelto = %d (fuente: %s)", max_rank, max_rank_source)
 
     home_series, home_skipped = _build_team_context_series(
         home_results,
-        max_rank,
         str(home_team or "HOME"),
         debug_mode,
     )
     away_series, away_skipped = _build_team_context_series(
         away_results,
-        max_rank,
         str(away_team or "AWAY"),
         debug_mode,
     )
@@ -709,12 +714,11 @@ def calculate_m7_opponent_expectation_engine(
         ]
 
     raw = {
-        "module_version": "m7_opponent_expectation_engine_v2_3",
+        "module_version": "m7_opponent_expectation_engine_v2_4",
         "formula_profile": "m7_opponent_expectation_v2_3",
         "home_team": home_team,
         "away_team": away_team,
-        "max_rank": max_rank,
-        "max_rank_source": max_rank_source,
+        "candidate_standings_format": asdict(candidate_format) if candidate_format is not None else None,
         "weights": {
             "roe": _ROE_WEIGHT,
             "gdoe": _GDOE_WEIGHT,

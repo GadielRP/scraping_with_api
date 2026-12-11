@@ -141,8 +141,16 @@ def _run_pipeline(monkeypatch, selection_spy=None, mining_service=None, debug_mo
             (),
         ).to_dict()
 
-    monkeypatch.setattr(pillar_pipeline, "calculate_pillar_2", fake_p2)
-    monkeypatch.setattr(pillar_pipeline, "calculate_pillar_3", fake_p3)
+    monkeypatch.setitem(
+        pillar_pipeline.PILLAR_FUNCTIONS,
+        2,
+        (fake_p2, *pillar_pipeline.PILLAR_FUNCTIONS[2][1:]),
+    )
+    monkeypatch.setitem(
+        pillar_pipeline.PILLAR_FUNCTIONS,
+        3,
+        (fake_p3, *pillar_pipeline.PILLAR_FUNCTIONS[3][1:]),
+    )
     processor = pillar_pipeline.EventPillarProcessor(mining_service=mining_service,
         debug_mode=debug_mode,
         enabled_pillars={
@@ -204,7 +212,11 @@ def test_execution_error_keeps_common_ft_and_configuration_skips(monkeypatch):
     def fail(**kwargs):
         raise RuntimeError("engine failed")
 
-    monkeypatch.setattr(pillar_pipeline, "calculate_pillar_2", fail)
+    monkeypatch.setitem(
+        pillar_pipeline.PILLAR_FUNCTIONS,
+        2,
+        (fail, *pillar_pipeline.PILLAR_FUNCTIONS[2][1:]),
+    )
     context = _event_context()
     context.starts_at = START
     trajectory = [

@@ -487,9 +487,8 @@ def test_m5_accepts_current_rules_when_event_has_another_season_label():
 
 
 @pytest.mark.parametrize("size,expected", [(20, 20), (None, None)])
-def test_m4_and_m7_use_context_size_without_inference_from_table(size, expected):
+def test_m4_uses_context_size_without_inference_from_table(size, expected):
     from modules.pillars.pillar_1_team_structure.module_4.quality_adjusted_immediate_state_engine import _resolve_n_liga
-    from modules.pillars.pillar_1_team_structure.module_7.opponent_expectation_engine import _resolve_max_rank
 
     event = _configured_event("serie_a")
     context = replace(
@@ -498,7 +497,6 @@ def test_m4_and_m7_use_context_size_without_inference_from_table(size, expected)
     )
     analysis = _table(18, 8, 16, 17)
     assert _resolve_n_liga(analysis, context, [ {"opponent_ranking": 30} ])[0] == expected
-    assert _resolve_max_rank(analysis, context)[0] == expected
 
 
 def test_m7_does_not_replace_missing_or_invalid_size_with_twenty():

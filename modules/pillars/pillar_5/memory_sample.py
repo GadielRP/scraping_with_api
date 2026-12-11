@@ -85,7 +85,6 @@ def build_memory_sample(
     current_event_id: int,
     current_starts_at: datetime,
     population_filters: PopulationFilters,
-    debug_mode=False,
 ) -> MemorySample:
     return repository.summarize(
         key=key,
