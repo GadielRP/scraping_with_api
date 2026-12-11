@@ -63,7 +63,7 @@ def calculation_versions():
         key: to_json_value(getattr(Config, key))
         for key in dir(Config)
         if key.startswith(("P5_PRICE_MEMORY_", "PRE_START_ODDS_", "MATCHUP_"))
-        or key in {"PILLAR_PIPELINE_ENABLED_PILLARS", "M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO"}
+        or key == "PILLAR_PIPELINE_ENABLED_PILLARS"
     }
     return configuration, {
         "contract_version": "pillar-instrumentation-v3-source-reconstruction",

@@ -73,7 +73,7 @@ El contexto también contiene conteos de victorias, derrotas, empates, rachas, l
 
 ### 2.3. Una misma entrada no implica una misma muestra
 
-M1 analiza registros de temporada y ventanas acumulativas. M2 usa anotaciones válidas de cada equipo. M3 usa enfrentamientos directos. M4 toma los últimos cinco partidos válidos con posición de rival. M5 usa la tabla. M6 reparte la historia en cinco bloques. M7 retira un partido antiguo y estudia resultados frente a una expectativa. Totales equilibra las cantidades de partidos de ambos equipos y construye otras cuatro ventanas.
+M1 analiza registros de temporada y ventanas acumulativas. M2 usa anotaciones válidas de cada equipo. M3 usa enfrentamientos directos. M4 toma los últimos cinco partidos válidos con posición de rival. M5 usa la tabla. M6 reparte la historia en cinco bloques. M7 filtra el historial según el avance de la liga en cada encuentro y estudia resultados frente a una expectativa. Totales equilibra las cantidades de partidos de ambos equipos y construye otras cuatro ventanas.
 
 Por eso dos módulos pueden utilizar números distintos de encuentros sin que exista contradicción. Los campos de muestra de cada resultado explican esa diferencia.
 
@@ -730,15 +730,13 @@ M7 responde: **¿el equipo consigue resultados y márgenes mejores o peores de l
 
 ### 10.1. Preparación de partidos y posiciones
 
-Retira un partido, el más antiguo, de cada equipo antes de evaluar. Cuando hay fechas ordena para identificarlo; sin ellas utiliza la posición esperada del último elemento de una lista de reciente a antiguo. El registro retirado queda identificado.
-
 El máximo de posiciones `max_rank` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`. Si falta un tamaño válido, M7 devuelve `INSUFFICIENT_DATA` con motivo `MISSING_COMPETITION_SIZE`; no supone 20 equipos ni infiere otro tamaño desde las filas disponibles.
 
 La posición del rival es su puesto en la tabla de toda la liga (`league_position`), al corte del inicio del partido histórico. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto. La expectativa se calcula con la posición del rival.
 
-Antes de usar el puesto del rival, M7 comprueba cuánto había avanzado la temporada regular de toda la liga al inicio de ese partido histórico. Por defecto acepta avances del 10 % en adelante. La clave de `.env` `M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO` admite valores entre `0` y `1`, con `0` para desactivar este filtro. Si el avance está por debajo del mínimo, el partido se excluye del promedio y queda en `skipped_games` con su avance y el mínimo aplicado. Si el avance histórico es desconocido, se valida el puesto con las reglas habituales. El filtro de pre-start evalúa por separado si se puede procesar el evento candidato.
+M7 aplica los mismos criterios a todo el historial disponible, incluido el partido más antiguo. Para cada partido comprueba cuánto había avanzado la temporada regular de toda la liga al inicio. Acepta avances del 10 % en adelante. El mínimo se ajusta en `_MIN_HISTORICAL_SEASON_COMPLETION_RATIO` dentro de `opponent_expectation_engine.py`, con valores entre `0` y `1` y `0` para desactivar el filtro. Si el avance está por debajo del mínimo, el partido se excluye del promedio y queda en `skipped_games` con su avance y el mínimo aplicado. Si el avance histórico es desconocido, se valida el puesto con las reglas habituales. El filtro de pre-start evalúa por separado si se puede procesar el evento candidato.
 
-Si el historial confirma un desempate pendiente o que ese encuentro era el debut del rival en la temporada regular, M7 registra el motivo en `skipped_games` y excluye el partido del promedio. La confirmación del debut comprueba el calendario de la edición, incluidos los encuentros sin marcador. Un puesto ausente sin un motivo admitido o una lectura de otra fecha genera un error de datos.
+El avance se toma de la tabla global, incluso si ninguno de los dos equipos aparece aún en ella. Cuando el partido supera el filtro de avance o el avance es desconocido, M7 verifica el puesto del rival. Si el historial confirma un desempate pendiente o el debut del rival, M7 excluye el partido y registra ese motivo en `skipped_games`. La confirmación del debut consulta el calendario de la edición e incluye los encuentros sin marcador. Un puesto ausente sin un motivo admitido o una lectura de otra fecha genera un error de datos.
 
 ### 10.2. Expectativa y resultado observado
 
@@ -1304,7 +1302,7 @@ El motor llama a M1–M7 en ese orden. Cada uno toma la parte de la historia que
 | [M4: estado inmediato](#7-m4-estado-inmediato-ajustado-por-rival) | Selecciona hasta cinco partidos válidos con posición del rival. Interpreta fuerza y debilidad de ese rival dentro de la liga y compara el estado reciente de los equipos. | Contraste inmediato que después se acota para ajustar el núcleo. |
 | [M5: coste competitivo](#8-m5-coste-competitivo-del-contexto) | Primero exige al menos un 70 % de temporada regular completada y partidos restantes. Si aplica, lee las fronteras de cada equipo desde la asignación de plazas y la permanencia, mide distancia, horizonte y urgencia, valora los dos resultados de cada frontera y toma la más cara de cada equipo. Resta los dos costes. | Estado de aplicabilidad y, cuando corresponde, lado y magnitud de presión, con horizonte, objetivo y coste por participante. |
 | [M6: evolución estructural](#9-m6-evolución-estructural) | Ordena márgenes de antiguo a reciente y los divide en cinco bloques. Compara pendiente de sus medias y estabilidad de esos bloques con pesos 0.65 y 0.35. | Contraste de evolución, con vectores, pendientes y dispersiones. |
-| [M7: expectativa del rival](#10-m7-rendimiento-frente-a-la-expectativa-del-rival) | Retira el partido más antiguo. Transforma la posición del rival en expectativa de resultado y margen; obtiene `roe` y `gdoe`, los combina 0.60/0.40 y compara las medias de contexto de ambos equipos. | Contraste frente a expectativa, categorías de partido, agregados y muestra válida. |
+| [M7: expectativa del rival](#10-m7-rendimiento-frente-a-la-expectativa-del-rival) | Filtra el historial por avance de la liga. Transforma la posición del rival en expectativa de resultado y margen, obtiene `roe` y `gdoe`, los combina 0.60/0.40 y compara las medias de contexto de ambos equipos. | Contraste frente a expectativa, categorías de partido, agregados y muestra válida. |
 
 Los objetos `ModuleComponentResult` conservan edge, peso y aportación ponderada cuando corresponden. `raw` conserva las operaciones intermedias y su procedencia. Así se puede distinguir un valor realmente neutral de un módulo que no reunió su muestra.
 

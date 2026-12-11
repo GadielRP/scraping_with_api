@@ -1,7 +1,8 @@
 """M7 - Opponent Expectation Engine.
 
-Measures team performance against opponent difficulty rather than the result
-alone. Positive values favor HOME; negative values favor AWAY.
+Measures performance against the opponent's league position at each historical
+kickoff. The league progress and rank checks determine the usable sample.
+Positive values favor HOME; negative values favor AWAY.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import logging
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-from infrastructure.settings import Config
 from modules.competition.rule_terms import RankingIssue, RankingStatus
 from modules.pillars.common import (
     ModuleComponentResult,
@@ -24,7 +24,8 @@ from modules.pillars.score_series import extract_score_for_against
 
 logger = logging.getLogger(__name__)
 
-_INITIAL_SEASON_GAMES_TO_SKIP = 1
+# League-wide regular-season progress required at a historical kickoff. Use 0 to disable.
+_MIN_HISTORICAL_SEASON_COMPLETION_RATIO = 0.10
 
 _SKIPPABLE_HISTORICAL_RANK_REASONS = frozenset({
     RankingIssue.OFFICIAL_DECIDER_REQUIRED,
@@ -222,55 +223,6 @@ def _extract_own_rank(game: Dict[str, Any]) -> Tuple[Optional[int], Optional[str
     return None, None
 
 
-def _filter_initial_season_games(
-    results: List[Dict[str, Any]],
-    initial_games_to_skip: int = _INITIAL_SEASON_GAMES_TO_SKIP,
-    team_label: str = "",
-    debug_mode: bool = False,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    if initial_games_to_skip <= 0:
-        return results, []
-
-    indexed_games: List[Tuple[int, Dict[str, Any], Optional[float]]] = [
-        (index, game, _extract_timestamp_value(game) if isinstance(game, dict) else None)
-        for index, game in enumerate(results)
-    ]
-
-    sortable_games = sorted(
-        indexed_games,
-        key=lambda item: (
-            0 if item[2] is not None else 1,
-            item[2] if item[2] is not None else 0.0,
-            -item[0],
-        ),
-    )
-    filtered_indices = {index for index, _, _ in sortable_games[:initial_games_to_skip]}
-
-    filtered_results: List[Dict[str, Any]] = []
-    filtered_out_games: List[Dict[str, Any]] = []
-
-    for index, game in enumerate(results):
-        if index in filtered_indices:
-            opp_name = _extract_opponent_name(game) if isinstance(game, dict) else None
-            ts = _extract_timestamp_value(game) if isinstance(game, dict) else None
-            filtered_out_games.append(
-                {
-                    "original_index": index,
-                    "event_id": game.get("event_id") if isinstance(game, dict) else None,
-                    "opponent_name": opp_name,
-                    "startTimestamp": ts,
-                    "reason": "initial_season_games_filter",
-                }
-            )
-            if debug_mode:
-                _debug_line("  [%s] Encuentro inicial OMITIDO (filtro de inicio de temporada): index=%d, event_id=%s, rival=%s, timestamp=%s",
-                            team_label, index, _fmt(game.get("event_id") if isinstance(game, dict) else None), _fmt(opp_name), _format_timestamp(ts))
-        else:
-            filtered_results.append(game)
-
-    return filtered_results, filtered_out_games
-
-
 def _has_historical_standings_cutoff(game: Dict[str, Any]) -> bool:
     kickoff = _extract_timestamp_value(game)
     return kickoff is not None and _coerce_float(game.get("standings_as_of_timestamp")) == kickoff
@@ -285,10 +237,9 @@ def _historical_opponent_standing(game: Dict[str, Any]) -> Dict[str, Any]:
 
 def _historical_season_completion_ratio(game: Dict[str, Any]) -> Optional[float]:
     if _has_historical_standings_cutoff(game):
-        for key in ("team_standing", "opponent_standing"):
-            standing = game.get(key)
-            if isinstance(standing, dict):
-                ratio = _coerce_float(standing.get("season_completion_ratio"))
+        for source in (game, game.get("team_standing"), game.get("opponent_standing")):
+            if isinstance(source, dict):
+                ratio = _coerce_float(source.get("season_completion_ratio"))
                 if ratio is not None and 0.0 <= ratio <= 1.0:
                     return ratio
     return None
@@ -402,7 +353,7 @@ def _build_team_context_series(
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     valid_games: List[Dict[str, Any]] = []
     skipped_games: List[Dict[str, Any]] = []
-    minimum_ratio = Config.M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO
+    minimum_ratio = _MIN_HISTORICAL_SEASON_COMPLETION_RATIO
 
     if debug_mode:
         _debug_section(f"Procesamiento de la Serie Contextual ({team_label})")
@@ -620,15 +571,13 @@ def calculate_m7_opponent_expectation_engine(
     away_team = event_identity.away_team_name
     home_results = getattr(streak_analysis, "home_team_results", None) or []
     away_results = getattr(streak_analysis, "away_team_results", None) or []
-    initial_games_to_skip = _INITIAL_SEASON_GAMES_TO_SKIP
-
     if debug_mode:
         _debug_section("Propósito del módulo")
         _debug_line("M7 mide el rendimiento del equipo contra la dificultad de los oponentes.")
         _debug_line("Valores positivos favorecen a HOME; valores negativos favorecen a AWAY.")
 
         _debug_section("Parámetros Globales y Constantes")
-        _debug_line("INITIAL_SEASON_GAMES_TO_SKIP: %s", _fmt(_INITIAL_SEASON_GAMES_TO_SKIP))
+        _debug_line("MIN_HISTORICAL_SEASON_COMPLETION_RATIO: %s", _fmt(_MIN_HISTORICAL_SEASON_COMPLETION_RATIO))
         _debug_line("ROE_WEIGHT: %s", _fmt(_ROE_WEIGHT))
         _debug_line("GDOE_WEIGHT: %s", _fmt(_GDOE_WEIGHT))
         _debug_line("EXPECTED_GD_FACTOR: %s", _fmt(_EXPECTED_GD_FACTOR))
@@ -661,29 +610,15 @@ def calculate_m7_opponent_expectation_engine(
 
     if debug_mode:
         _debug_line("max_rank final resuelto = %d (fuente: %s)", max_rank, max_rank_source)
-        _debug_section("Filtro de Temporada Inicial (Skip de partidos iniciales)")
-
-    home_results_filtered, home_initial_filtered = _filter_initial_season_games(
-        home_results,
-        initial_games_to_skip,
-        str(home_team or "HOME"),
-        debug_mode,
-    )
-    away_results_filtered, away_initial_filtered = _filter_initial_season_games(
-        away_results,
-        initial_games_to_skip,
-        str(away_team or "AWAY"),
-        debug_mode,
-    )
 
     home_series, home_skipped = _build_team_context_series(
-        home_results_filtered,
+        home_results,
         max_rank,
         str(home_team or "HOME"),
         debug_mode,
     )
     away_series, away_skipped = _build_team_context_series(
-        away_results_filtered,
+        away_results,
         max_rank,
         str(away_team or "AWAY"),
         debug_mode,
@@ -789,10 +724,7 @@ def calculate_m7_opponent_expectation_engine(
             "gdoe_divisor": _GDOE_DIVISOR,
         },
         "filters": {
-            "minimum_historical_season_completion_ratio": Config.M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO,
-            "initial_season_games_to_skip": initial_games_to_skip,
-            "home_initial_filtered_games": home_initial_filtered,
-            "away_initial_filtered_games": away_initial_filtered,
+            "minimum_historical_season_completion_ratio": _MIN_HISTORICAL_SEASON_COMPLETION_RATIO,
         },
         "home": {
             "team": home_team,

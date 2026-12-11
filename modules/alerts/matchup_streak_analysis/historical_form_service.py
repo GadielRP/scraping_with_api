@@ -222,6 +222,8 @@ class HistoricalFormService:
             "team_result": team_result,
             "startTimestamp": int(game_timestamp),
             "standings_as_of_timestamp": game_timestamp,
+            # Progress is league-wide and can be known before either participant appears.
+            "season_completion_ratio": next(iter(standings.values()), {}).get("season_completion_ratio"),
             # League-wide positions: opponent strength is not read within a conference or zone.
             "opponent_ranking": opponent_standing.get("league_position"),
             "own_ranking": team_standing.get("league_position"),
@@ -362,7 +364,7 @@ class HistoricalFormService:
                 result = self._build_form_result(row, team_name, standings_by_cutoff, standings_method)
                 results.append(result)
                 standings = standings_by_cutoff.get(row.starts_at.timestamp())
-                if standings and result["opponent_name"] not in standings:
+                if standings is not None and result["opponent_name"] not in standings:
                     missing_opponents[row.event_id] = result["opponent_standing"]
             for event_id in self._confirm_opponent_openers(team_name, list(missing_opponents), season_year):
                 missing_opponents[event_id].update(

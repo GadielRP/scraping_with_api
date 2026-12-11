@@ -521,11 +521,6 @@ class Config:
     # Require 10% regular-season completion for pre-start alerts and pillars.
     ENABLE_PRE_START_SEASON_COMPLETION_GATE = _parse_env_bool('ENABLE_PRE_START_SEASON_COMPLETION_GATE', True)
 
-    # League-wide regular-season progress required at each historical kickoff used by M7.
-    M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO = float(os.getenv('M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO', '0.10'))
-    if not 0.0 <= M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO <= 1.0:
-        raise ValueError('M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO must be between 0 and 1')
-
     # Canonical sport IDs; provider endpoint slugs are resolved by each adapter.
     SUPPORTED_SPORTS = _parse_env_list(
         'SUPPORTED_SPORTS',
