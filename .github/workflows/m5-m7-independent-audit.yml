@@ -1,0 +1,61 @@
+name: M5 M7 independent 2026-12-11 audit
+
+on:
+  push:
+    branches:
+      - audit/m5-m7-verification-2026-12-11
+
+permissions:
+  contents: read
+
+jobs:
+  m5-m7-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install declared Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: M5 M7 P1 pre-start and allocation regression
+        run: |
+          python -m pytest -q -ra \
+            tests/pillars/pillar_1_team_structure \
+            tests/test_competitive_boundaries.py \
+            tests/test_qualification_allocation.py \
+            tests/test_universal_berth_allocation_engine.py \
+            tests/test_competition_standings_policies.py \
+            tests/test_historical_standings_methods.py \
+            tests/test_pre_start_competition_filtering.py \
+            tests/test_standings_timeline.py::test_m7_filters_historical_games_at_the_configured_league_progress \
+            tests/test_standings_timeline.py::test_m7_skips_confirmed_global_tie_and_returns_insufficient_data_with_short_sample \
+            tests/test_standings_timeline.py::test_form_confirms_opponent_opener_and_m7_preserves_other_missing_rank_errors \
+            tests/test_standings_timeline.py::test_unresolved_historical_rank_stays_missing_and_aborts_m7 \
+            --junitxml=m5-m7-independent.xml
+      - name: Capture simultaneous challengers modeling limit
+        shell: bash
+        run: |
+          set +e
+          python -m pytest --runxfail -q -vv \
+            tests/pillars/pillar_1_team_structure/test_m5_m7_independent_20261211.py::test_joint_challenger_elimination_is_exposed_as_risk_not_false_zero \
+            > m5-combined-challenger-limitation.txt 2>&1
+          status=$?
+          set -e
+          cat m5-combined-challenger-limitation.txt
+          test "$status" -ne 0
+          grep -F "AssertionError" m5-combined-challenger-limitation.txt
+      - name: Save audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-m7-independent-audit
+          path: |
+            m5-m7-independent.xml
+            m5-combined-challenger-limitation.txt
+          if-no-files-found: ignore
