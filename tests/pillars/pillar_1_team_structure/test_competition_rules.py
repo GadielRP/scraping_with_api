@@ -447,10 +447,10 @@ def test_percentage_tables_measure_the_gap_in_wins():
     # Twelfth chases the play-in, four wins behind tenth.
     assert away["boundary_side"] == "CHASE" and away["rival"] == west[9]
     assert away["urgency_factor"] == pytest.approx(3 / 7)
-    # Missing the postseason altogether is worth more than dropping from a direct place to the play-in.
+    # Each cut is priced with its own urgency and destination value.
     assert home["final_cost"] == pytest.approx((0.7225 - 0.4675) * 5 / 7)
-    assert away["final_cost"] == pytest.approx(0.4675 * 3 / 7)
-    assert result.bias == "AWAY"
+    assert away["final_cost"] == pytest.approx(0.3000 * 3 / 7)
+    assert result.bias == "HOME"
 
 
 def test_wild_card_is_not_a_global_top_eight_cutoff():

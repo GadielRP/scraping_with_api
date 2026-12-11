@@ -17,12 +17,12 @@ from collections import OrderedDict
 from threading import Lock
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 
 from infrastructure.settings import Config
 from shared.temporal import from_unix_timestamp, in_timezone
 from infrastructure.persistence.repositories.competition_repository import get_competition_profile_for_local_id as get_competition_profile
-from modules.competition.rule_terms import GroupingMethod
+from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingStatus
 from modules.standings.telegram_report import (
     format_fair_play_table_for_telegram,
     format_standings_table_for_telegram,
@@ -132,6 +132,41 @@ class HistoricalFormService:
 
         with db_manager.get_session() as session:
             return session.execute(text(query_sql), query_params).fetchall()
+
+    @staticmethod
+    def _confirm_opponent_openers(team_name: str, event_ids: list[int], season_year: int | None) -> set[int]:
+        """Confirm first fixtures against the schedule, including games without a stored result."""
+        if not event_ids:
+            return set()
+
+        from infrastructure.persistence.database import db_manager
+
+        # Match the standings scope when one league edition spans several season IDs.
+        season_scope = (
+            "earlier.season_id IN (SELECT id FROM seasons WHERE year = :season_year)"
+            if season_year is not None else "earlier.season_id = fixture.season_id"
+        )
+        query = text(f"""
+            SELECT fixture.id
+            FROM events AS fixture
+            JOIN participants AS home ON home.participant_id = fixture.home_participant_id
+            WHERE fixture.id IN :event_ids
+              AND NOT EXISTS (
+                SELECT 1 FROM events AS earlier
+                WHERE earlier.competition_id = fixture.competition_id
+                  AND {season_scope}
+                  AND earlier.round = 'regular_season'
+                  AND earlier.starts_at < fixture.starts_at
+                  AND CASE WHEN home.name = :team_name THEN fixture.away_participant_id
+                           ELSE fixture.home_participant_id END
+                      IN (earlier.home_participant_id, earlier.away_participant_id)
+              )
+        """).bindparams(bindparam("event_ids", expanding=True))
+        params = {"event_ids": event_ids, "team_name": team_name}
+        if season_year is not None:
+            params["season_year"] = season_year
+        with db_manager.get_session() as session:
+            return set(session.scalars(query, params))
 
     @staticmethod
     def _build_form_result(
@@ -321,10 +356,19 @@ class HistoricalFormService:
                 season_year=season_year,
             )
 
-            results = [
-                self._build_form_result(row, team_name, standings_by_cutoff, standings_method)
-                for row in applicable_rows
-            ]
+            results = []
+            missing_opponents = {}
+            for row in applicable_rows:
+                result = self._build_form_result(row, team_name, standings_by_cutoff, standings_method)
+                results.append(result)
+                standings = standings_by_cutoff.get(row.starts_at.timestamp())
+                if standings and result["opponent_name"] not in standings:
+                    missing_opponents[row.event_id] = result["opponent_standing"]
+            for event_id in self._confirm_opponent_openers(team_name, list(missing_opponents), season_year):
+                missing_opponents[event_id].update(
+                    league_ranking_status=RankingStatus.UNRESOLVED,
+                    league_ranking_reason=RankingIssue.OPPONENT_SEASON_OPENER,
+                )
 
             win_streak = self._calculate_current_win_streak(results)
             logger.info(

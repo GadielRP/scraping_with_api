@@ -48,14 +48,17 @@ def test_dropping_to_the_next_berth_costs_less_than_dropping_out():
     assert to_nothing == pytest.approx(0.70)
 
 
-def test_nba_play_in_cut_keeps_the_same_value_for_both_entries():
+def test_nba_play_in_values_price_each_cut():
     rules = COMPETITION_PROFILES[ids.NBA]
-    upper, lower = [rule.qualification_destination for rule in rules.objectives
-                    if rule.qualification_destination.destination_phase == DestinationPhase.PLAY_IN]
+    playoffs, upper, lower = [rule.qualification_destination for rule in rules.objectives]
     metrics = m5._price_boundary(boundary(upper, lower, gap=1, horizon=2), rules)
-    assert metrics["value_better"] == metrics["value_worse"] == pytest.approx(0.4675)
+    assert metrics["value_better"] == pytest.approx(0.4675)
+    assert metrics["value_worse"] == pytest.approx(0.3000)
+    assert metrics["value_source"] == {"better": "category:PLAY_IN", "worse": "declared"}
     assert metrics["urgency_factor"] == pytest.approx(0.5)
-    assert metrics["final_cost"] == 0
+    assert metrics["final_cost"] == pytest.approx(0.08375)
+    assert m5._price_boundary(boundary(playoffs, upper), rules)["final_cost"] == pytest.approx(0.255)
+    assert m5._price_boundary(boundary(lower, SportingOutcome.NO_BERTH), rules)["final_cost"] == pytest.approx(0.3000)
 
 
 def test_a_relegation_playoff_softens_the_drop():

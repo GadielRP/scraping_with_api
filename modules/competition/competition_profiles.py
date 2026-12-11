@@ -1137,7 +1137,17 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nba (Conferencia: 1-6 Playoffs, 7-10 Play-In; sin descenso)
     competition_ids.NBA: CompetitionRules(
         reference_season="2026/27",
-        competitive_values=_postseason_values(competition_ids.NBA_PLAYOFFS, competition_ids.NBA_PLAY_IN),
+        competitive_values=(
+            *_postseason_values(competition_ids.NBA_PLAYOFFS, competition_ids.NBA_PLAY_IN),
+            CompetitiveValue(
+                destination=QualificationDestination(
+                    destination_competition_identity=competition_ids.NBA_PLAY_IN,
+                    destination_phase=DestinationPhase.PLAY_IN,
+                    play_in_entry=PlayInEntry.TWO_WINS_REQUIRED,
+                ),
+                value=0.3000,
+            ),
+        ),
         number_of_teams=30,
         total_regular_season_games=82,
         objectives=(

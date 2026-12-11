@@ -543,7 +543,8 @@ Bajar de la Champions a la Europa League pesa mucho menos que quedarse fuera de 
 **Postemporada.** En la NBA, del 1.º al 6.º de cada conferencia van a playoffs, del 7.º al 10.º al play-in, y el resto se queda sin plaza.
 
 - El 6.º que defiende los playoffs frente al 7.º arriesga 0.7225 − 0.4675 = 0.255.
-- El 11.º que persigue el play-in se juega 0.4675 − 0 = 0.4675.
+- El 8.º que defiende la vía de dos oportunidades frente al 9.º arriesga 0.4675 − 0.3000 = 0.1675.
+- El 11.º que persigue el play-in frente al 10.º se juega 0.3000 − 0 = 0.3000.
 - En ligas con ronda saltada, defender esa ronda frente a un equipo de comodín vale 0.85 − 0.7225 = 0.1275: importa, pero mucho menos que entrar o no en la postemporada.
 
 **Coste del equipo: la frontera más cara.** El coste del equipo es el **máximo** de sus fronteras, no la suma: un equipo no puede ganar y perder a la vez todo lo que hay en juego en el mismo partido.
@@ -657,9 +658,9 @@ M5 = **+0.211**, presión HOME.
 | Equipo | Frontera | Distancia | Cálculo | Coste |
 |---|---|---:|---|---:|
 | Local, 6.º del Este | Defiende PLAYOFFS → PLAY_IN frente al 7.º | 2 | 0.255 × 5/7 | 0.182 |
-| Visitante, 12.º del Oeste | Persigue PLAY_IN → `NO_BERTH`, frente al 10.º | 4 | 0.4675 × 3/7 | 0.200 |
+| Visitante, 12.º del Oeste | Persigue PLAY_IN → `NO_BERTH`, frente al 10.º | 4 | 0.3000 × 3/7 | 0.129 |
 
-M5 = **−0.018**, presión AWAY mínima: quedarse sin postemporada pesa algo más que bajar de los playoffs al play-in.
+M5 = **+0.054**, presión HOME baja. La urgencia del corte 6/7 da al local el mayor coste del partido.
 
 **Descenso anual y por promedio (Argentina, Clausura).** Treinta clubes, 3 partidos por jugar (9 puntos). Club 30 tiene el peor promedio y Club 29 el segundo peor, con 6 puntos de distancia. En la tabla anual, Club 29 tiene 13 puntos y Club 28, 16.
 
@@ -681,7 +682,7 @@ M5 es **0**, NONE: no hay nada en juego.
 **NBA casi resuelta.** Evento 36893, con un partido por jugar:
 
 - Houston defiende los playoffs (0.7225 → 0.4675) con 7 victorias sobre Phoenix.
-- Memphis persigue el play-in (0.4675 → 0) a 12 victorias de Golden State.
+- Memphis persigue el play-in (0.3000 → 0) a 12 victorias de Golden State.
 
 Ambas urgencias son 0 y M5 es **0**, NONE.
 
@@ -733,7 +734,11 @@ Retira un partido, el más antiguo, de cada equipo antes de evaluar. Cuando hay 
 
 El máximo de posiciones `max_rank` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`. Si falta un tamaño válido, M7 devuelve `INSUFFICIENT_DATA` con motivo `MISSING_COMPETITION_SIZE`; no supone 20 equipos ni infiere otro tamaño desde las filas disponibles.
 
-La posición del rival es su puesto en la tabla de toda la liga (`league_position`), tomada de la clasificación calculada justo antes de ese partido. No es su puesto dentro de la conferencia, división o zona: igual que en M4, la dificultad del rival se mide frente a todos los equipos. Un puesto sin resolver, o calculado en otro momento, descarta el partido. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto, pero **no interviene en la expectativa que se explica a continuación**.
+La posición del rival es su puesto en la tabla de toda la liga (`league_position`), al corte del inicio del partido histórico. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto. La expectativa se calcula con la posición del rival.
+
+Antes de usar el puesto del rival, M7 comprueba cuánto había avanzado la temporada regular de toda la liga al inicio de ese partido histórico. Por defecto acepta avances del 10 % en adelante. La clave de `.env` `M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO` admite valores entre `0` y `1`, con `0` para desactivar este filtro. Si el avance está por debajo del mínimo, el partido se excluye del promedio y queda en `skipped_games` con su avance y el mínimo aplicado. Si el avance histórico es desconocido, se valida el puesto con las reglas habituales. El filtro de pre-start evalúa por separado si se puede procesar el evento candidato.
+
+Si el historial confirma un desempate pendiente o que ese encuentro era el debut del rival en la temporada regular, M7 registra el motivo en `skipped_games` y excluye el partido del promedio. La confirmación del debut comprueba el calendario de la edición, incluidos los encuentros sin marcador. Un puesto ausente sin un motivo admitido o una lectura de otra fecha genera un error de datos.
 
 ### 10.2. Expectativa y resultado observado
 

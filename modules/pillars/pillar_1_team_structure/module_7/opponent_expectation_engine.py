@@ -11,6 +11,7 @@ import logging
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from infrastructure.settings import Config
 from modules.competition.rule_terms import RankingIssue, RankingStatus
 from modules.pillars.common import (
     ModuleComponentResult,
@@ -25,12 +26,13 @@ logger = logging.getLogger(__name__)
 
 _INITIAL_SEASON_GAMES_TO_SKIP = 1
 
-_PENDING_TIEBREAK_REASONS = frozenset({
+_SKIPPABLE_HISTORICAL_RANK_REASONS = frozenset({
     RankingIssue.OFFICIAL_DECIDER_REQUIRED,
     RankingIssue.OFFICIAL_DRAW_PENDING,
     RankingIssue.OFFICIAL_RESOLUTION_PENDING,
     RankingIssue.OFFICIAL_TIEBREAK_PENDING,
     RankingIssue.OFFICIAL_TIEBREAK_UNRESOLVED,
+    RankingIssue.OPPONENT_SEASON_OPENER,
     RankingIssue.PLAYOFF_MATCH_PENDING,
     RankingIssue.UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE,
 })
@@ -269,13 +271,27 @@ def _filter_initial_season_games(
     return filtered_results, filtered_out_games
 
 
+def _has_historical_standings_cutoff(game: Dict[str, Any]) -> bool:
+    kickoff = _extract_timestamp_value(game)
+    return kickoff is not None and _coerce_float(game.get("standings_as_of_timestamp")) == kickoff
+
+
 def _historical_opponent_standing(game: Dict[str, Any]) -> Dict[str, Any]:
     standing = game.get("opponent_standing")
-    kickoff = _extract_timestamp_value(game)
-    if (isinstance(standing, dict) and kickoff is not None
-            and _coerce_float(game.get("standings_as_of_timestamp")) == kickoff):
+    if isinstance(standing, dict) and _has_historical_standings_cutoff(game):
         return standing
     return {}
+
+
+def _historical_season_completion_ratio(game: Dict[str, Any]) -> Optional[float]:
+    if _has_historical_standings_cutoff(game):
+        for key in ("team_standing", "opponent_standing"):
+            standing = game.get(key)
+            if isinstance(standing, dict):
+                ratio = _coerce_float(standing.get("season_completion_ratio"))
+                if ratio is not None and 0.0 <= ratio <= 1.0:
+                    return ratio
+    return None
 
 
 def _extract_opponent_rank(
@@ -386,6 +402,7 @@ def _build_team_context_series(
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     valid_games: List[Dict[str, Any]] = []
     skipped_games: List[Dict[str, Any]] = []
+    minimum_ratio = Config.M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO
 
     if debug_mode:
         _debug_section(f"Procesamiento de la Serie Contextual ({team_label})")
@@ -411,6 +428,16 @@ def _build_team_context_series(
                 _debug_line("    -> Omitido: marcador no interpretable (missing_score)")
             continue
 
+        if minimum_ratio > 0:
+            historical_ratio = _historical_season_completion_ratio(game)
+            if historical_ratio is not None and historical_ratio < minimum_ratio:
+                skipped = _skipped_game(index, team_label, "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION", game)
+                skipped.update(season_completion_ratio=historical_ratio, minimum_season_completion_ratio=minimum_ratio)
+                skipped_games.append(skipped)
+                if debug_mode:
+                    _debug_line("    -> Omitido: avance histórico de liga %.2f%% < %.2f%%", historical_ratio * 100, minimum_ratio * 100)
+                continue
+
         goals_for, goals_against = score
         game_gd = goals_for - goals_against
         
@@ -422,10 +449,10 @@ def _build_team_context_series(
             global_reason = historical.get("league_ranking_reason")
             if (historical.get("league_ranking_status") == RankingStatus.UNRESOLVED
                     and historical.get("league_position") is None and isinstance(global_reason, str)
-                    and global_reason in _PENDING_TIEBREAK_REASONS):
+                    and global_reason in _SKIPPABLE_HISTORICAL_RANK_REASONS):
                 skipped_games.append(_skipped_game(index, team_label, global_reason, game))
                 if debug_mode:
-                    _debug_line("    -> Omitido: desempate global pendiente (%s)", global_reason)
+                    _debug_line("    -> Omitido: puesto global histórico no disponible (%s)", global_reason)
                 continue
 
             standing = game.get("opponent_standing")
@@ -762,6 +789,7 @@ def calculate_m7_opponent_expectation_engine(
             "gdoe_divisor": _GDOE_DIVISOR,
         },
         "filters": {
+            "minimum_historical_season_completion_ratio": Config.M7_MIN_HISTORICAL_SEASON_COMPLETION_RATIO,
             "initial_season_games_to_skip": initial_games_to_skip,
             "home_initial_filtered_games": home_initial_filtered,
             "away_initial_filtered_games": away_initial_filtered,
