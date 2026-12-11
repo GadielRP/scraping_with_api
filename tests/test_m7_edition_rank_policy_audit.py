@@ -6,6 +6,8 @@ from datetime import timedelta
 import pytest
 
 from modules.competition.competitive_rules import EditionStandingsFormat
+from modules.competition import competition_ids as ids
+from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.standings import calculator as se
 from tests.test_standings_timeline import _FakeDb, _make_league_rows, SEASON_ID, SEASON_START
 
@@ -15,7 +17,7 @@ def test_same_cutoff_must_use_same_edition_size_for_ranking_and_m7_progress(monk
     fake_db = _FakeDb(_make_league_rows()[:2])
     monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
 
-    base = se.get_competition_profile_for_local_id(174)
+    base = COMPETITION_PROFILES[ids.NBA]
     profile = replace(
         base,
         number_of_teams=10,
@@ -44,7 +46,7 @@ def test_same_cutoff_must_use_same_edition_size_for_ranking_and_m7_progress(monk
 
 
 def test_reference_profile_size_still_fails_independent_candidate_progress():
-    base = se.get_competition_profile_for_local_id(174)
+    base = COMPETITION_PROFILES[ids.NBA]
     profile = replace(
         base, number_of_teams=10, total_regular_season_games=20,
         standings_reference_year=2026,
