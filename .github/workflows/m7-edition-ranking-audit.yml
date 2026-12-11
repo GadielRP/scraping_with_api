@@ -1,0 +1,49 @@
+name: M7 edition vs ranking independent audit
+
+on:
+  push:
+    branches:
+      - audit/m7-edition-ranking-consistency-2026-12-11
+
+permissions:
+  contents: read
+
+jobs:
+  edition-consistency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+      - name: Run focused edition policy regression
+        run: |
+          python -m pytest -q -ra \
+            tests/test_m7_edition_rank_policy_audit.py \
+            tests/test_standings_timeline.py::test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size \
+            tests/test_standings_timeline.py::test_m7_reports_unusable_edition_size_without_falling_back_to_candidate \
+            tests/test_standings_timeline.py::test_timeline_reports_incompatible_progress_for_a_different_edition \
+            tests/test_standings_timeline.py::test_season_progress_counts_only_results_available_before_cutoff
+      - name: Explicitly surface failing ranking consistency assertion
+        shell: bash
+        run: |
+          set +e
+          python -m pytest --runxfail -q -vv tests/test_m7_edition_rank_policy_audit.py::test_same_cutoff_must_use_same_edition_size_for_ranking_and_m7_progress > edition-consistency-failure.txt 2>&1
+          result=$?
+          set -e
+          cat edition-consistency-failure.txt
+          test "$result" -ne 0
+          grep -F 'AssertionError' edition-consistency-failure.txt
+      - name: Store audit evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m7-edition-ranking-audit
+          path: edition-consistency-failure.txt
+          if-no-files-found: ignore
