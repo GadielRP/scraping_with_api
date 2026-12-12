@@ -223,7 +223,7 @@ def test_m4_celta_levante_blueprint_exact_values():
     assert result.module_name == "Quality-Adjusted Immediate State Engine"
     assert result.raw["engine_profile"] == "quality_adjusted_immediate_state_v2_asymmetric_quality_adjustment"
     assert result.raw["n_liga"] == 20
-    assert result.raw["n_liga_source"] == "regular_season_format.number_of_teams"
+    assert result.raw["n_liga_source"] == "current_season_format.number_of_teams"
     assert result.raw["m4_status"] == "ACTIVE"
     assert result.raw["m4_status_reason"] == "active"
     assert result.bias == "AWAY"

@@ -164,7 +164,7 @@ def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season()
 
 def test_completion_uses_the_length_of_the_season_edition():
     profile = replace(se.get_competition_profile(competition_ids.NHL), edition_standings_formats=(
-        EditionStandingsFormat(2025, "regular_season", 2, 1, "2025-07-17T00:00:00+00:00", "calendar"),
+        EditionStandingsFormat(2025, "regular_season", 2, 1),
         EditionStandingsFormat(2026, "regular_season", 2, 2),
     ))
     home, away = "Boston Bruins", "Buffalo Sabres"

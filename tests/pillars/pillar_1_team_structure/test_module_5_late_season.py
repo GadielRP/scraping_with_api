@@ -200,7 +200,7 @@ def test_late_season_duration_follows_the_event_edition():
     event = _event(38)
     # The profile describes 2026 with 38 games; the event's own 2025 edition was published with 50.
     rules = replace(event.competition.competitive_rules, edition_standings_formats=(
-        EditionStandingsFormat(2025, "regular_season", 20, 50, "2025-07-01T00:00:00+00:00", "test"),
+        EditionStandingsFormat(2025, "regular_season", 20, 50),
         EditionStandingsFormat(2026, "regular_season", 20, 38),
     ))
     event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
@@ -215,7 +215,7 @@ def test_late_season_unknown_edition_never_borrows_the_profile_length():
     ))
     event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
     result = _calculate_m5(_analysis(30), event)
-    assert event.competition.regular_season_format.reason == "EDITION_PHASE_FORMAT_UNCONFIGURED"
+    assert event.competition.current_season_format.reason == "EDITION_PHASE_FORMAT_UNCONFIGURED"
     assert result.raw["total_season_games"] is None
     assert result.raw["m5_status_reason"] == "MISSING_TOTAL_SEASON_GAMES"
 

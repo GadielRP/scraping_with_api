@@ -44,17 +44,16 @@ def with_identity(context, local_fixture_id):
 
 
 def reference_year(rules):
-    """Year of the profile's current, undated regular-season edition."""
-    return next(item.season_year for item in rules.edition_standings_formats
-                if item.phase == "regular_season" and item.known_from is None)
+    """Year of the profile's latest configured regular-season edition."""
+    return max(item.season_year for item in rules.edition_standings_formats if item.phase == "regular_season")
 
 
-def with_edition(rules, season_year, teams, games, known_from=None, source=None, phase="regular_season"):
+def with_edition(rules, season_year, teams, games, phase="regular_season"):
     """The profile with this edition's format declared, replacing any earlier one for that edition."""
     from modules.competition.competitive_rules import EditionStandingsFormat
 
     kept = tuple(item for item in rules.edition_standings_formats
                  if (item.season_year, item.phase) != (season_year, phase))
     return replace(rules, edition_standings_formats=(
-        *kept, EditionStandingsFormat(season_year, phase, teams, games, known_from, source),
+        *kept, EditionStandingsFormat(season_year, phase, teams, games),
     ))

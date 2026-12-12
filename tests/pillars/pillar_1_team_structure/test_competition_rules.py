@@ -1,6 +1,5 @@
 import json
 from dataclasses import FrozenInstanceError, asdict, replace
-from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -227,28 +226,22 @@ def test_canonical_id_resolves_current_profile_independently_of_season_label(lab
     original = replace(event.competition, competitive_rules=None)
     resolved = resolve_p1_competition_context(identity, original)
     assert resolved.competitive_rules is COMPETITION_PROFILES[IDENTITIES[88]]
-    assert (resolved.regular_season_format.number_of_teams, resolved.regular_season_format.games_per_team) == (20, 38)
+    assert (resolved.current_season_format.number_of_teams, resolved.current_season_format.games_per_team) == (20, 38)
     assert original.competitive_rules is None
 
 
-def test_edition_catalogue_never_reveals_an_unpublished_size():
-    with pytest.raises(ValueError):
-        EditionStandingsFormat(2025, "regular_season", 20, 38, known_from="2025-07-01T00:00:00+00:00")
-    with pytest.raises(ValueError):
-        EditionStandingsFormat(2025, "regular_season", 20, 38, source="calendar")
-    dated = EditionStandingsFormat(2025, "regular_season", 20, 38, "2025-07-01T00:00:00+00:00", "calendar")
-    undated = EditionStandingsFormat(2026, "regular_season", 18, 34)
-    rules = replace(PROFILES["laliga"], edition_standings_formats=(dated, undated))
-    early = datetime(2000, 1, 1, tzinfo=timezone.utc)
-
-    before = rules.resolve_standings_format(2025, "regular_season", early)
-    assert (before.status, before.reason, before.edition, before.number_of_teams) == (
-        "UNKNOWN", "FORMAT_NOT_YET_PUBLISHED", None, None)
-    assert rules.resolve_standings_format(2025, "regular_season", datetime(2025, 7, 1, tzinfo=timezone.utc)).edition is dated
-    current = rules.resolve_standings_format(2026, "regular_season", early)
-    assert (current.status, current.edition, current.games_per_team) == ("CONFIRMED", undated, 34)
-    too_many = rules.resolve_standings_format(2026, "regular_season", early, observed_teams=19)
-    assert (too_many.status, too_many.edition) == ("INCOMPATIBLE", undated)
+def test_standings_format_comes_from_the_declaration_of_its_own_edition():
+    rules = replace(PROFILES["laliga"], edition_standings_formats=(
+        EditionStandingsFormat(2025, "regular_season", 20, 38),
+        EditionStandingsFormat(2026, "regular_season", 18, 34),
+    ))
+    current = rules.resolve_standings_format(2026, "regular_season")
+    assert (current.status, current.number_of_teams, current.games_per_team) == ("CONFIRMED", 18, 34)
+    assert rules.resolve_standings_format(2025, "regular_season").number_of_teams == 20
+    unknown = rules.resolve_standings_format(2024, "regular_season")
+    assert (unknown.status, unknown.reason, unknown.number_of_teams) == ("UNKNOWN", "EDITION_PHASE_FORMAT_UNCONFIGURED", None)
+    too_many = rules.resolve_standings_format(2026, "regular_season", observed_teams=19)
+    assert (too_many.status, too_many.reason) == ("INCOMPATIBLE", "OBSERVED_TEAMS_EXCEED_EDITION_SIZE")
 
 
 def test_context_derives_one_name_and_one_provider_identity():
@@ -263,15 +256,12 @@ def test_context_derives_one_name_and_one_provider_identity():
 
 def test_profile_is_the_only_competition_format_source():
     event = _configured_event("nhl", "2025/26")
-    assert (event.competition.regular_season_format.number_of_teams,
-            event.competition.regular_season_format.games_per_team) == (32, 84)
-    # The 2025 edition is read from its own declaration, never from the reference profile.
+    assert (event.competition.current_season_format.number_of_teams,
+            event.competition.current_season_format.games_per_team) == (32, 84)
+    # The 2025 edition is read from its own declaration, never from another season's.
     previous = replace(event, season_year=2025)
     previous.competition = resolve_p1_competition_context(previous.to_identity(), previous.competition)
-    assert previous.competition.regular_season_format.games_per_team == 82
-    assert previous.competition.regular_season_format.edition.known_from == "2025-07-17T00:00:00+00:00"
-    # The current edition is undated: known at every cutoff.
-    assert event.competition.regular_season_format.edition.known_from is None
+    assert previous.competition.current_season_format.games_per_team == 82
     assert not hasattr(event.competition, "number_of_teams")
     assert asdict(event.competition)["competitive_rules"]["scoring"]["regulation_win"] == 2
     assert not hasattr(event.competition, "current_standings")
@@ -287,7 +277,9 @@ def test_input_capture_serializes_competition_rules_without_mutating_the_snapsho
         "streak_analysis": {"current_standings": {"Home": {"rank": 1}}},
     })
     event.competition = replace(event.competition, competitive_rules=None)
-    assert captured["competition_context"]["regular_season_format"]["edition"]["games_per_team"] == 84
+    assert captured["competition_context"]["current_season_format"]["games_per_team"] == 84
+    # The profile's catalogue of seasons stays in the profile; only the event's own season is captured.
+    assert "edition_standings_formats" not in captured["competition_context"]["competitive_rules"]
     assert {"category_name", "updated_at", "source_tournament_name"}.isdisjoint(captured["competition_context"])
     assert "current_standings" not in captured["competition_context"]
 
@@ -535,10 +527,7 @@ def test_m4_reads_only_the_edition_size_of_the_context(size, expected):
     event = _configured_event("serie_a")
     context = replace(
         event.competition,
-        regular_season_format=replace(
-            event.competition.regular_season_format,
-            edition=replace(event.competition.regular_season_format.edition, number_of_teams=size) if size else None,
-        ),
+        current_season_format=replace(event.competition.current_season_format, number_of_teams=size),
     )
     assert _resolve_n_liga(context)[0] == expected
 

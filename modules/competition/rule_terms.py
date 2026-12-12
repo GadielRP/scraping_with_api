@@ -59,11 +59,10 @@ Campos de CompetitionRules
 --------------------------
 edition_standings_formats: único catálogo de formatos de tabla por año y fase:
     población (number_of_teams) y partidos por equipo (games_per_team) cuando se
-    conocen. La edición vigente del perfil se declara sin fecha y es conocida en
-    cualquier corte; una edición con evidencia fechada (known_from y source) solo
-    se conoce desde su publicación. Ningún módulo lo lee directamente: todo pasa
-    por resolve_standings_format, y el contexto de P1 guarda en
-    regular_season_format la resolución de la edición del evento.
+    conocen. Ningún módulo lo lee directamente: todo pasa por
+    resolve_standings_format. No se guarda con las evaluaciones; el contexto de
+    P1 guarda solo current_season_format, la resolución de la temporada del
+    evento.
 scoring: puntos otorgados por resultado, compartidos con tablas y cálculos.
 standings: métrica principal y criterios de orden/desempate de las tablas.
 objectives: reglas de objetivos. None significa cobertura no configurada;

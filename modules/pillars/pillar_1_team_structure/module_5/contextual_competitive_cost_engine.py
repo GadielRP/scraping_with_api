@@ -474,8 +474,8 @@ def calculate_contextual_competitive_cost_engine(
     rules = competition_context.competitive_rules
     points_per_win = rules.scoring.maximum_per_game if rules else None
     n_league = _count_valid_standings(current_standings)
-    edition_format = competition_context.regular_season_format
-    total_season_games = _coerce_int(edition_format.games_per_team if edition_format else None)
+    season_format = competition_context.current_season_format
+    total_season_games = _coerce_int(season_format.games_per_team if season_format else None)
     games_played_home = _games_played(home_standing)
     games_played_away = _games_played(away_standing)
     games_played_reference = _games_played_reference([
@@ -522,7 +522,7 @@ def calculate_contextual_competitive_cost_engine(
         "max_points_remaining": max_points_remaining,
         "season_applicability": {
             "policy": "late_season_70_percent_v1",
-            "total_season_games_source": "regular_season_format.games_per_team",
+            "total_season_games_source": "current_season_format.games_per_team",
             "minimum_completion_ratio": LATE_SEASON_MIN_COMPLETION_RATIO,
             "completion_ratio": completion_ratio,
             "is_applicable": season_applicable,

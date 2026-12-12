@@ -111,7 +111,7 @@ Each match record must supply:
     opponent_score    : float (points scored by the opponent)
     startTimestamp    : int   (Unix timestamp, used for recency ordering)
 
-League size (n_liga) comes only from competition_context.regular_season_format.number_of_teams:
+League size (n_liga) comes only from competition_context.current_season_format.number_of_teams:
 the size of the event's own edition, resolved once when the competition context is built.
 Available table rows and observed opponent ranks do not redefine competition size.
 """
@@ -348,10 +348,10 @@ def _extract_event_id(match: Dict[str, Any]) -> Optional[int]:
 
 def _resolve_n_liga(competition_context: CompetitionContext) -> Tuple[Optional[int], str]:
     """Use the size of the event's own edition, resolved once with the competition context."""
-    edition_format = competition_context.regular_season_format
-    value = _coerce_int(edition_format.number_of_teams) if edition_format else None
+    season_format = competition_context.current_season_format
+    value = _coerce_int(season_format.number_of_teams) if season_format else None
     if value is not None and value > 1:
-        return value, "regular_season_format.number_of_teams"
+        return value, "current_season_format.number_of_teams"
     return None, "unresolved"
 
 

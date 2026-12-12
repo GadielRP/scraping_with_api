@@ -30,11 +30,13 @@ def to_json_value(value: Any, *, copy_containers: bool = True) -> Any:
     if isinstance(value, Enum):
         return to_json_value(value.value, copy_containers=copy_containers)
     if is_dataclass(value) and not isinstance(value, type):
+        # A field declared with metadata {"captured": False} is configuration, not evaluation input.
         return {
             item.name: to_json_value(
                 getattr(value, item.name), copy_containers=copy_containers
             )
             for item in fields(value)
+            if item.metadata.get("captured", True)
         }
     if isinstance(value, dict):
         converted = {

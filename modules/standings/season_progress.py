@@ -1,4 +1,4 @@
-"""League-wide progress of a regular-season cut, read against its edition's published format.
+"""League-wide progress of a regular-season cut, read against its edition's configured format.
 
 This is the single format resolution behind the standings policy, the progress stored in
 snapshots and timelines, M7's opponent strength and the pre-start season gate.
@@ -31,12 +31,13 @@ def regular_season_cancelled_games(profile: CompetitionRules, season_year: int |
 
 def resolve_season_progress(profile: CompetitionRules, season_year: int | None, as_of: datetime,
                             games_played: Iterable[int]) -> SeasonProgress:
-    """Progress of the edition's clubs, sized only by a format published before ``as_of``.
+    """Progress of the edition's clubs, sized by the edition's configured format.
 
-    An unknown or incompatible format has no ratio and keeps the in-season sequence.
+    An unknown or incompatible format has no ratio and keeps the in-season sequence. ``as_of``
+    only selects the cancellations announced by then.
     """
     games = list(games_played)
-    fmt = profile.resolve_standings_format(season_year, REGULAR_SEASON, as_of, observed_teams=len(games))
+    fmt = profile.resolve_standings_format(season_year, REGULAR_SEASON, observed_teams=len(games))
     if fmt.status != "CONFIRMED":
         return SeasonProgress(None, "INCOMPATIBLE_SEASON_FORMAT" if fmt.status == "INCOMPATIBLE" else fmt.reason, fmt)
     if fmt.games_per_team is None:

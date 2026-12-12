@@ -401,7 +401,7 @@ def _build_team_context_series(
 
         fmt = game.get("historical_standings_format") or {}
         size_status = fmt.get("status", "UNKNOWN")
-        max_rank = _coerce_int((fmt.get("edition") or {}).get("number_of_teams")) if size_status == "CONFIRMED" else None
+        max_rank = _coerce_int(fmt.get("number_of_teams")) if size_status == "CONFIRMED" else None
         if max_rank is None or max_rank < 2:
             reason = "HISTORICAL_STANDINGS_SIZE_INCOMPATIBLE" if size_status == "INCOMPATIBLE" else "HISTORICAL_STANDINGS_SIZE_UNKNOWN"
             skipped = _skipped_game(index, team_label, reason, game)
@@ -598,7 +598,7 @@ def calculate_m7_opponent_expectation_engine(
         _debug_line("Equipo Local (Home): %s", _fmt(home_team))
         _debug_line("Equipo Visitante (Away): %s", _fmt(away_team))
 
-    candidate_format = competition_context.regular_season_format
+    candidate_format = competition_context.current_season_format
 
     home_series, home_skipped = _build_team_context_series(
         home_results,

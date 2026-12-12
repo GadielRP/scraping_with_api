@@ -351,14 +351,13 @@ def _postseason_values(playoffs, play_in=None, *, bye_round=None):
     return tuple(values)
 
 
-# One current profile per provider tournament identity. Each declares its current regular-season
-# edition undated in edition_standings_formats, next to any dated edition it also covers.
+# One current profile per provider tournament identity. edition_standings_formats declares the size
+# and length of each configured edition and phase.
 COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingProxyType({
     # laliga (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
     competition_ids.LALIGA: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 20, 38, "2025-07-02T00:00:00+00:00",
-                                   "https://www.laliga.com/noticias/consulta-el-calendario-completo-de-laliga-ea-sports-2025-26"),
+            EditionStandingsFormat(2025, "regular_season", 20, 38),
             EditionStandingsFormat(2026, "regular_season", 20, 38),
         ),
         competitive_values=UEFA_VALUES,
@@ -412,8 +411,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # premier league (1-4 Champions League, 5 Europa League; Conference otorgada a campeón de EFL Cup; 18-20 Descenso directo)
     competition_ids.PREMIER_LEAGUE: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 20, 38, "2025-06-19T00:00:00+00:00",
-                                   "https://www.premierleague.com/en/news/4324800/fixture-release-see-your-clubs-matches-for-the-202526-season"),
+            EditionStandingsFormat(2025, "regular_season", 20, 38),
             EditionStandingsFormat(2026, "regular_season", 20, 38),
         ),
         competitive_values=UEFA_VALUES,
@@ -515,8 +513,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # bundesliga (1-4 Champions League, 5 Europa League, 6 Conference League; 16 Playoff, 17-18 Descenso directo)
     competition_ids.BUNDESLIGA: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 18, 34, "2025-06-28T00:00:00+00:00",
-                                   "https://www.bundesliga.com/en/bundesliga/news/fixtures-2025-26-release-june-bayern-munich-dortmund-leverkusen-32514"),
+            EditionStandingsFormat(2025, "regular_season", 18, 34),
             EditionStandingsFormat(2026, "regular_season", 18, 34),
         ),
         competitive_values=UEFA_VALUES,
@@ -773,8 +770,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.SAUDI_PRO_LEAGUE: CompetitionRules(
         # 306 matches over 34 rounds: https://www.arabnews.com/sport/saudi-pro-league-releases-2025-26-season-fixtures-2611677
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 18, 34, "2025-08-12T00:00:00+00:00",
-                                   "https://www.spl.com.sa/en/news/755991/save-the-dates-2025-26-rsl-fixtures-announced"),
+            EditionStandingsFormat(2025, "regular_season", 18, 34),
             EditionStandingsFormat(2026, "regular_season", 18, 34),
         ),
         competitive_values=AFC_VALUES,
@@ -1146,8 +1142,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nba (Conferencia: 1-6 Playoffs, 7-10 Play-In; sin descenso)
     competition_ids.NBA: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 30, 82, "2025-08-15T00:00:00+00:00",
-                                   "https://pr.nba.com/2025-26-nba-regular-season-schedule/"),
+            EditionStandingsFormat(2025, "regular_season", 30, 82),
             EditionStandingsFormat(2026, "regular_season", 30, 82),
         ),
         competitive_values=(
@@ -1227,8 +1222,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # mlb (Por liga: 3 campeones de división, 3 Wild Cards)
     competition_ids.MLB: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 30, 162, "2024-07-19T00:00:00+00:00",
-                                   "https://www.mlb.com/press-release/press-release-mlb-announces-2025-regular-season-schedule"),
+            EditionStandingsFormat(2025, "regular_season", 30, 162),
             EditionStandingsFormat(2026, "regular_season", 30, 162),
         ),
         protect_wild_card_fallback=True,
@@ -1331,8 +1325,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # nhl (División: 1-3 Playoffs directos; Conferencia: 2 Wild Cards)
     competition_ids.NHL: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 32, 82, "2025-07-17T00:00:00+00:00",
-                                   "https://www.nhl.com/news/nhl-releases-full-2025-26-schedule"),
+            EditionStandingsFormat(2025, "regular_season", 32, 82),
             # 84 games from 2026/27 (2025 CBA)
             EditionStandingsFormat(2026, "regular_season", 32, 84),
         ),
@@ -1531,10 +1524,9 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # pfl philippines football league (2026/27: objetivos incompletos)
     competition_ids.PFL: CompetitionRules(
         edition_standings_formats=(
-            *(EditionStandingsFormat(2025, phase, teams, games, "2025-08-30T00:00:00+00:00",
-                                     "https://www.kayafc.com/news/philippines-football-league-2025-26-primer/")
-              for phase, teams, games in (("regular_season", 11, 20), ("championship_group", 6, None),
-                                          ("classification_group", 5, None))),
+            EditionStandingsFormat(2025, "regular_season", 11, 20),
+            EditionStandingsFormat(2025, "championship_group", 6),
+            EditionStandingsFormat(2025, "classification_group", 5),
             EditionStandingsFormat(2026, "regular_season", 10, 20),
         ),
         objectives=None,

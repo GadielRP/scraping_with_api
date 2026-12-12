@@ -8,7 +8,7 @@ P1 resuelve el perfil una vez en `_prepare_p1`, antes del historial. `Competitio
 
 Las competiciones con perfil y temporada utilizan el servicio de historial de DB, que calcula las tablas antes de cada partido y excluye el evento analizado y los partidos posteriores. No existe una lista adicional de competiciones recolectadas para habilitar esa ruta. Las solicitudes sin perfil o sin temporada conservan la consulta de historial por API.
 
-Los destinos conservan información descriptiva. El tamaño y la duración de cada edición solo existen en `edition_standings_formats`: la edición vigente del perfil se declara sin fecha y vale en cualquier corte; una edición con `known_from` y `source` solo se conoce desde su publicación. Se aplica el perfil vigente incluso a eventos históricos. Un ID desconocido no recibe una configuración alternativa desde la base o la API: el contexto queda sin metadatos deportivos y el cálculo de tablas informa del perfil ausente.
+Los destinos conservan información descriptiva. El tamaño y la duración de cada edición y fase solo existen en `edition_standings_formats` y se leen con `resolve_standings_format`. El catálogo no se guarda con las evaluaciones: cada una guarda solo el formato resuelto de su propia temporada (`current_season_format`). Se aplica el perfil vigente incluso a eventos históricos. Un ID desconocido no recibe una configuración alternativa desde la base o la API: el contexto queda sin metadatos deportivos y el cálculo de tablas informa del perfil ausente.
 
 M1, M4, M7 y Totals leen los metadatos del contexto. M4 y M7 no reconstruyen el tamaño contando filas ni suponiendo 20. M1 conserva la comprobación de cobertura. Las tablas y resultados permanecen en `streak_analysis`.
 

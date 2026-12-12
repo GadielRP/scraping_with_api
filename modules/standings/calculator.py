@@ -223,6 +223,8 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
             session, (competition,), season_year=season_year, kickoff_cutoff=from_unix_timestamp(cutoffs[-1]),
         ) if season_year is not None else []
 
+    # The carried tournament's length is that of its own edition (None while unconfigured).
+    expected_games = prior_profile.resolve_standings_format(season_year, REGULAR_SEASON).games_per_team
     totals = defaultdict(dict)
     index = 0
     for cutoff in cutoffs:
@@ -231,9 +233,7 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
             _, participant, yellow, red, second_yellow = records[index]
             accumulate_football_fair_play(totals[participant], yellow, red, second_yellow)
             index += 1
-        # The carried tournament's length is that of its own edition, as published before the cutoff
-        # (None while unknown).
-        yield totals, prior_profile.resolve_standings_format(season_year, REGULAR_SEASON, cutoff_dt).games_per_team
+        yield totals, expected_games
 
 
 def _cut_progress(profile, season_year, as_of, team_stats) -> SeasonProgress:
@@ -635,7 +635,7 @@ class HistoricalStandingsCalculator:
         stats, warned = {}, set()
         for match in matches:
             _register_match_record(match, stats, profile, season_id, warned)
-        # Only a completed previous edition, measured against its own published format, ranks the ties.
+        # Only a completed previous edition, measured against its own configured format, ranks the ties.
         progress = _cut_progress(profile, season_year - 1, from_unix_timestamp(cutoff), stats)
         if progress.ratio != 1.0:
             return {}

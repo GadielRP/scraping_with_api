@@ -172,21 +172,20 @@ def _edition_profile(monkeypatch, *editions):
     return profile
 
 
-@pytest.mark.parametrize("season_year,known_from,expected", [
-    (2026, None, (0.10, None, "CONFIRMED", 10)),
-    (2025, "2025-01-01T00:00:00+00:00", (0.25, None, "CONFIRMED", 4)),
-    (2025, "2026-04-10T00:00:00+00:00", (None, "FORMAT_NOT_YET_PUBLISHED", "UNKNOWN", None)),
-    (2024, "2025-01-01T00:00:00+00:00", (None, "EDITION_PHASE_FORMAT_UNCONFIGURED", "UNKNOWN", None)),
+@pytest.mark.parametrize("season_year,expected", [
+    (2026, (0.10, None, "CONFIRMED", 10)),
+    (2025, (0.25, None, "CONFIRMED", 4)),
+    (2024, (None, "EDITION_PHASE_FORMAT_UNCONFIGURED", "UNKNOWN", None)),
 ])
-def test_snapshot_and_timeline_progress_share_the_edition_format(monkeypatch, season_year, known_from, expected):
-    # Two of four clubs' first games: 4 club-games of 16 in a 4-club edition, of 40 against the reference size.
+def test_snapshot_and_timeline_progress_share_the_edition_format(monkeypatch, season_year, expected):
+    # Two of four clubs' first games: 4 club-games of 16 in a 4-club edition, of 40 against the 2026 size.
     monkeypatch.setattr(se.db_manager, "get_session", _FakeDb(_make_league_rows()[:2]).get_session)
-    editions = () if known_from is None else (
-        EditionStandingsFormat(2025, "regular_season", 4, 4, known_from, "calendar"),
+    _edition_profile(
+        monkeypatch,
+        EditionStandingsFormat(2025, "regular_season", 4, 4),
         # Another phase of the same edition never sizes the regular-season table.
-        EditionStandingsFormat(2025, "championship_group", 2, None, known_from, "calendar"),
+        EditionStandingsFormat(2025, "championship_group", 2),
     )
-    _edition_profile(monkeypatch, *editions)
     cutoff = (SEASON_START + timedelta(days=3)).timestamp()
     progress = {}
     calculator = se.HistoricalStandingsCalculator()
@@ -428,7 +427,7 @@ def test_unresolved_historical_rank_stays_missing_and_aborts_m7(caplog):
         event_id=21080, participants_label="Villarreal vs Sevilla",
         home_team_name="Villarreal", away_team_name="Sevilla",
     )
-    competition = SimpleNamespace(competitive_rules=None, regular_season_format=None)
+    competition = SimpleNamespace(competitive_rules=None, current_season_format=None)
     with caplog.at_level(logging.ERROR), pytest.raises(ValueError, match="M7 aborted: missing historical opponent rank"):
         m7.calculate_m7_opponent_expectation_engine(analysis, event, competition)
     assert "event_id=21139" in caplog.text
@@ -461,8 +460,8 @@ def test_m7_uses_global_rank_when_conference_has_unresolved_tie():
 def test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size():
     base = se.get_competition_profile_for_local_id(174)
     rules = replace(base, edition_standings_formats=(
-        EditionStandingsFormat(2025, "regular_season", 11, 20, "2025-08-01T00:00:00Z", "calendar"),
-        EditionStandingsFormat(2025, "championship_group", 6, None, "2025-08-01T00:00:00Z", "calendar"),
+        EditionStandingsFormat(2025, "regular_season", 11, 20),
+        EditionStandingsFormat(2025, "championship_group", 6),
         EditionStandingsFormat(2026, "regular_season", 10, 46),
     ))
     cutoff = SEASON_START.timestamp()
@@ -471,15 +470,15 @@ def test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size():
     histories = []
     for event_id, year, phase, rank in ((1, 2025, "regular_season", 11), (2, 2025, "championship_group", 2),
                                        (3, 2026, "regular_season", 2)):
-        fmt = rules.resolve_standings_format(year, phase, SEASON_START, observed_teams=4)
+        fmt = rules.resolve_standings_format(year, phase, observed_teams=4)
         histories.append(dict(template, event_id=event_id, opponent_standing={"league_position": rank},
                               historical_standings_format=asdict(fmt)))
     identity = SimpleNamespace(event_id=4, participants_label="A vs B", home_team_name="A", away_team_name="B",
                                season_year=2026, round="regular_season", starts_at=SEASON_START)
     analysis = SimpleNamespace(home_team_results=histories, away_team_results=histories)
-    candidate = rules.resolve_standings_format(2026, "regular_season", SEASON_START)
+    candidate = rules.resolve_standings_format(2026, "regular_season")
     result = m7.calculate_m7_opponent_expectation_engine(
-        analysis, identity, SimpleNamespace(competitive_rules=rules, regular_season_format=candidate),
+        analysis, identity, SimpleNamespace(competitive_rules=rules, current_season_format=candidate),
     )
     # The candidate's size is only reported: it never sizes the historical tables.
     assert result.raw["candidate_standings_format"] == asdict(candidate)
@@ -487,9 +486,7 @@ def test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size():
     assert [row["max_rank"] for row in result.raw["home"]["series"]] == [11, 6, 10]
     assert [row["opp_strength"] for row in result.raw["home"]["series"]] == pytest.approx([0, 4/5, 8/9])
 
-    future = rules.resolve_standings_format(2025, "regular_season", datetime(2025, 7, 1, tzinfo=timezone.utc))
-    assert future.status == "UNKNOWN" and future.reason == "FORMAT_NOT_YET_PUBLISHED"
-    assert rules.resolve_standings_format(2026, "championship_group", SEASON_START).status == "UNKNOWN"
+    assert rules.resolve_standings_format(2026, "championship_group").status == "UNKNOWN"
 
 
 def test_m7_reports_unusable_edition_size_without_falling_back_to_candidate():
@@ -509,13 +506,12 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
     monkeypatch.setattr(m7, "_MIN_HISTORICAL_SEASON_COMPLETION_RATIO", 0.10)
     row = _make_row(312464, 2, "Cleveland", "Kansas City", 5, 2, "1")
     cutoff = row.starts_at.timestamp()
-    mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED",
-                                    edition=EditionStandingsFormat(2026, "regular_season", 30, 162))
+    mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED", 30, 162)
     game = HistoricalFormService._build_form_result(
         row, "Cleveland", {cutoff: {"Cleveland": {}, "Kansas City": {"league_position": 14}}}, "MLB",
         SeasonProgress(0.099, None, mlb),
     )
-    assert game["historical_standings_format"]["edition"]["number_of_teams"] == 30
+    assert game["historical_standings_format"]["number_of_teams"] == 30
     valid, (skipped,) = m7._build_team_context_series([game], "Cleveland")
     assert valid == []
     assert skipped["reason"] == "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION"
@@ -555,7 +551,7 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
     analysis = SimpleNamespace(home_team_results=[at_threshold], away_team_results=[at_threshold])
     identity = SimpleNamespace(event_id=314805, participants_label="Cleveland vs. Kansas City",
                                home_team_name="Cleveland", away_team_name="Kansas City")
-    competition = SimpleNamespace(competitive_rules=None, regular_season_format=None)
+    competition = SimpleNamespace(competitive_rules=None, current_season_format=None)
     result = m7.calculate_m7_opponent_expectation_engine(analysis, identity, competition)
     assert result.raw["home"]["aggregate"]["games_valid"] == 1
     assert result.raw["away"]["aggregate"]["games_valid"] == 1
@@ -637,7 +633,7 @@ def test_m7_skips_confirmed_global_tie_and_returns_insufficient_data_with_short_
     analysis = SimpleNamespace(home_team_results=[game], away_team_results=[])
     identity = SimpleNamespace(event_id=314805, participants_label="Cleveland vs. Detroit",
                                home_team_name="Cleveland", away_team_name="Detroit")
-    competition = SimpleNamespace(competitive_rules=None, regular_season_format=None)
+    competition = SimpleNamespace(competitive_rules=None, current_season_format=None)
 
     result = m7.calculate_m7_opponent_expectation_engine(analysis, identity, competition)
     assert result.raw["m7_status"] == "INSUFFICIENT_DATA"
@@ -659,9 +655,8 @@ def test_pre_start_progress_reads_the_candidate_edition_format(monkeypatch):
     for row in (first, second):
         row.sport = "Basketball"
         row.finished_at = None
-    profile = replace(_edition_profile(monkeypatch, EditionStandingsFormat(
-        2025, "regular_season", 4, 6, "2025-01-01T00:00:00+00:00", "calendar",
-    )), regular_season_cancellations=((2025, SEASON_START.isoformat(), 2),))
+    profile = replace(_edition_profile(monkeypatch, EditionStandingsFormat(2025, "regular_season", 4, 6)),
+                      regular_season_cancellations=((2025, SEASON_START.isoformat(), 2),))
     fake_db = _FakeDb([first, second])
     monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
 

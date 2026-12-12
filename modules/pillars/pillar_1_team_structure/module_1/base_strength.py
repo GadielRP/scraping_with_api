@@ -1202,9 +1202,9 @@ def calculate_base_strength(
     competition_id = competition_context.competition_id
     competition_display_name = competition_context.name
     rules = competition_context.competitive_rules
-    edition_format = competition_context.regular_season_format
+    season_format = competition_context.current_season_format
     grouping_method = rules.grouping_method.value if rules else None
-    expected_league_size = edition_format.number_of_teams if edition_format else None
+    expected_league_size = season_format.number_of_teams if season_format else None
 
     home_team_name = event_identity.home_team_name
     away_team_name = event_identity.away_team_name

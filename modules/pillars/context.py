@@ -40,8 +40,9 @@ class CompetitionContext:
     slug: Optional[str]
     unique_slug: Optional[str]
     competitive_rules: CompetitionRules | None = None
-    # Size and length of the event's own regular-season edition: the one place P1 modules read them.
-    regular_season_format: StandingsFormatResolution | None = None
+    # Size and length of the event's own season, resolved once from the profile: the one place P1 modules
+    # read them. The profile's catalogue of other seasons is not part of the context.
+    current_season_format: StandingsFormatResolution | None = None
     berth_allocation: BerthAllocation | None = None
 
     @property

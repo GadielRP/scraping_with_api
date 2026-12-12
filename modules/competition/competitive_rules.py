@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, field
 
 from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import (
@@ -331,55 +330,31 @@ class CompetitiveValue:
 
 @dataclass(frozen=True, slots=True)
 class EditionStandingsFormat:
-    """Format of a standings population in one edition and phase.
-
-    A dated declaration carries the publication instant and its evidence: before ``known_from``
-    the format is not known. An undated declaration (no ``known_from`` and no ``source``) is a
-    fact the profile documents for its current edition and is known at every cutoff.
-    """
+    """Size and per-team length of a standings population in one edition and phase."""
 
     season_year: int
     phase: str
     number_of_teams: int
-    games_per_team: int | None
-    known_from: str | None = None
-    source: str | None = None
+    games_per_team: int | None = None
 
     def __post_init__(self) -> None:
         if not self.phase or self.number_of_teams < 2:
             raise ValueError("edition format requires a phase and a population of at least two")
         if self.games_per_team is not None and self.games_per_team <= 0:
             raise ValueError("edition duration must be positive")
-        if (self.known_from is None) != (self.source is None):
-            raise ValueError("a dated edition format needs both its publication instant and its source")
-        if self.known_from is not None and datetime.fromisoformat(self.known_from).utcoffset() is None:
-            raise ValueError("edition publication instant must carry a UTC offset")
-
-    def known_at(self, as_of: datetime) -> bool:
-        return self.known_from is None or datetime.fromisoformat(self.known_from) <= as_of
 
 
 @dataclass(frozen=True, slots=True)
 class StandingsFormatResolution:
-    """The verdict for one edition and phase at a cutoff, with the declaration it read.
-
-    ``edition`` is None while the format is unknown, so an unpublished size never leaks.
-    """
+    """The format of one edition and phase: size and length are None unless a declaration was read."""
 
     season_year: int | None
     phase: str
     status: str
+    number_of_teams: int | None = None
+    games_per_team: int | None = None
     reason: str | None = None
     observed_teams: int | None = None
-    edition: EditionStandingsFormat | None = None
-
-    @property
-    def number_of_teams(self) -> int | None:
-        return self.edition.number_of_teams if self.edition is not None else None
-
-    @property
-    def games_per_team(self) -> int | None:
-        return self.edition.games_per_team if self.edition is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -407,26 +382,23 @@ class CompetitionRules:
     competitive_values: tuple[CompetitiveValue, ...] = ()
     # Measure losses of a phase place after rerunning the divisional and Wild Card routes.
     protect_wild_card_fallback: bool = False
-    # The one catalogue of edition formats: the profile's current edition and any dated other one.
-    edition_standings_formats: tuple[EditionStandingsFormat, ...] = ()
-
-    def edition_format(self, season_year: int | None, phase: str) -> EditionStandingsFormat | None:
-        return next((item for item in self.edition_standings_formats
-                     if item.season_year == season_year and item.phase == phase), None)
+    # Format of every configured edition and phase. Only resolve_standings_format reads it; an evaluation
+    # captures the resolution of its own edition (CompetitionContext.current_season_format), not this catalogue.
+    edition_standings_formats: tuple[EditionStandingsFormat, ...] = field(default=(), metadata={"captured": False})
 
     def resolve_standings_format(
-        self, season_year: int | None, phase: str, as_of: datetime, *, observed_teams: int | None = None,
+        self, season_year: int | None, phase: str, *, observed_teams: int | None = None,
     ) -> StandingsFormatResolution:
-        edition = self.edition_format(season_year, phase)
+        edition = next((item for item in self.edition_standings_formats
+                        if item.season_year == season_year and item.phase == phase), None)
         if edition is None:
-            return StandingsFormatResolution(season_year, phase, "UNKNOWN", "EDITION_PHASE_FORMAT_UNCONFIGURED",
-                                             observed_teams)
-        if not edition.known_at(as_of):
-            return StandingsFormatResolution(season_year, phase, "UNKNOWN", "FORMAT_NOT_YET_PUBLISHED", observed_teams)
+            return StandingsFormatResolution(season_year, phase, "UNKNOWN", reason="EDITION_PHASE_FORMAT_UNCONFIGURED",
+                                             observed_teams=observed_teams)
+        status, reason = "CONFIRMED", None
         if observed_teams is not None and observed_teams > edition.number_of_teams:
-            return StandingsFormatResolution(season_year, phase, "INCOMPATIBLE", "OBSERVED_TEAMS_EXCEED_EDITION_SIZE",
-                                             observed_teams, edition)
-        return StandingsFormatResolution(season_year, phase, "CONFIRMED", None, observed_teams, edition)
+            status, reason = "INCOMPATIBLE", "OBSERVED_TEAMS_EXCEED_EDITION_SIZE"
+        return StandingsFormatResolution(season_year, phase, status, edition.number_of_teams, edition.games_per_team,
+                                         reason, observed_teams)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "grouping_method", GroupingMethod(self.grouping_method))

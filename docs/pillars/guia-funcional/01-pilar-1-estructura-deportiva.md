@@ -66,8 +66,8 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `current_standings_source`, `current_standings_cutoff_timestamp` | Procedencia de la clasificación y fecha de corte. Explican qué información se utilizó. |
 | `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Sirven como referencia de anotación. |
 | `league_totals_context.teams` | Historias por equipo de la liga, con resultados y series de totales. Sirven para referencias de tendencia y variabilidad. |
-| `regular_season_format.number_of_teams` | Tamaño de la edición del evento. M1 y M4 lo utilizan de formas distintas; M7 lo informa como formato del candidato. |
-| `regular_season_format.games_per_team` | Partidos esperados por equipo en la temporada regular de la edición del evento. M5 lo usa como duración y es obligatorio para construir las ventanas de P1 Totales. |
+| `current_season_format.number_of_teams` | Tamaño de la edición del evento. M1 y M4 lo utilizan de formas distintas; M7 lo informa como formato del candidato. |
+| `current_season_format.games_per_team` | Partidos esperados por equipo en la temporada regular de la edición del evento. M5 lo usa como duración y es obligatorio para construir las ventanas de P1 Totales. |
 
 El contexto también contiene conteos de victorias, derrotas, empates, rachas, lotes de resultados y rankings resumidos. Son antecedentes disponibles para otros recorridos; P1 vuelve a calcular las métricas que se explican aquí a partir de las entradas que cada módulo utiliza. Los precios de apertura y cierre que pueda incluir el contexto no intervienen en estas fórmulas deportivas.
 
@@ -285,7 +285,7 @@ M4 pregunta: **¿qué valor tienen los resultados recientes al considerar la pos
 
 Ordena los partidos del más reciente al más antiguo y busca hasta cinco válidos por equipo. Para esta selección necesita el resultado, ambos marcadores numéricos (`team_score` y `opponent_score`) y `opponent_ranking`. Calcula el margen restando los marcadores. Si un registro no permite el cálculo, continúa buscando en los anteriores; el reporte conserva los descartes y motivos.
 
-El tamaño `n_liga` se lee exclusivamente de `competition_context.regular_season_format.number_of_teams`, el tamaño de la edición del evento resuelto al ligar el perfil. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
+El tamaño `n_liga` se lee exclusivamente de `competition_context.current_season_format.number_of_teams`, el tamaño de la edición del evento resuelto al ligar el perfil. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
 
 El puesto del rival es el de la tabla de toda la liga (`league_position`), no el de su conferencia, división o zona. M4 pregunta cuánto vale el rival, y eso se mide frente a todos los equipos. En la NBA, el último del Oeste es el 15.º de su conferencia pero el 30.º de la liga, y por eso su fuerza es cercana a 0. M5 sí usa el grupo, porque pregunta qué se juega cada equipo, y eso depende de con quién comparte las plazas. En las ligas sin grupos, los dos puestos coinciden.
 
@@ -348,7 +348,7 @@ El recorrido de M5 tiene seis pasos:
 
 M5 cuenta las filas válidas de la clasificación: con puesto, puntos no negativos y partidos disputados. Ese conteo es `n_league`. Para cada participante usa su fila directa válida o la busca por nombre. Todas las filas se leen igual: `points`, `games_played` y el puesto (`rank` o `ranking_order`).
 
-La duración sale de `competition_context.regular_season_format.games_per_team`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
+La duración sale de `competition_context.current_season_format.games_per_team`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
 
 `games_played_reference` es el mayor número de partidos disputados entre los participantes y las filas de liga. Si ninguna fila permite conocerlo, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_GAMES_PLAYED. Una referencia de cero partidos sí es válida: describe el inicio de temporada.
 
@@ -730,7 +730,7 @@ M7 responde: **¿el equipo consigue resultados y márgenes mejores o peores de l
 
 ### 10.1. Preparación de partidos y posiciones
 
-El `max_rank` de cada histórico viene del formato confirmado de la edición y fase de su propia tabla global. El perfil declara en un solo catálogo el formato de su edición vigente, sin fecha, y los de otras ediciones y fases con fuente y fecha de publicación. La tabla de forma histórica usa el ámbito `regular_season`. Las demás fases requieren una tabla de origen que identifique su ámbito. Si el puesto es válido pero el tamaño está `UNKNOWN` o `INCOMPATIBLE`, M7 omite ese histórico con su motivo y aplica los mínimos de muestra a los restantes. El número de equipos ya visibles en la tabla sirve para detectar excedentes. El formato del candidato se expone por separado en `candidate_standings_format`.
+El `max_rank` de cada histórico viene del formato confirmado de la edición y fase de su propia tabla global. El perfil declara en un solo catálogo el formato de cada edición y fase configurada. La tabla de forma histórica usa el ámbito `regular_season`. Las demás fases requieren una tabla de origen que identifique su ámbito. Si el puesto es válido pero el tamaño está `UNKNOWN` o `INCOMPATIBLE`, M7 omite ese histórico con su motivo y aplica los mínimos de muestra a los restantes. El número de equipos ya visibles en la tabla sirve para detectar excedentes. El formato del candidato se expone por separado en `candidate_standings_format`.
 
 La posición del rival es su puesto en la tabla de toda la liga (`league_position`), al corte del inicio del partido histórico. Debe estar entre 1 y `max_rank`. La posición propia se conserva como contexto. La expectativa se calcula con la posición del rival.
 
@@ -738,7 +738,7 @@ M7 aplica los mismos criterios a todo el historial disponible, incluido el parti
 
 El avance se toma de la tabla global, incluso si ninguno de los dos equipos aparece aún en ella. Cuando el partido supera el filtro de avance o el avance es desconocido, M7 verifica el puesto del rival. Si el historial confirma un desempate pendiente o el debut del rival, M7 excluye el partido y registra ese motivo en `skipped_games`. La confirmación del debut consulta el calendario de la edición e incluye los encuentros sin marcador. Un puesto ausente sin un motivo admitido o una lectura de otra fecha genera un error de datos.
 
-Cada histórico admitido expone `event_id`, `historical_standings_format`, `season_completion_ratio`, `season_completion_status` (`KNOWN` o `UNKNOWN`) y `season_completion_reason`. Los agregados de cada equipo incluyen `games_valid_known_progress` y `games_valid_unknown_progress`. El avance se calcula con los resultados disponibles y el formato de esa edición y fase. El cálculo registra `0.0` cuando la consulta confirma que todavía no había resultados disponibles antes del corte. Un formato incompatible se registra como `INCOMPATIBLE_SEASON_FORMAT` con avance desconocido. Si el filtro del 10 % excluye un debut confirmado, el motivo principal es el avance insuficiente y `opponent_season_opener` guarda la evidencia del debut. Una sola resolución, en `modules/standings/season_progress.py`, usa el formato de la edición publicado antes del corte para decidir la política de la tabla (`in_season` o `closing_projection`), el avance guardado en el snapshot y en `progress_by_cutoff`, el tamaño de `OPP_STRENGTH` y el control pre-start del 10 % del evento candidato. Ninguno de ellos usa el tamaño del perfil de referencia para otra edición. Si el formato del candidato es desconocido o incompatible, el control pre-start admite el evento y registra el estado y el motivo.
+Cada histórico admitido expone `event_id`, `historical_standings_format`, `season_completion_ratio`, `season_completion_status` (`KNOWN` o `UNKNOWN`) y `season_completion_reason`. Los agregados de cada equipo incluyen `games_valid_known_progress` y `games_valid_unknown_progress`. El avance se calcula con los resultados disponibles y el formato de esa edición y fase. El cálculo registra `0.0` cuando la consulta confirma que todavía no había resultados disponibles antes del corte. Un formato incompatible se registra como `INCOMPATIBLE_SEASON_FORMAT` con avance desconocido. Si el filtro del 10 % excluye un debut confirmado, el motivo principal es el avance insuficiente y `opponent_season_opener` guarda la evidencia del debut. Una sola resolución, en `modules/standings/season_progress.py`, usa el formato configurado de la edición para decidir la política de la tabla (`in_season` o `closing_projection`), el avance guardado en el snapshot y en `progress_by_cutoff`, el tamaño de `OPP_STRENGTH` y el control pre-start del 10 % del evento candidato. Ninguno de ellos usa el tamaño de otra edición. Si el formato del candidato es desconocido o incompatible, el control pre-start admite el evento y registra el estado y el motivo.
 
 ### 10.2. Expectativa y resultado observado
 
@@ -956,7 +956,7 @@ Ordena de reciente a antiguo cuando dispone de fechas. Define:
 
 Con 18 partidos válidos del local y 12 del visitante, conserva los 12 más recientes de cada lado. Ese equilibrio afecta las series de estructura, temporalidad, tendencia y variabilidad del encuentro.
 
-Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.regular_season_format.games_per_team`, la duración de la edición del evento.
+Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.current_season_format.games_per_team`, la duración de la edición del evento.
 
 ### 12.2. Las cuatro ventanas
 

@@ -42,16 +42,16 @@ def bind_competition_rules(
     competition_context: CompetitionContext,
     rules: CompetitionRules | None,
 ) -> CompetitionContext:
-    """Bind a profile and resolve, once, the format of the event's own regular-season edition.
+    """Bind a profile and resolve, once, the format of the event's own season.
 
-    P1 evaluates regular-season events only, and a format published after kickoff is not known.
-    Every P1 module reads the edition's size and length from ``regular_season_format``.
+    P1 evaluates regular-season events only. Every P1 module reads the season's size and
+    length from ``current_season_format``.
     """
-    edition_format = rules.resolve_standings_format(
-        event_identity.season_year, "regular_season", event_identity.starts_at,
+    season_format = rules.resolve_standings_format(
+        event_identity.season_year, "regular_season",
     ) if rules is not None else None
     return replace(
-        competition_context, competitive_rules=rules, regular_season_format=edition_format, berth_allocation=None,
+        competition_context, competitive_rules=rules, current_season_format=season_format, berth_allocation=None,
     )
 
 
@@ -85,20 +85,19 @@ def resolve_p1_competition_context(
                 identity,
             )
         return bound
-    edition_format = bound.regular_season_format
+    season_format = bound.current_season_format
     logger.info(
         "Competition profile selected event_id=%s identity=%s profile_name=%s "
-        "season_year=%s edition_format=%s reason=%s teams=%s regular_season_games=%s known_from=%s "
+        "season_year=%s season_format=%s reason=%s teams=%s games_per_team=%s "
         "standings_policy=%s standings_criteria=%s/%s objectives=%s tournament_berths=%s",
         event_identity.event_id,
         identity,
         competition_context.name,
         event_identity.season_year,
-        edition_format.status,
-        edition_format.reason,
-        edition_format.number_of_teams,
-        edition_format.games_per_team,
-        edition_format.edition.known_from if edition_format.edition is not None else None,
+        season_format.status,
+        season_format.reason,
+        season_format.number_of_teams,
+        season_format.games_per_team,
         rules.standings.name,
         len(rules.standings.in_season_criteria),
         len(rules.standings.closing_projection_criteria),
