@@ -73,8 +73,6 @@ def _event_context() -> EventContext:
             display_name="League",
             slug="league",
             unique_slug="league",
-            category_id=1,
-            category_name="Country",
         ),
         participants_label="Home vs Away",
         round="regular_season",

@@ -13,6 +13,7 @@ import pytest
 from modules.standings import calculator as se
 from modules.competition import competition_ids
 from modules.competition.competitive_rules import EditionStandingsFormat
+from tests.competition_fixtures import with_edition
 from modules.standings.telegram_report import format_completion_ratio, format_season_standings_title, format_standings_table_for_telegram
 from tests.test_standings_timeline import SEASON_ID, _FakeDb
 
@@ -140,7 +141,7 @@ def test_nba_standings_report_tracks_season_ids_of_counted_results(monkeypatch):
 
 
 def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season():
-    profile = replace(se.get_competition_profile(competition_ids.MLB), number_of_teams=2, total_regular_season_games=2)
+    profile = with_edition(se.get_competition_profile(competition_ids.MLB), 2026, 2, 2)
     home, away = "New York Yankees", "Baltimore Orioles"
     stats = {team: se._create_team_stats("AL") for team in (home, away)}
     se._apply_game_result(stats, home, away, 3, 0, "1")
@@ -162,9 +163,10 @@ def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season()
 
 
 def test_completion_uses_the_length_of_the_season_edition():
-    profile = replace(se.get_competition_profile(competition_ids.NHL), number_of_teams=2, total_regular_season_games=2,
-                      edition_standings_formats=(EditionStandingsFormat(2025, "regular_season", 2, 1,
-                                                                        "2025-07-17T00:00:00+00:00", "calendar"),))
+    profile = replace(se.get_competition_profile(competition_ids.NHL), edition_standings_formats=(
+        EditionStandingsFormat(2025, "regular_season", 2, 1, "2025-07-17T00:00:00+00:00", "calendar"),
+        EditionStandingsFormat(2026, "regular_season", 2, 2),
+    ))
     home, away = "Boston Bruins", "Buffalo Sabres"
     stats = {team: se._create_team_stats("Eastern") for team in (home, away)}
     se._apply_game_result(stats, home, away, 3, 2, "1", "OT")

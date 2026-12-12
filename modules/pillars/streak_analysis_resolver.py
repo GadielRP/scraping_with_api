@@ -26,7 +26,7 @@ def _normalized_context_is_complete(event_context: EventContext) -> Tuple[bool, 
         missing.append("away.name")
     if not event_context.participants_label:
         missing.append("participants_label")
-    if not event_context.competition.display_name and not event_context.competition.canonical_name:
+    if not event_context.competition.name:
         missing.append("competition.display_name")
     if not (event_context.competition.slug or event_context.competition.unique_slug):
         missing.append("competition.slug")
@@ -131,10 +131,7 @@ def resolve_matchup_streak_analysis(
             discovery_source=event_context.discovery_source,
             source_unique_tournament_id=event_context.competition.source_unique_tournament_id,
             source_tournament_id=event_context.competition.source_tournament_id,
-            competition_name=(
-                event_context.competition.display_name
-                or event_context.competition.canonical_name
-            ),
+            competition_name=event_context.competition.name,
             competition_slug=(
                 event_context.competition.slug
                 or event_context.competition.unique_slug

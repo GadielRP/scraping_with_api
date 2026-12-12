@@ -20,7 +20,6 @@ from modules.competition.berth_allocation_engine.models import BerthAllocation
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.final_outcome import ParticipantIdentity
-from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.competition_profiles import apply_european_performance_spot
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
@@ -99,12 +98,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
     if rules is None or season_year is None:
         return replace(competition, berth_allocation=None)
 
-    profile_identity = CompetitionIdentity(
-        source_unique_tournament_id=competition.source_unique_tournament_id,
-        source_tournament_id=competition.source_tournament_id,
-        source=competition.source,
-        competition_name=competition.display_name or competition.canonical_name,
-    )
+    profile_identity = competition.provider_identity
     with_eps = apply_european_performance_spot(
         profile_identity, profile, season_year, _season_completion_ratio(streak),
     )
@@ -163,7 +157,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         if standings is None and (shared_table is None or table):
             logger.warning(
                 "Qualification skipped: standings lack participant identity, ordering or group membership "
-                "event_id=%s competition=%s", event.event_id, competition.canonical_name or competition.display_name,
+                "event_id=%s competition=%s", event.event_id, competition.name,
             )
         if not standings:
             return replace(competition, berth_allocation=phase_allocation)
@@ -199,7 +193,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
     logger.info(
         "Qualification allocated event_id=%s competition=%s season_year=%s as_of=%s destination_season_year=%s berths=%s",
         event.event_id,
-        competition.canonical_name or competition.display_name,
+        competition.name,
         season_year,
         cutoff.isoformat(),
         allocation.destination_season_year,

@@ -11,7 +11,7 @@ from modules.competition.tracked_competitions import (
 from modules.jobs.pre_start_check_job import key_moment_evaluation
 from modules.jobs.pre_start_check_job import oddsportal_worker
 from modules.jobs.pre_start_check_job import season_eligibility
-from modules.competition.competitive_rules import StandingsFormatResolution
+from modules.competition.competitive_rules import EditionStandingsFormat, StandingsFormatResolution
 from modules.standings.season_progress import SeasonProgress
 from modules.jobs.pre_start_check_job import (
     run_pre_start_check_job as pre_start_job,
@@ -286,7 +286,8 @@ def test_season_gate_shares_one_decision_with_alerts_and_pillars(monkeypatch, en
     monkeypatch.setattr(key_moment_evaluation, "build_event_context", lambda event_obj, **_: contexts[event_obj.id - 1])
     calls = []
 
-    confirmed = StandingsFormatResolution(2025, "regular_season", "CONFIRMED", 30, 162)
+    confirmed = StandingsFormatResolution(2025, "regular_season", "CONFIRMED",
+                                          edition=EditionStandingsFormat(2025, "regular_season", 30, 162))
     unknown = StandingsFormatResolution(2025, "regular_season", "UNKNOWN", reason="EDITION_PHASE_FORMAT_UNCONFIGURED")
 
     def read(*, profile, competition_id, season_year, cutoff):

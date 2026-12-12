@@ -42,8 +42,7 @@ def _event(total_games=38):
     )
     # Explicit policy isolates the calculations from the production catalogue.
     rules = CompetitionRules(
-        reference_season="2025", standings_reference_year=2025, number_of_teams=20,
-        total_regular_season_games=total_games,
+        edition_standings_formats=(EditionStandingsFormat(2025, "regular_season", 20, total_games),),
         scoring=FOOTBALL_SCORING, standings=LALIGA,
         competitive_values=UEFA_VALUES,
         objectives=(
@@ -200,12 +199,10 @@ def test_late_season_boundary_uses_configured_duration(total, played, expected):
 def test_late_season_duration_follows_the_event_edition():
     event = _event(38)
     # The profile describes 2026 with 38 games; the event's own 2025 edition was published with 50.
-    rules = replace(
-        event.competition.competitive_rules, standings_reference_year=2026,
-        edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 20, 50, "2025-07-01T00:00:00+00:00", "test"),
-        ),
-    )
+    rules = replace(event.competition.competitive_rules, edition_standings_formats=(
+        EditionStandingsFormat(2025, "regular_season", 20, 50, "2025-07-01T00:00:00+00:00", "test"),
+        EditionStandingsFormat(2026, "regular_season", 20, 38),
+    ))
     event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
     assert event.season_year == 2025
     assert _calculate_m5(_analysis(30), event).raw["total_season_games"] == 50
@@ -213,7 +210,9 @@ def test_late_season_duration_follows_the_event_edition():
 
 def test_late_season_unknown_edition_never_borrows_the_profile_length():
     event = _event(38)
-    rules = replace(event.competition.competitive_rules, standings_reference_year=2026)
+    rules = replace(event.competition.competitive_rules, edition_standings_formats=(
+        EditionStandingsFormat(2026, "regular_season", 20, 38),
+    ))
     event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
     result = _calculate_m5(_analysis(30), event)
     assert event.competition.regular_season_format.reason == "EDITION_PHASE_FORMAT_UNCONFIGURED"

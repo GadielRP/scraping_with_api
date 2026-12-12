@@ -1,13 +1,16 @@
 import json
 from dataclasses import FrozenInstanceError, asdict, replace
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
 from modules.competition.competition_profiles import COMPETITION_PROFILES
-from tests.competition_fixtures import profile as get_competition_profile, IDENTITIES, with_identity
+from tests.competition_fixtures import profile as get_competition_profile, IDENTITIES, reference_year, with_identity
 from modules.competition import competition_ids
-from modules.competition.competitive_rules import ObjectiveRule, QualificationDestination, RankSelection
+from modules.competition.competitive_rules import (
+    EditionStandingsFormat, ObjectiveRule, QualificationDestination, RankSelection,
+)
 from modules.competition.rule_terms import (
     AggregationScope, DestinationPhase, GroupingMethod, ObjectiveType,
     AccessPath, RankingScope, RuleStatus, SelectionMethod, StandingsMetric,
@@ -36,8 +39,8 @@ PROFILES = {code: COMPETITION_PROFILES[IDENTITIES.get(cid, cid)] for code, cid i
 
 def _configured_event(code, season=None):
     # An event of the profile's reference edition; the season label is never parsed.
-    event = replace(_event(), season_name=season or PROFILES[code].reference_season,
-                    season_year=PROFILES[code].standings_reference_year)
+    year = reference_year(PROFILES[code])
+    event = replace(_event(), season_name=season or str(year), season_year=year)
     event.competition = replace(
         with_identity(event.competition, IDS[code]), competitive_rules=None,
     )
@@ -224,9 +227,38 @@ def test_canonical_id_resolves_current_profile_independently_of_season_label(lab
     original = replace(event.competition, competitive_rules=None)
     resolved = resolve_p1_competition_context(identity, original)
     assert resolved.competitive_rules is COMPETITION_PROFILES[IDENTITIES[88]]
-    assert resolved.competitive_rules.number_of_teams == 20
-    assert resolved.competitive_rules.total_regular_season_games == 38
+    assert (resolved.regular_season_format.number_of_teams, resolved.regular_season_format.games_per_team) == (20, 38)
     assert original.competitive_rules is None
+
+
+def test_edition_catalogue_never_reveals_an_unpublished_size():
+    with pytest.raises(ValueError):
+        EditionStandingsFormat(2025, "regular_season", 20, 38, known_from="2025-07-01T00:00:00+00:00")
+    with pytest.raises(ValueError):
+        EditionStandingsFormat(2025, "regular_season", 20, 38, source="calendar")
+    dated = EditionStandingsFormat(2025, "regular_season", 20, 38, "2025-07-01T00:00:00+00:00", "calendar")
+    undated = EditionStandingsFormat(2026, "regular_season", 18, 34)
+    rules = replace(PROFILES["laliga"], edition_standings_formats=(dated, undated))
+    early = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+    before = rules.resolve_standings_format(2025, "regular_season", early)
+    assert (before.status, before.reason, before.edition, before.number_of_teams) == (
+        "UNKNOWN", "FORMAT_NOT_YET_PUBLISHED", None, None)
+    assert rules.resolve_standings_format(2025, "regular_season", datetime(2025, 7, 1, tzinfo=timezone.utc)).edition is dated
+    current = rules.resolve_standings_format(2026, "regular_season", early)
+    assert (current.status, current.edition, current.games_per_team) == ("CONFIRMED", undated, 34)
+    too_many = rules.resolve_standings_format(2026, "regular_season", early, observed_teams=19)
+    assert (too_many.status, too_many.edition) == ("INCOMPATIBLE", undated)
+
+
+def test_context_derives_one_name_and_one_provider_identity():
+    context = _configured_event("laliga").competition
+    assert context.provider_identity == competition_ids.LALIGA
+    assert context.name == context.display_name
+    assert replace(context, display_name="").name == context.canonical_name
+    family = replace(context, source_tournament_id=None).provider_identity
+    assert family.source_tournament_id is None and family.source_unique_tournament_id == 8
+    assert replace(context, source_unique_tournament_id=None).provider_identity is None
 
 
 def test_profile_is_the_only_competition_format_source():
@@ -237,7 +269,9 @@ def test_profile_is_the_only_competition_format_source():
     previous = replace(event, season_year=2025)
     previous.competition = resolve_p1_competition_context(previous.to_identity(), previous.competition)
     assert previous.competition.regular_season_format.games_per_team == 82
-    assert previous.competition.regular_season_format.known_from == "2025-07-17T00:00:00+00:00"
+    assert previous.competition.regular_season_format.edition.known_from == "2025-07-17T00:00:00+00:00"
+    # The current edition is undated: known at every cutoff.
+    assert event.competition.regular_season_format.edition.known_from is None
     assert not hasattr(event.competition, "number_of_teams")
     assert asdict(event.competition)["competitive_rules"]["scoring"]["regulation_win"] == 2
     assert not hasattr(event.competition, "current_standings")
@@ -253,7 +287,8 @@ def test_input_capture_serializes_competition_rules_without_mutating_the_snapsho
         "streak_analysis": {"current_standings": {"Home": {"rank": 1}}},
     })
     event.competition = replace(event.competition, competitive_rules=None)
-    assert captured["competition_context"]["competitive_rules"]["total_regular_season_games"] == 84
+    assert captured["competition_context"]["regular_season_format"]["edition"]["games_per_team"] == 84
+    assert {"category_name", "updated_at", "source_tournament_name"}.isdisjoint(captured["competition_context"])
     assert "current_standings" not in captured["competition_context"]
 
 
@@ -500,7 +535,10 @@ def test_m4_reads_only_the_edition_size_of_the_context(size, expected):
     event = _configured_event("serie_a")
     context = replace(
         event.competition,
-        regular_season_format=replace(event.competition.regular_season_format, number_of_teams=size),
+        regular_season_format=replace(
+            event.competition.regular_season_format,
+            edition=replace(event.competition.regular_season_format.edition, number_of_teams=size) if size else None,
+        ),
     )
     assert _resolve_n_liga(context)[0] == expected
 

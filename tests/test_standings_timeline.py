@@ -152,7 +152,7 @@ def test_timeline_reports_incompatible_progress_for_a_different_edition(monkeypa
     fake_db = _FakeDb(_make_league_rows()[:2])
     monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
     base = se.get_competition_profile_for_local_id(174)
-    profile = replace(base, number_of_teams=teams, total_regular_season_games=4, standings_reference_year=season_year)
+    profile = replace(base, edition_standings_formats=(EditionStandingsFormat(season_year, "regular_season", teams, 4),))
     monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda _: profile)
     cutoff = (SEASON_START + timedelta(days=3)).timestamp()
     progress = {}
@@ -167,8 +167,7 @@ def test_timeline_reports_incompatible_progress_for_a_different_edition(monkeypa
 def _edition_profile(monkeypatch, *editions):
     """A 10-club reference edition (2026) and the declared formats of other editions and phases."""
     base = se.get_competition_profile_for_local_id(174)
-    profile = replace(base, number_of_teams=10, total_regular_season_games=4, standings_reference_year=2026,
-                      edition_standings_formats=editions)
+    profile = replace(base, edition_standings_formats=(EditionStandingsFormat(2026, "regular_season", 10, 4), *editions))
     monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda _: profile)
     return profile
 
@@ -243,7 +242,7 @@ def _closing_threshold_rows():
 
 def _patch_profile_size(monkeypatch, games_per_team):
     base = se.get_competition_profile_for_local_id(174)
-    sized = replace(base, number_of_teams=4, total_regular_season_games=games_per_team)
+    sized = replace(base, edition_standings_formats=(EditionStandingsFormat(2026, "regular_season", 4, games_per_team),))
     monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda competition_id: sized)
 
 
@@ -461,11 +460,11 @@ def test_m7_uses_global_rank_when_conference_has_unresolved_tie():
 
 def test_m7_uses_each_historical_edition_and_phase_instead_of_candidate_size():
     base = se.get_competition_profile_for_local_id(174)
-    rules = replace(base, number_of_teams=10, standings_reference_year=2026,
-                    edition_standings_formats=(
-                        EditionStandingsFormat(2025, "regular_season", 11, 20, "2025-08-01T00:00:00Z", "calendar"),
-                        EditionStandingsFormat(2025, "championship_group", 6, None, "2025-08-01T00:00:00Z", "calendar"),
-                    ))
+    rules = replace(base, edition_standings_formats=(
+        EditionStandingsFormat(2025, "regular_season", 11, 20, "2025-08-01T00:00:00Z", "calendar"),
+        EditionStandingsFormat(2025, "championship_group", 6, None, "2025-08-01T00:00:00Z", "calendar"),
+        EditionStandingsFormat(2026, "regular_season", 10, 46),
+    ))
     cutoff = SEASON_START.timestamp()
     template = {"startTimestamp": cutoff, "standings_as_of_timestamp": cutoff,
                 "team_score": 110, "opponent_score": 100, "season_completion_ratio": 0.30}
@@ -510,12 +509,13 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
     monkeypatch.setattr(m7, "_MIN_HISTORICAL_SEASON_COMPLETION_RATIO", 0.10)
     row = _make_row(312464, 2, "Cleveland", "Kansas City", 5, 2, "1")
     cutoff = row.starts_at.timestamp()
-    mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED", 30, 162)
+    mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED",
+                                    edition=EditionStandingsFormat(2026, "regular_season", 30, 162))
     game = HistoricalFormService._build_form_result(
         row, "Cleveland", {cutoff: {"Cleveland": {}, "Kansas City": {"league_position": 14}}}, "MLB",
         SeasonProgress(0.099, None, mlb),
     )
-    assert game["historical_standings_format"]["number_of_teams"] == 30
+    assert game["historical_standings_format"]["edition"]["number_of_teams"] == 30
     valid, (skipped,) = m7._build_team_context_series([game], "Cleveland")
     assert valid == []
     assert skipped["reason"] == "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION"

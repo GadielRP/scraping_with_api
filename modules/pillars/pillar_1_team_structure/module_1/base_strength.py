@@ -1200,7 +1200,7 @@ def calculate_base_strength(
     event_id: int = event_identity.event_id
     participants: str = event_identity.participants_label
     competition_id = competition_context.competition_id
-    competition_display_name = competition_context.display_name or competition_context.canonical_name
+    competition_display_name = competition_context.name
     rules = competition_context.competitive_rules
     edition_format = competition_context.regular_season_format
     grouping_method = rules.grouping_method.value if rules else None

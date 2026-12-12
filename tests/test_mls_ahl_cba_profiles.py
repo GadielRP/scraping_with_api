@@ -4,14 +4,14 @@ from types import SimpleNamespace
 from modules.standings.calculator import (
     _build_team_standing_payload, _create_team_stats, _finalize_team_stats,
 )
-from tests.competition_fixtures import profile as get_competition_profile, with_identity
+from tests.competition_fixtures import profile as get_competition_profile, reference_year, with_identity
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import resolve_p1_competition_context
 from tests.pillars.pillar_1_team_structure.test_module_5_late_season import _event, _calculate_m5, participant
 
 
 def _resolved_event(cid):
     # An event of the profile's reference edition.
-    event = replace(_event(), season_year=get_competition_profile(cid).standings_reference_year)
+    event = replace(_event(), season_year=reference_year(get_competition_profile(cid)))
     event.competition = with_identity(event.competition, cid)
     event.competition = resolve_p1_competition_context(event.to_identity(), event.competition)
     return event

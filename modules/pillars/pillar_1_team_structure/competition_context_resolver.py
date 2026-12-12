@@ -4,7 +4,6 @@ import logging
 from dataclasses import replace
 
 from modules.competition.competition_profiles import get_competition_profile
-from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.competitive_rules import CompetitionRules
 from modules.pillars.context import CompetitionContext, EventIdentity
 
@@ -64,15 +63,7 @@ def resolve_p1_competition_context(
 
     competition_profiles.py is the only sporting configuration: unknown IDs have none.
     """
-    identity = None
-    if (competition_context.source and competition_context.source_unique_tournament_id is not None
-            and competition_context.source_tournament_id is not None):
-        identity = CompetitionIdentity(
-            source=competition_context.source,
-            source_unique_tournament_id=competition_context.source_unique_tournament_id,
-            source_tournament_id=competition_context.source_tournament_id,
-            competition_name=competition_context.display_name or competition_context.canonical_name,
-        )
+    identity = competition_context.provider_identity
     if identity is None:
         logger.warning(
             "Competition profile lookup skipped: provider identity incomplete "
@@ -97,17 +88,17 @@ def resolve_p1_competition_context(
     edition_format = bound.regular_season_format
     logger.info(
         "Competition profile selected event_id=%s identity=%s profile_name=%s "
-        "reference_season=%s season_year=%s edition_format=%s/%s teams=%s regular_season_games=%s "
+        "season_year=%s edition_format=%s reason=%s teams=%s regular_season_games=%s known_from=%s "
         "standings_policy=%s standings_criteria=%s/%s objectives=%s tournament_berths=%s",
         event_identity.event_id,
         identity,
-        competition_context.canonical_name or competition_context.display_name,
-        rules.reference_season,
+        competition_context.name,
         event_identity.season_year,
         edition_format.status,
-        edition_format.reason or edition_format.source,
+        edition_format.reason,
         edition_format.number_of_teams,
         edition_format.games_per_team,
+        edition_format.edition.known_from if edition_format.edition is not None else None,
         rules.standings.name,
         len(rules.standings.in_season_criteria),
         len(rules.standings.closing_projection_criteria),

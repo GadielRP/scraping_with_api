@@ -33,31 +33,34 @@ from shared.temporal import utc_now
 logger = logging.getLogger(__name__)
 
 
-def _tennis_metadata_snapshot(candidate: dict) -> dict | None:
+def _refresh_tennis_event_information(candidate: dict) -> None:
+    """Refresh a tennis event's stored row from its SofaScore page before evaluating it.
+
+    The request is kept for that update (``update_event_information_from_response``); its
+    snapshot is not read. A candidate that already fetched the page needs no request.
+    """
     if candidate.get("metadata_snapshot") is not None:
-        return candidate["metadata_snapshot"]
+        return
     if candidate.get("event_data", {}).get("sport") not in {"Tennis", "Tennis Doubles"}:
-        return None
+        return
 
     event_id = candidate["event_id"]
     source_id = candidate.get("sofascore_event_id")
     if source_id is None:
-        logger.warning("No sofascore_event_id for event %s, skipping metadata snapshot", event_id)
-        return None
+        logger.warning("No sofascore_event_id for event %s, skipping tennis event refresh", event_id)
+        return
     try:
-        _, snapshot = api_client.get_event_results(
+        api_client.get_event_results(
             source_id,
             update_time=False,
             return_snapshot=True,
             current_start_time=candidate.get("original_start_time"),
             minutes_until_start=candidate.get("minutes_until_start", 0),
         )
-        return snapshot
     except WorkDeferred:
         raise
     except Exception as exc:
-        logger.warning("Failed to fetch metadata snapshot for tennis event %s: %s", event_id, exc)
-        return None
+        logger.warning("Failed to refresh tennis event %s: %s", event_id, exc)
 
 
 def _load_trajectory_payloads(
@@ -118,10 +121,10 @@ def _build_evaluation_payloads(
             logger.info("🚫 Skipping event %s because round=%s", event_obj.id, event_obj.round)
             continue
 
+        _refresh_tennis_event_information(candidate)
         event_context = build_event_context(
             event_obj=event_obj,
             minutes_until_start=candidate["minutes_until_start"],
-            metadata_snapshot=_tennis_metadata_snapshot(candidate),
             observations=candidate.get("observations"),
         )
         if event_context is None:

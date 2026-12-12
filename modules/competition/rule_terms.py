@@ -57,17 +57,13 @@ shared_table: tabla compartida por varios torneos que ordena a los clubes.
 
 Campos de CompetitionRules
 --------------------------
-reference_season: edición descriptiva del perfil vigente; no filtra eventos ni
-    selecciona versiones históricas del perfil.
-standings_reference_year: año estructurado de la edición regular cubierta por
-    los valores vigentes de tamaño y calendario.
-edition_standings_formats: formatos de tabla por año y fase, con tamaño, duración
-    cuando se conoce y evidencia fechada. El corte debe alcanzar la fecha de publicación.
-number_of_teams: población de la edición de referencia; None si no se configuró.
-total_regular_season_games: partidos regulares por equipo de la edición de
-    referencia; None si se desconoce. Ningún módulo los lee directamente: el
-    contexto de P1 guarda en regular_season_format el formato de la edición del
-    evento resuelto con resolve_standings_format.
+edition_standings_formats: único catálogo de formatos de tabla por año y fase:
+    población (number_of_teams) y partidos por equipo (games_per_team) cuando se
+    conocen. La edición vigente del perfil se declara sin fecha y es conocida en
+    cualquier corte; una edición con evidencia fechada (known_from y source) solo
+    se conoce desde su publicación. Ningún módulo lo lee directamente: todo pasa
+    por resolve_standings_format, y el contexto de P1 guarda en
+    regular_season_format la resolución de la edición del evento.
 scoring: puntos otorgados por resultado, compartidos con tablas y cálculos.
 standings: métrica principal y criterios de orden/desempate de las tablas.
 objectives: reglas de objetivos. None significa cobertura no configurada;

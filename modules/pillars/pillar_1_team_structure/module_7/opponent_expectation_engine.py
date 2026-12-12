@@ -401,7 +401,7 @@ def _build_team_context_series(
 
         fmt = game.get("historical_standings_format") or {}
         size_status = fmt.get("status", "UNKNOWN")
-        max_rank = _coerce_int(fmt.get("number_of_teams")) if size_status == "CONFIRMED" else None
+        max_rank = _coerce_int((fmt.get("edition") or {}).get("number_of_teams")) if size_status == "CONFIRMED" else None
         if max_rank is None or max_rank < 2:
             reason = "HISTORICAL_STANDINGS_SIZE_INCOMPATIBLE" if size_status == "INCOMPATIBLE" else "HISTORICAL_STANDINGS_SIZE_UNKNOWN"
             skipped = _skipped_game(index, team_label, reason, game)

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from modules.competition.berth_allocation_engine.models import BerthAllocation
+from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.competitive_rules import CompetitionRules, StandingsFormatResolution
 
 from shared.temporal import as_utc
@@ -28,6 +29,8 @@ class ParticipantContext:
 
 @dataclass
 class CompetitionContext:
+    """The stored competition of an event, then the sporting facts bound to it for that event."""
+
     competition_id: Optional[int]
     source: Optional[str]
     source_tournament_id: Optional[int]
@@ -36,16 +39,29 @@ class CompetitionContext:
     display_name: str
     slug: Optional[str]
     unique_slug: Optional[str]
-    category_id: Optional[int]
-    category_name: Optional[str]
-    source_tournament_name: Optional[str] = None
-    source_unique_tournament_name: Optional[str] = None
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
     competitive_rules: CompetitionRules | None = None
     # Size and length of the event's own regular-season edition: the one place P1 modules read them.
     regular_season_format: StandingsFormatResolution | None = None
     berth_allocation: BerthAllocation | None = None
+
+    @property
+    def name(self) -> Optional[str]:
+        return self.display_name or self.canonical_name
+
+    @property
+    def provider_identity(self) -> CompetitionIdentity | None:
+        """The provider identity sporting profiles are keyed by; None without a source and unique tournament.
+
+        A missing tournament id scopes the identity to the tournament family, as CompetitionIdentity allows.
+        """
+        if not self.source or self.source_unique_tournament_id is None:
+            return None
+        return CompetitionIdentity(
+            source_unique_tournament_id=self.source_unique_tournament_id,
+            source_tournament_id=self.source_tournament_id,
+            source=self.source,
+            competition_name=self.name,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,7 +119,7 @@ class EventContext:
             sport=self.sport,
             round=self.round,
             competition_id=self.competition.competition_id,
-            competition_name=self.competition.display_name or self.competition.canonical_name,
+            competition_name=self.competition.name,
             season_id=self.season_id,
             season_name=self.season_name,
             season_year=self.season_year,
@@ -137,7 +153,6 @@ def _build_participant_context(participant, name: str) -> ParticipantContext:
 def build_event_context(
     event_obj,
     minutes_until_start: Optional[int] = None,
-    metadata_snapshot: Optional[dict] = None,
     observations: Optional[list[dict]] = None,
     success: bool = True,
 ) -> Optional[EventContext]:
@@ -146,7 +161,6 @@ def build_event_context(
     Participants and competition come only from the loaded relations. When one is
     missing the context cannot be built and None is returned.
     """
-    raw_metadata = metadata_snapshot or {}
     home_participant = event_obj.__dict__.get("home_participant")
     away_participant = event_obj.__dict__.get("away_participant")
     competition_ref = event_obj.__dict__.get("competition_ref")
@@ -190,7 +204,7 @@ def build_event_context(
         discovery_source=getattr(event_obj, "discovery_source", None),
         home=_build_participant_context(home_participant, home_name),
         away=_build_participant_context(away_participant, away_name),
-        competition=build_competition_context(competition_ref, raw_metadata),
+        competition=build_competition_context(competition_ref),
         participants_label=f"{home_name} vs {away_name}",
         observations=observations or [],
         success=success,
@@ -200,9 +214,8 @@ def build_event_context(
     )
 
 
-def build_competition_context(competition_ref, raw_metadata: Optional[dict] = None) -> CompetitionContext:
+def build_competition_context(competition_ref) -> CompetitionContext:
     """The CompetitionContext of a stored competition, before sporting rules are bound to it."""
-    raw_metadata = raw_metadata or {}
     return CompetitionContext(
         competition_id=competition_ref.competition_id,
         source=competition_ref.source,
@@ -212,10 +225,4 @@ def build_competition_context(competition_ref, raw_metadata: Optional[dict] = No
         display_name=_clean_text(competition_ref.display_name),
         slug=_clean_text(competition_ref.slug),
         unique_slug=_clean_text(competition_ref.unique_slug),
-        category_id=competition_ref.category_id,
-        category_name=competition_ref.category_name,
-        source_tournament_name=raw_metadata.get("tournament_name"),
-        source_unique_tournament_name=raw_metadata.get("unique_tournament_name"),
-        created_at=competition_ref.created_at,
-        updated_at=competition_ref.updated_at,
     )

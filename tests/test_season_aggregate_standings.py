@@ -17,6 +17,7 @@ from modules.standings.season_aggregate import (
 )
 from modules.competition import competition_ids as ids
 from modules.competition.competition_profiles import COMPETITION_PROFILES, get_competition_profile
+from modules.competition.competitive_rules import EditionStandingsFormat
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.pillars.mining.serialization import to_json_value
 from modules.pillars.pillar_1_team_structure import qualification_preparation
@@ -181,10 +182,12 @@ def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
 def test_clausura_timeline_carries_apertura_cards_without_its_results(season_data, monkeypatch):
     session, _, season_year, cutoff = season_data
     _add_cards(session, 1, (2, 1, 1), (0, 0, 0))
-    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), number_of_teams=2, total_regular_season_games=1,
-                      standings_reference_year=season_year)
-    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), total_regular_season_games=1,
-                       standings_reference_year=season_year)
+    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), edition_standings_formats=(
+        EditionStandingsFormat(season_year, "regular_season", 2, 1),
+    ))
+    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), edition_standings_formats=(
+        EditionStandingsFormat(season_year, "regular_season", 30, 1),
+    ))
     monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda _: profile)
     monkeypatch.setattr(calculator, "get_competition_profile", lambda _: apertura)
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(session))

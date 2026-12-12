@@ -44,8 +44,6 @@ def _build_event_context(
         display_name="La Liga",
         slug="la-liga",
         unique_slug="la-liga",
-        category_id=1,
-        category_name="Spain",
     )
     event = EventContext(
         event_id=999,

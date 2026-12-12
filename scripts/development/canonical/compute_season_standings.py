@@ -24,7 +24,7 @@ from types import SimpleNamespace
 from sqlalchemy import func, or_, select
 
 from infrastructure.persistence.database import db_manager
-from infrastructure.persistence.models import Competition
+from infrastructure.persistence.models import Competition, Season
 from infrastructure.persistence.repositories.competition_repository import (
     CompetitionRepository, get_competition_profile_for_local_id,
 )
@@ -76,6 +76,15 @@ def _matching_competitions(session, value):
     return [item for item in competitions if item.display_name.lower() == name] or competitions
 
 
+def _no_results_message(session, competition, season_year):
+    """Explain an empty table, and catch a season id passed where the year belongs."""
+    message = f"No stored results for {competition.display_name} in season year {season_year}."
+    season = session.get(Season, season_year)
+    if season is not None and season.year != season_year:
+        message += f" {season_year} is the id of season {season.name}; use --season-year {season.year}."
+    return message
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--season-year", required=True, type=int, help="Starting year of the season (e.g. 2026 for 2026/27).")
@@ -108,6 +117,8 @@ def main():
             result = calculate_season_aggregate_standings(
                 session, sources.shared_table, season_year=season_year, kickoff_cutoff=all_results_bound,
             )
+            if not result.standings:
+                parser.error(_no_results_message(session, competition, season_year))
             policy_name = result.standings_policy
             completion_ratio = result.season_completion_ratio
             title = format_season_standings_title(competition.display_name, season_year, result.season_ids)
@@ -124,6 +135,8 @@ def main():
             )
             if result.get("status") == "ERROR":
                 parser.error(result["error"])
+            if not result["standings"]:
+                parser.error(_no_results_message(session, competition, season_year))
             fair_play_standings = result["standings"]
             streak = SimpleNamespace(
                 current_standings=result["standings"], league_totals_context=result.get("league_totals_context"),

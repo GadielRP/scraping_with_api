@@ -457,7 +457,7 @@ def calculate_contextual_competitive_cost_engine(
     participants = event_identity.participants_label or ""
     home_team = event_identity.home_team_name
     away_team = event_identity.away_team_name
-    competition_name = competition_context.display_name or competition_context.canonical_name
+    competition_name = competition_context.name
     competition_slug = competition_context.slug or competition_context.unique_slug
     season_id = event_identity.season_id
     season_name = event_identity.season_name
@@ -515,7 +515,6 @@ def calculate_contextual_competitive_cost_engine(
         "season_name": season_name,
         "n_league": n_league,
         "points_per_win": points_per_win,
-        "rules_reference_season": rules.reference_season if rules else None,
         "ranking_metric": rules.standings.primary_metric.name if rules else None,
         "total_season_games": total_season_games,
         "games_played_reference": games_played_reference,
