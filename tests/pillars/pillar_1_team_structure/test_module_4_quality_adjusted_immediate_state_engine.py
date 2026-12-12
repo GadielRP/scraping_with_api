@@ -8,6 +8,7 @@ import pytest
 from modules.competition import competition_ids
 from modules.competition.competition_profiles import COMPETITION_PROFILES
 from modules.pillars.context import CompetitionContext, EventContext, ParticipantContext
+from modules.pillars.pillar_1_team_structure.competition_context_resolver import bind_competition_rules
 from modules.pillars.pillar_1_team_structure.module_4.quality_adjusted_immediate_state_engine import (
     calculate_quality_adjusted_immediate_state_engine,
 )
@@ -45,16 +46,16 @@ def _build_event_context(
         unique_slug="la-liga",
         category_id=1,
         category_name="Spain",
-        competitive_rules=COMPETITION_PROFILES[competition_ids.LALIGA],
     )
-    return EventContext(
+    event = EventContext(
         event_id=999,
         custom_id="event-999",
         sport="Football",
         season_id=2025,
         season_name="2025",
         season_year=2025,
-        starts_at=datetime(2025, 5, 15, tzinfo=timezone.utc),
+        # Late in the 2025/26 edition, after its format was published.
+        starts_at=datetime(2026, 5, 15, tzinfo=timezone.utc),
         minutes_until_start=90,
         discovery_source="test",
         home=home,
@@ -62,6 +63,10 @@ def _build_event_context(
         competition=competition,
         participants_label=f"{home_name} vs {away_name}",
     )
+    event.competition = bind_competition_rules(
+        event.to_identity(), event.competition, COMPETITION_PROFILES[competition_ids.LALIGA],
+    )
+    return event
 
 
 def _calculate_m4(streak_analysis, event_context=None):
@@ -220,7 +225,7 @@ def test_m4_celta_levante_blueprint_exact_values():
     assert result.module_name == "Quality-Adjusted Immediate State Engine"
     assert result.raw["engine_profile"] == "quality_adjusted_immediate_state_v2_asymmetric_quality_adjustment"
     assert result.raw["n_liga"] == 20
-    assert result.raw["n_liga_source"] == "competitive_rules.number_of_teams"
+    assert result.raw["n_liga_source"] == "regular_season_format.number_of_teams"
     assert result.raw["m4_status"] == "ACTIVE"
     assert result.raw["m4_status_reason"] == "active"
     assert result.bias == "AWAY"

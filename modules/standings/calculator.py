@@ -30,7 +30,7 @@ from modules.discipline.policies import accumulate_football_fair_play
 from .telegram_report import format_standings_table_for_telegram
 from modules.competition.competition_group_memberships import get_team_group
 from .ranking import normalize_result_subtype, rank_division_seeded, rank_standings
-from .season_progress import SeasonProgress, resolve_season_progress
+from .season_progress import REGULAR_SEASON, SeasonProgress, resolve_season_progress
 
 logger = logging.getLogger(__name__)
 
@@ -216,7 +216,6 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
         return
 
     prior_profile = get_competition_profile(competition)
-    expected_games = prior_profile.total_regular_season_games
     with db_manager.get_session() as session:
         if season_year is None:
             season_year = session.scalar(select(Season.year).where(Season.id == season_id))
@@ -232,7 +231,9 @@ def _fair_play_carryover_snapshots(profile, season_id, season_year, cutoffs):
             _, participant, yellow, red, second_yellow = records[index]
             accumulate_football_fair_play(totals[participant], yellow, red, second_yellow)
             index += 1
-        yield totals, expected_games
+        # The carried tournament's length is that of its own edition, as published before the cutoff
+        # (None while unknown).
+        yield totals, prior_profile.resolve_standings_format(season_year, REGULAR_SEASON, cutoff_dt).games_per_team
 
 
 def _cut_progress(profile, season_year, as_of, team_stats) -> SeasonProgress:
@@ -264,7 +265,10 @@ def _finalize_standings_snapshot(
             prior_totals, expected_games = carryover
             identity = stats.get("participant_identity") or {}
             prior = prior_totals.get((identity.get("source"), identity.get("source_participant_id")), {})
-            stats["fair_play_games_expected"] = stats["games_played"] + expected_games
+            # An unknown carried length leaves fair play unmeasurable instead of read against another edition.
+            stats["fair_play_games_expected"] = (
+                stats["games_played"] + expected_games if expected_games is not None else None
+            )
             for key, count in prior.items():
                 stats[key] = stats.get(key, 0) + count
         _finalize_team_stats(stats, profile)
@@ -597,7 +601,8 @@ class HistoricalStandingsCalculator:
         where, query_params = _regular_season_scope(
             cutoff_dt, competition_id, source_unique_tournament_id, season_year, season_id,
         )
-        query = text(f"{query_sql}\n{where}\nORDER BY v.starts_at")
+        # The event id breaks kickoff ties so the stored inputs and their fingerprints are reproducible.
+        query = text(f"{query_sql}\n{where}\nORDER BY v.starts_at, v.event_id")
 
         match_records: List[Dict[str, Any]] = []
         football_records: List[Dict[str, Any]] = []

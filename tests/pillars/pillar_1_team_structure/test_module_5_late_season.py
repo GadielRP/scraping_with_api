@@ -11,7 +11,9 @@ from unittest.mock import patch
 
 import pytest
 
-from modules.competition.competitive_rules import CompetitionRules, ObjectiveRule, RankSelection, FOOTBALL_SCORING
+from modules.competition.competitive_rules import (
+    CompetitionRules, EditionStandingsFormat, ObjectiveRule, RankSelection, FOOTBALL_SCORING,
+)
 from modules.competition.competitive_rules import QualificationDestination
 from modules.competition import competition_ids
 from modules.competition.competition_profiles import UEFA_VALUES
@@ -21,6 +23,7 @@ from modules.pillars.common import ModuleResult
 from modules.pillars.mining.adapters.pillar_1 import P1SideMiningAdapter
 from modules.pillars.mining.contracts import validate_mining_run
 from modules.pillars.pillar_1_team_structure import qualification_preparation
+from modules.pillars.pillar_1_team_structure.competition_context_resolver import bind_competition_rules
 from modules.pillars.pillar_1_team_structure.module_5 import contextual_competitive_cost_engine as m5_engine
 from modules.pillars.pillar_1_team_structure.side import side as side_engine
 from modules.pillars.pillar_1_team_structure.side.side import (
@@ -39,7 +42,7 @@ def _event(total_games=38):
     )
     # Explicit policy isolates the calculations from the production catalogue.
     rules = CompetitionRules(
-        reference_season="2025", number_of_teams=20,
+        reference_season="2025", standings_reference_year=2025, number_of_teams=20,
         total_regular_season_games=total_games,
         scoring=FOOTBALL_SCORING, standings=LALIGA,
         competitive_values=UEFA_VALUES,
@@ -57,7 +60,7 @@ def _event(total_games=38):
                           rank_selection=RankSelection(rank_start=18, rank_end=20, reference_rank=17)),
         ),
     )
-    event.competition = replace(event.competition, competitive_rules=rules)
+    event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
     return event
 
 
@@ -196,10 +199,26 @@ def test_late_season_boundary_uses_configured_duration(total, played, expected):
 
 def test_late_season_duration_follows_the_event_edition():
     event = _event(38)
-    rules = replace(event.competition.competitive_rules, regular_season_games_by_year=((2025, 50),))
-    event.competition = replace(event.competition, competitive_rules=rules)
+    # The profile describes 2026 with 38 games; the event's own 2025 edition was published with 50.
+    rules = replace(
+        event.competition.competitive_rules, standings_reference_year=2026,
+        edition_standings_formats=(
+            EditionStandingsFormat(2025, "regular_season", 20, 50, "2025-07-01T00:00:00+00:00", "test"),
+        ),
+    )
+    event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
     assert event.season_year == 2025
     assert _calculate_m5(_analysis(30), event).raw["total_season_games"] == 50
+
+
+def test_late_season_unknown_edition_never_borrows_the_profile_length():
+    event = _event(38)
+    rules = replace(event.competition.competitive_rules, standings_reference_year=2026)
+    event.competition = bind_competition_rules(event.to_identity(), event.competition, rules)
+    result = _calculate_m5(_analysis(30), event)
+    assert event.competition.regular_season_format.reason == "EDITION_PHASE_FORMAT_UNCONFIGURED"
+    assert result.raw["total_season_games"] is None
+    assert result.raw["m5_status_reason"] == "MISSING_TOTAL_SEASON_GAMES"
 
 
 def test_late_season_survival_prices_the_value_at_stake():

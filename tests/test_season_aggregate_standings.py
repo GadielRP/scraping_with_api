@@ -164,12 +164,27 @@ def test_argentina_annual_fair_play_uses_both_editions_and_fewer_reds(season_dat
     ]
 
 
+def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
+    monkeypatch.setattr(calculator, "read_season_card_records", lambda *_a, **_k: [])
+    monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(None))
+    clausura = get_competition_profile(ids.ARGENTINA_CLAUSURA)
+    cutoff = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
+    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2026, (cutoff,)))[1] == 16
+    # An Apertura edition with no published format is not measured with the reference length.
+    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2025, (cutoff,)))[1] is None
+    assert clausura.standings.fair_play_points({
+        "fair_play_games_counted": 3, "fair_play_games_expected": None, "yellow_cards": 1,
+        "red_cards": 0, "second_yellow_dismissals": 0,
+    }) is None
+
+
 def test_clausura_timeline_carries_apertura_cards_without_its_results(season_data, monkeypatch):
     session, _, season_year, cutoff = season_data
     _add_cards(session, 1, (2, 1, 1), (0, 0, 0))
     profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), number_of_teams=2, total_regular_season_games=1,
                       standings_reference_year=season_year)
-    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), total_regular_season_games=1)
+    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), total_regular_season_games=1,
+                       standings_reference_year=season_year)
     monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda _: profile)
     monkeypatch.setattr(calculator, "get_competition_profile", lambda _: apertura)
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(session))

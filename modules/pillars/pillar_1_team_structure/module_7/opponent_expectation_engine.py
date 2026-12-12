@@ -598,20 +598,7 @@ def calculate_m7_opponent_expectation_engine(
         _debug_line("Equipo Local (Home): %s", _fmt(home_team))
         _debug_line("Equipo Visitante (Away): %s", _fmt(away_team))
 
-    rules = competition_context.competitive_rules
-    candidate_format = None
-    if rules is not None:
-        phase = event_identity.round or "unknown"
-        standings_cutoff = _coerce_float(getattr(streak_analysis, "current_standings_cutoff_timestamp", None))
-        standings = getattr(streak_analysis, "current_standings", None)
-        observed_teams = None
-        if (phase == "regular_season" and isinstance(standings, dict) and standings_cutoff is not None
-                and standings_cutoff <= event_identity.starts_at.timestamp()
-                and getattr(streak_analysis, "current_standings_source", None) == "db_standings_calculator"):
-            observed_teams = len(standings)
-        candidate_format = rules.resolve_standings_format(
-            event_identity.season_year, phase, event_identity.starts_at, observed_teams=observed_teams,
-        )
+    candidate_format = competition_context.regular_season_format
 
     home_series, home_skipped = _build_team_context_series(
         home_results,

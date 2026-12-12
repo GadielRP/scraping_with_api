@@ -63,8 +63,11 @@ standings_reference_year: año estructurado de la edición regular cubierta por
     los valores vigentes de tamaño y calendario.
 edition_standings_formats: formatos de tabla por año y fase, con tamaño, duración
     cuando se conoce y evidencia fechada. El corte debe alcanzar la fecha de publicación.
-number_of_teams: población total de la competición; None si no se configuró.
-total_regular_season_games: partidos regulares por equipo; None si se desconoce.
+number_of_teams: población de la edición de referencia; None si no se configuró.
+total_regular_season_games: partidos regulares por equipo de la edición de
+    referencia; None si se desconoce. Ningún módulo los lee directamente: el
+    contexto de P1 guarda en regular_season_format el formato de la edición del
+    evento resuelto con resolve_standings_format.
 scoring: puntos otorgados por resultado, compartidos con tablas y cálculos.
 standings: métrica principal y criterios de orden/desempate de las tablas.
 objectives: reglas de objetivos. None significa cobertura no configurada;

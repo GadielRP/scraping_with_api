@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 from modules.standings.calculator import (
@@ -9,7 +10,8 @@ from tests.pillars.pillar_1_team_structure.test_module_5_late_season import _eve
 
 
 def _resolved_event(cid):
-    event = _event()
+    # An event of the profile's reference edition.
+    event = replace(_event(), season_year=get_competition_profile(cid).standings_reference_year)
     event.competition = with_identity(event.competition, cid)
     event.competition = resolve_p1_competition_context(event.to_identity(), event.competition)
     return event

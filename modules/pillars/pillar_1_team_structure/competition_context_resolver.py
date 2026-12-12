@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from modules.competition.competition_profiles import get_competition_profile
 from modules.competition.competition_identity import CompetitionIdentity
+from modules.competition.competitive_rules import CompetitionRules
 from modules.pillars.context import CompetitionContext, EventIdentity
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,24 @@ def _objective_summary(rules):
     ]
 
 
+def bind_competition_rules(
+    event_identity: EventIdentity,
+    competition_context: CompetitionContext,
+    rules: CompetitionRules | None,
+) -> CompetitionContext:
+    """Bind a profile and resolve, once, the format of the event's own regular-season edition.
+
+    P1 evaluates regular-season events only, and a format published after kickoff is not known.
+    Every P1 module reads the edition's size and length from ``regular_season_format``.
+    """
+    edition_format = rules.resolve_standings_format(
+        event_identity.season_year, "regular_season", event_identity.starts_at,
+    ) if rules is not None else None
+    return replace(
+        competition_context, competitive_rules=rules, regular_season_format=edition_format, berth_allocation=None,
+    )
+
+
 def resolve_p1_competition_context(
     event_identity: EventIdentity,
     competition_context: CompetitionContext,
@@ -65,6 +84,7 @@ def resolve_p1_competition_context(
             competition_context.source_tournament_id,
         )
     rules = get_competition_profile(identity)
+    bound = bind_competition_rules(event_identity, competition_context, rules)
     if rules is None:
         if identity is not None:
             logger.warning(
@@ -73,17 +93,21 @@ def resolve_p1_competition_context(
                 event_identity.event_id,
                 identity,
             )
-        return replace(competition_context, competitive_rules=None, berth_allocation=None)
+        return bound
+    edition_format = bound.regular_season_format
     logger.info(
         "Competition profile selected event_id=%s identity=%s profile_name=%s "
-        "reference_season=%s teams=%s regular_season_games=%s standings_policy=%s "
-        "standings_criteria=%s/%s objectives=%s tournament_berths=%s",
+        "reference_season=%s season_year=%s edition_format=%s/%s teams=%s regular_season_games=%s "
+        "standings_policy=%s standings_criteria=%s/%s objectives=%s tournament_berths=%s",
         event_identity.event_id,
         identity,
         competition_context.canonical_name or competition_context.display_name,
         rules.reference_season,
-        rules.number_of_teams,
-        rules.total_regular_season_games,
+        event_identity.season_year,
+        edition_format.status,
+        edition_format.reason or edition_format.source,
+        edition_format.number_of_teams,
+        edition_format.games_per_team,
         rules.standings.name,
         len(rules.standings.in_season_criteria),
         len(rules.standings.closing_projection_criteria),
@@ -99,4 +123,4 @@ def resolve_p1_competition_context(
             for rule in (rules.qualification_sources.tournament_berths if rules.qualification_sources else ())
         ],
     )
-    return replace(competition_context, competitive_rules=rules, berth_allocation=None)
+    return bound

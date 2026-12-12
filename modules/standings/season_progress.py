@@ -48,4 +48,4 @@ def resolve_season_progress(profile: CompetitionRules, season_year: int | None, 
     return SeasonProgress(ratio, "INCOMPATIBLE_SEASON_FORMAT" if ratio is None else None, fmt, policy)
 
 
-__all__ = ["SeasonProgress", "regular_season_cancelled_games", "resolve_season_progress"]
+__all__ = ["REGULAR_SEASON", "SeasonProgress", "regular_season_cancelled_games", "resolve_season_progress"]

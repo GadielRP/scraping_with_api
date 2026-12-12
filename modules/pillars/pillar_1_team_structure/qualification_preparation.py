@@ -190,7 +190,8 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         next_season_roster=roster,
         eligibility_unconfirmed=eligibility_unconfirmed,
         table_membership_complete=(
-            shared_table is None and len(standings) == profile.number_of_teams
+            shared_table is None and competition.regular_season_format is not None
+            and len(standings) == competition.regular_season_format.number_of_teams
             and _season_completion_ratio(streak) == 1.0
         ),
     )

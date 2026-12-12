@@ -35,7 +35,9 @@ PROFILES = {code: COMPETITION_PROFILES[IDENTITIES.get(cid, cid)] for code, cid i
 
 
 def _configured_event(code, season=None):
-    event = replace(_event(), season_name=season or PROFILES[code].reference_season)
+    # An event of the profile's reference edition; the season label is never parsed.
+    event = replace(_event(), season_name=season or PROFILES[code].reference_season,
+                    season_year=PROFILES[code].standings_reference_year)
     event.competition = replace(
         with_identity(event.competition, IDS[code]), competitive_rules=None,
     )
@@ -229,8 +231,13 @@ def test_canonical_id_resolves_current_profile_independently_of_season_label(lab
 
 def test_profile_is_the_only_competition_format_source():
     event = _configured_event("nhl", "2025/26")
-    assert event.competition.competitive_rules.regular_season_games(2025) == 82
-    assert event.competition.competitive_rules.regular_season_games(2026) == 84
+    assert (event.competition.regular_season_format.number_of_teams,
+            event.competition.regular_season_format.games_per_team) == (32, 84)
+    # The 2025 edition is read from its own declaration, never from the reference profile.
+    previous = replace(event, season_year=2025)
+    previous.competition = resolve_p1_competition_context(previous.to_identity(), previous.competition)
+    assert previous.competition.regular_season_format.games_per_team == 82
+    assert previous.competition.regular_season_format.known_from == "2025-07-17T00:00:00+00:00"
     assert not hasattr(event.competition, "number_of_teams")
     assert asdict(event.competition)["competitive_rules"]["scoring"]["regulation_win"] == 2
     assert not hasattr(event.competition, "current_standings")
@@ -462,7 +469,7 @@ def test_wild_card_is_not_a_global_top_eight_cutoff():
     # The whole Atlantic is above the Metropolitan: three Metropolitan clubs still win their division.
     order = atlantic + metropolitan
     analysis = _conference_table({"Eastern": order}, 75, lambda rank: {"points": 100 - 2 * rank, "wins": 50 - rank})
-    event = _with_teams(replace(_configured_event("nhl"), season_year=2026), atlantic[4], atlantic[5])
+    event = _with_teams(_configured_event("nhl"), atlantic[4], atlantic[5])
     result = _calculate_m5(analysis, event)
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["max_points_remaining"] == {"home": 18, "away": 18}
@@ -487,16 +494,15 @@ def test_m5_accepts_current_rules_when_event_has_another_season_label():
 
 
 @pytest.mark.parametrize("size,expected", [(20, 20), (None, None)])
-def test_m4_uses_context_size_without_inference_from_table(size, expected):
+def test_m4_reads_only_the_edition_size_of_the_context(size, expected):
     from modules.pillars.pillar_1_team_structure.module_4.quality_adjusted_immediate_state_engine import _resolve_n_liga
 
     event = _configured_event("serie_a")
     context = replace(
         event.competition,
-        competitive_rules=replace(event.competition.competitive_rules, number_of_teams=size),
+        regular_season_format=replace(event.competition.regular_season_format, number_of_teams=size),
     )
-    analysis = _table(18, 8, 16, 17)
-    assert _resolve_n_liga(analysis, context, [ {"opponent_ranking": 30} ])[0] == expected
+    assert _resolve_n_liga(context)[0] == expected
 
 
 def test_m7_does_not_replace_missing_or_invalid_size_with_twenty():

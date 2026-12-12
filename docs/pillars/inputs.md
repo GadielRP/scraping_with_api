@@ -100,7 +100,8 @@ El orquestador aplica un mínimo del 10 % de la temporada regular una vez por ev
 | `category_id`, `category_name` | Identificador y nombre de categoría. |
 | `source_tournament_name`, `source_unique_tournament_name` | Nombres originales del torneo y su agrupación. |
 | `created_at`, `updated_at` | Fechas del registro. |
-| `competitive_rules` | Copia del perfil deportivo vigente con el que se calculó todo: formato, puntuación, desempates, objetivos y fuentes de plazas. `None` si la competición no tiene perfil. Es la única fuente del tamaño (`number_of_teams`), de la duración de cada edición (`regular_season_games(season_year)`, con la que P1 Totales construye sus ventanas) y de la agrupación (`grouping_method`). |
+| `competitive_rules` | Copia del perfil deportivo vigente con el que se calculó todo: formato, puntuación, desempates, objetivos y fuentes de plazas. `None` si la competición no tiene perfil. Es la única fuente del formato de cada edición (la de referencia y las declaradas en `edition_standings_formats`) y de la agrupación (`grouping_method`). |
+| `regular_season_format` | Formato de la temporada regular de la edición del evento, resuelto una sola vez al ligar el perfil con `resolve_standings_format`, la hora de inicio como corte: `status`, `reason`, `number_of_teams`, `games_per_team`, `source` y `known_from`. Es el único lugar donde P1 lee el tamaño (M1, M4, plazas) y la duración (M5, P1 Totales) de la edición. Una edición sin formato confirmado deja ambos en `None`, y cada módulo sigue su camino de dato faltante sin usar el perfil de otra edición. `None` si no hay perfil. |
 | `berth_allocation` | Único resultado de clasificación: las plazas resueltas en orden de prioridad, cada una con destino, titular, puesto, resolución, complicación y la final que la decidió, más la tabla compartida cuando existe (Argentina). `None` si el perfil no asigna plazas. |
 
 ## 4. EventIdentity: ficha breve para P2–P5

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from modules.competition.berth_allocation_engine.models import BerthAllocation
-from modules.competition.competitive_rules import CompetitionRules
+from modules.competition.competitive_rules import CompetitionRules, StandingsFormatResolution
 
 from shared.temporal import as_utc
 
@@ -43,6 +43,8 @@ class CompetitionContext:
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     competitive_rules: CompetitionRules | None = None
+    # Size and length of the event's own regular-season edition: the one place P1 modules read them.
+    regular_season_format: StandingsFormatResolution | None = None
     berth_allocation: BerthAllocation | None = None
 
 

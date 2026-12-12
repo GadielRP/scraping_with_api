@@ -790,12 +790,9 @@ def _resolve_participants(streak_analysis: Any, event_identity: Optional[EventId
     return str(participants or "")
 
 
-def _resolve_total_season_games(
-    competition_context: Optional[CompetitionContext],
-    season_year: Optional[int],
-) -> Optional[int]:
-    rules = getattr(competition_context, "competitive_rules", None)
-    total_season_games = _to_int(rules.regular_season_games(season_year) if rules else None)
+def _resolve_total_season_games(competition_context: Optional[CompetitionContext]) -> Optional[int]:
+    edition_format = getattr(competition_context, "regular_season_format", None)
+    total_season_games = _to_int(edition_format.games_per_team if edition_format else None)
     if total_season_games is None or total_season_games <= 0:
         return None
     return total_season_games
@@ -834,8 +831,9 @@ def calculate_p1_totals(
         )
         _debug_line("P1_TOTALS NO usa odds, línea actual, drift, books, cluster ni mercado.")
 
-    total_season_games = _resolve_total_season_games(competition_context, season_year)
+    total_season_games = _resolve_total_season_games(competition_context)
     if total_season_games is None:
+        edition_format = getattr(competition_context, "regular_season_format", None)
         _abort(
             "ABORT_TOTAL_SEASON_GAMES_ZERO",
             event_id,
@@ -843,6 +841,8 @@ def calculate_p1_totals(
             {
                 "competitive_rules_bound": getattr(competition_context, "competitive_rules", None) is not None,
                 "season_year": season_year,
+                "edition_format_status": edition_format.status if edition_format else None,
+                "edition_format_reason": edition_format.reason if edition_format else None,
             },
             debug_mode=debug_mode,
         )
@@ -851,11 +851,11 @@ def calculate_p1_totals(
     if debug_mode:
         _debug_section("INPUTS BASE")
         _debug_line(
-            "Fuente TOTAL_SEASON_GAMES: competition_context.competitive_rules.regular_season_games(season_year)"
+            "Fuente TOTAL_SEASON_GAMES: competition_context.regular_season_format.games_per_team"
         )
         _debug_formula(
             "TOTAL_SEASON_GAMES",
-            "valor leído desde competition_context.competitive_rules.regular_season_games(season_year)",
+            "valor leído desde competition_context.regular_season_format.games_per_team",
             f"total_regular_season_games = {_fmt(total_season_games)}",
             _fmt(total_season_games),
             "Cantidad esperada de partidos por equipo en la temporada. Este valor define el tamaño objetivo de las ventanas.",
@@ -2471,7 +2471,7 @@ def calculate_p1_totals(
             "home_team_results": "streak_analysis.home_team_results",
             "away_team_results": "streak_analysis.away_team_results",
             "league_totals_context": "streak_analysis.league_totals_context",
-            "total_regular_season_games": "competition_context.competitive_rules.regular_season_games(season_year)",
+            "total_regular_season_games": "competition_context.regular_season_format.games_per_team",
         },
         "windows": window_config,
         "structural_core": structural_core,

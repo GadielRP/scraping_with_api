@@ -1370,8 +1370,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.NHL_PLAYOFFS),
         number_of_teams=32,
-        total_regular_season_games=84,
-        regular_season_games_by_year=((2025, 82),),  # 84 games from 2026/27 (2025 CBA).
+        total_regular_season_games=84,  # 84 games from 2026/27 (2025 CBA); 2025 is declared above with 82.
         phase_division_grouping=GroupingMethod.NHL_DIVISION,
         objectives=(
             create_phase_qualification_rule(
@@ -1566,8 +1565,9 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         scoring=CBA_SCORING,
     ),
 
-    # pfl philippines football league (2026/27: formato y objetivos incompletos)
+    # pfl philippines football league (2026/27: objetivos incompletos)
     competition_ids.PFL: CompetitionRules(
+        standings_reference_year=2026,
         edition_standings_formats=tuple(
             EditionStandingsFormat(2025, phase, teams, games, "2025-08-30T00:00:00+00:00",
                                    "https://www.kayafc.com/news/philippines-football-league-2025-26-primer/")
@@ -1580,7 +1580,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         objectives=None,
         standings=standings_policies.PFL,
         scoring=FOOTBALL_SCORING,
-        note="PFF publishes ten participants for 2026/27; regular-season duration, phase boundaries and international allocations remain unconfirmed.",
+        note="PFF publishes ten participants for 2026/27, confirmed with 20 regular-season games per club; phase boundaries and international allocations remain unconfirmed.",
     ),
 })
 

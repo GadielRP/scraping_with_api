@@ -18,6 +18,7 @@ from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.rule_terms import BerthResolution, BerthType
 from modules.pillars.context import CompetitionContext, EventContext, ParticipantContext
 from modules.pillars.odds_trajectory_context import OddsTrajectoryContext
+from modules.pillars.pillar_1_team_structure.competition_context_resolver import bind_competition_rules
 from modules.pillars.evaluation_contracts import EvaluationResult, SignalResult
 from modules.pillars.trajectory_selection import (
     HARDCODED_TARGET_MINUTE_BY_FLOW,
@@ -74,10 +75,12 @@ def _event_context() -> EventContext:
             unique_slug="league",
             category_id=1,
             category_name="Country",
-            competitive_rules=COMPETITION_PROFILES[competition_ids.LALIGA],
         ),
         participants_label="Home vs Away",
         round="regular_season",
+    )
+    event.competition = bind_competition_rules(
+        event.to_identity(), event.competition, COMPETITION_PROFILES[competition_ids.LALIGA],
     )
     return event
 

@@ -66,8 +66,8 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `current_standings_source`, `current_standings_cutoff_timestamp` | Procedencia de la clasificación y fecha de corte. Explican qué información se utilizó. |
 | `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Sirven como referencia de anotación. |
 | `league_totals_context.teams` | Historias por equipo de la liga, con resultados y series de totales. Sirven para referencias de tendencia y variabilidad. |
-| `competitive_rules.number_of_teams` | Tamaño de la liga. M1, M4 y M7 lo utilizan de formas distintas. |
-| `competitive_rules.regular_season_games(season_year)` | Partidos esperados por equipo en la temporada regular de la edición del evento. Es obligatorio para construir las ventanas de P1 Totales. |
+| `regular_season_format.number_of_teams` | Tamaño de la edición del evento. M1 y M4 lo utilizan de formas distintas; M7 lo informa como formato del candidato. |
+| `regular_season_format.games_per_team` | Partidos esperados por equipo en la temporada regular de la edición del evento. M5 lo usa como duración y es obligatorio para construir las ventanas de P1 Totales. |
 
 El contexto también contiene conteos de victorias, derrotas, empates, rachas, lotes de resultados y rankings resumidos. Son antecedentes disponibles para otros recorridos; P1 vuelve a calcular las métricas que se explican aquí a partir de las entradas que cada módulo utiliza. Los precios de apertura y cierre que pueda incluir el contexto no intervienen en estas fórmulas deportivas.
 
@@ -285,7 +285,7 @@ M4 pregunta: **¿qué valor tienen los resultados recientes al considerar la pos
 
 Ordena los partidos del más reciente al más antiguo y busca hasta cinco válidos por equipo. Para esta selección necesita el resultado, ambos marcadores numéricos (`team_score` y `opponent_score`) y `opponent_ranking`. Calcula el margen restando los marcadores. Si un registro no permite el cálculo, continúa buscando en los anteriores; el reporte conserva los descartes y motivos.
 
-El tamaño `n_liga` se lee exclusivamente de `competition_context.competitive_rules.number_of_teams`, el perfil ligado antes del cálculo. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
+El tamaño `n_liga` se lee exclusivamente de `competition_context.regular_season_format.number_of_teams`, el tamaño de la edición del evento resuelto al ligar el perfil. La cantidad de filas disponibles y los puestos de los rivales no reemplazan ese valor. Si falta un tamaño válido, el módulo no puede calcularse. La procedencia queda registrada.
 
 El puesto del rival es el de la tabla de toda la liga (`league_position`), no el de su conferencia, división o zona. M4 pregunta cuánto vale el rival, y eso se mide frente a todos los equipos. En la NBA, el último del Oeste es el 15.º de su conferencia pero el 30.º de la liga, y por eso su fuerza es cercana a 0. M5 sí usa el grupo, porque pregunta qué se juega cada equipo, y eso depende de con quién comparte las plazas. En las ligas sin grupos, los dos puestos coinciden.
 
@@ -348,7 +348,7 @@ El recorrido de M5 tiene seis pasos:
 
 M5 cuenta las filas válidas de la clasificación: con puesto, puntos no negativos y partidos disputados. Ese conteo es `n_league`. Para cada participante usa su fila directa válida o la busca por nombre. Todas las filas se leen igual: `points`, `games_played` y el puesto (`rank` o `ranking_order`).
 
-La duración sale de `competition_context.competitive_rules.regular_season_games(season_year)`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
+La duración sale de `competition_context.regular_season_format.games_per_team`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
 
 `games_played_reference` es el mayor número de partidos disputados entre los participantes y las filas de liga. Si ninguna fila permite conocerlo, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_GAMES_PLAYED. Una referencia de cero partidos sí es válida: describe el inicio de temporada.
 
@@ -956,7 +956,7 @@ Ordena de reciente a antiguo cuando dispone de fechas. Define:
 
 Con 18 partidos válidos del local y 12 del visitante, conserva los 12 más recientes de cada lado. Ese equilibrio afecta las series de estructura, temporalidad, tendencia y variabilidad del encuentro.
 
-Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.competitive_rules.regular_season_games(season_year)`, la duración de la edición del evento.
+Necesita una duración positiva de temporada regular, `TOTAL_SEASON_GAMES`, obtenida de `competition_context.regular_season_format.games_per_team`, la duración de la edición del evento.
 
 ### 12.2. Las cuatro ventanas
 

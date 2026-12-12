@@ -111,7 +111,8 @@ Each match record must supply:
     opponent_score    : float (points scored by the opponent)
     startTimestamp    : int   (Unix timestamp, used for recency ordering)
 
-League size (n_liga) comes only from competition_context.competitive_rules.number_of_teams.
+League size (n_liga) comes only from competition_context.regular_season_format.number_of_teams:
+the size of the event's own edition, resolved once when the competition context is built.
 Available table rows and observed opponent ranks do not redefine competition size.
 """
 
@@ -345,16 +346,12 @@ def _extract_event_id(match: Dict[str, Any]) -> Optional[int]:
 
 
 
-def _resolve_n_liga(
-    streak_analysis: Any,
-    competition_context: CompetitionContext,
-    all_matches: List[dict],
-) -> Tuple[Optional[int], str]:
-    """Use the competition size from the profile bound to this event."""
-    rules = competition_context.competitive_rules
-    value = _coerce_int(rules.number_of_teams) if rules else None
+def _resolve_n_liga(competition_context: CompetitionContext) -> Tuple[Optional[int], str]:
+    """Use the size of the event's own edition, resolved once with the competition context."""
+    edition_format = competition_context.regular_season_format
+    value = _coerce_int(edition_format.number_of_teams) if edition_format else None
     if value is not None and value > 1:
-        return value, "competitive_rules.number_of_teams"
+        return value, "regular_season_format.number_of_teams"
     return None, "unresolved"
 
 
@@ -775,14 +772,9 @@ def calculate_quality_adjusted_immediate_state_engine(
             raw=raw,
         )
 
-    all_matches: List[dict] = [
-        match for match in home_results + away_results if isinstance(match, dict)
-    ]
     if debug_mode:
         _debug_line("Resolviendo tamaño de la liga (n_liga)...")
-    n_liga, n_liga_source = _resolve_n_liga(
-        streak_analysis, competition_context, all_matches
-    )
+    n_liga, n_liga_source = _resolve_n_liga(competition_context)
     if debug_mode:
         _debug_line("  Fuente utilizada: %s", n_liga_source)
         _debug_line("  Valor resuelto (n_liga): %s", _fmt(n_liga))

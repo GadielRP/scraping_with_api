@@ -388,8 +388,6 @@ class CompetitionRules:
     division_seeded_table: bool = False
     # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
     regular_season_cancellations: tuple[tuple[int, str, int], ...] = ()
-    # (season year, games per team) for editions whose length differs from total_regular_season_games.
-    regular_season_games_by_year: tuple[tuple[int, int], ...] = ()
     # What each reachable destination is worth to M5; separate from the berth allocation priority.
     competitive_values: tuple[CompetitiveValue, ...] = ()
     # Measure losses of a phase place after rerunning the divisional and Wild Card routes.
@@ -410,7 +408,7 @@ class CompetitionRules:
             teams, games, source = match.number_of_teams, match.games_per_team, match.source
         elif (season_year is not None and season_year == self.standings_reference_year
               and phase == "regular_season" and self.number_of_teams is not None):
-            teams, games, source = self.number_of_teams, self.regular_season_games(season_year), "reference_edition_profile"
+            teams, games, source = self.number_of_teams, self.total_regular_season_games, "reference_edition_profile"
         else:
             return StandingsFormatResolution(season_year, phase, "UNKNOWN",
                                              reason="EDITION_PHASE_FORMAT_UNCONFIGURED", observed_teams=observed_teams)
@@ -421,10 +419,6 @@ class CompetitionRules:
                                              match.known_from if match is not None else None)
         return StandingsFormatResolution(season_year, phase, "CONFIRMED", teams, games, source,
                                          observed_teams=observed_teams, known_from=match.known_from if match is not None else None)
-
-    def regular_season_games(self, season_year: int | None) -> int | None:
-        """Games per team in the edition starting in ``season_year``."""
-        return dict(self.regular_season_games_by_year).get(season_year, self.total_regular_season_games)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "grouping_method", GroupingMethod(self.grouping_method))
