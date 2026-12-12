@@ -11,6 +11,8 @@ from modules.competition.tracked_competitions import (
 from modules.jobs.pre_start_check_job import key_moment_evaluation
 from modules.jobs.pre_start_check_job import oddsportal_worker
 from modules.jobs.pre_start_check_job import season_eligibility
+from modules.competition.competitive_rules import StandingsFormatResolution
+from modules.standings.season_progress import SeasonProgress
 from modules.jobs.pre_start_check_job import (
     run_pre_start_check_job as pre_start_job,
 )
@@ -277,20 +279,24 @@ def test_season_gate_shares_one_decision_with_alerts_and_pillars(monkeypatch, en
         competition_id = 2 if event_id == 4 else event_id
         context.competition.competition_id = competition_id
         if competition_id not in profiles:
-            profiles[competition_id] = SimpleNamespace(number_of_teams=30, regular_season_games=lambda year: 162)
+            profiles[competition_id] = SimpleNamespace()
         context.competition.competitive_rules = profiles[competition_id]
         contexts.append(context)
 
     monkeypatch.setattr(key_moment_evaluation, "build_event_context", lambda event_obj, **_: contexts[event_obj.id - 1])
     calls = []
 
+    confirmed = StandingsFormatResolution(2025, "regular_season", "CONFIRMED", 30, 162)
+    unknown = StandingsFormatResolution(2025, "regular_season", "UNKNOWN", reason="EDITION_PHASE_FORMAT_UNCONFIGURED")
+
     def read(*, profile, competition_id, season_year, cutoff):
         assert profile is profiles[competition_id]
         assert season_year == 2025 and cutoff == as_of
         calls.append(competition_id)
-        return {1: 0.099, 2: 0.10, 3: None}[competition_id]
+        return {1: SeasonProgress(0.099, None, confirmed), 2: SeasonProgress(0.10, None, confirmed),
+                3: SeasonProgress(None, unknown.reason, unknown)}[competition_id]
 
-    monkeypatch.setattr(season_eligibility, "read_season_completion_ratio", read)
+    monkeypatch.setattr(season_eligibility, "read_season_progress", read)
     outputs = {}
     monkeypatch.setattr(key_moment_evaluation, "evaluate_and_dispatch_alerts_batch",
                         lambda events, *_args, **_kwargs: outputs.update(alerts=[ctx.event_id for ctx in events]))

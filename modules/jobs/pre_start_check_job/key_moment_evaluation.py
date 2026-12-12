@@ -103,7 +103,7 @@ def _build_evaluation_payloads(
     skipped_non_regular = 0
     skipped_early_season = 0
 
-    season_ratios = {}
+    season_progress = {}
     for candidate in candidates:
         check_execution_budget()
         event_id = candidate["event_id"]
@@ -136,7 +136,7 @@ def _build_evaluation_payloads(
                 event_context.competition = resolve_p1_competition_context(
                     event_context.to_identity(), event_context.competition,
                 )
-            if not meets_minimum_season_completion(event_context, evaluation_as_of, season_ratios):
+            if not meets_minimum_season_completion(event_context, evaluation_as_of, season_progress):
                 skipped_early_season += 1
                 continue
         contexts.append(event_context)

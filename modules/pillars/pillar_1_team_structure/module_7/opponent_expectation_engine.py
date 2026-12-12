@@ -224,16 +224,11 @@ def _historical_opponent_standing(game: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _historical_season_completion_ratio(game: Dict[str, Any]) -> Optional[float]:
-    if _has_historical_standings_cutoff(game):
-        if game.get("historical_standings_format") is not None:
-            ratio = _coerce_float(game.get("season_completion_ratio"))
-            return ratio if ratio is not None and 0.0 <= ratio <= 1.0 else None
-        for source in (game, game.get("team_standing"), game.get("opponent_standing")):
-            if isinstance(source, dict):
-                ratio = _coerce_float(source.get("season_completion_ratio"))
-                if ratio is not None and 0.0 <= ratio <= 1.0:
-                    return ratio
-    return None
+    """The progress resolved with the same edition format that sized and ranked this cut."""
+    if not _has_historical_standings_cutoff(game):
+        return None
+    ratio = _coerce_float(game.get("season_completion_ratio"))
+    return ratio if ratio is not None and 0.0 <= ratio <= 1.0 else None
 
 
 def _extract_opponent_rank(

@@ -699,14 +699,16 @@ def test_unusable_finals_remain_pending(session, kind, expected):
 
 def test_participant_identity_survives_standings_calculation():
     from modules.standings.calculator import (
-        _register_match_record, _finalize_standings_snapshot, _serialize_match_records,
+        _cut_progress, _register_match_record, _finalize_standings_snapshot, _serialize_match_records,
     )
+    from datetime import datetime, timezone
     record = {"event_id": 10, "startTimestamp": 1, "home_team": "Club 1", "away_team": "Club 2",
               "home_score": 1, "away_score": 0, "winner": "1", "game_total": 1,
               "home_participant_identity": asdict(identity(1)), "away_participant_identity": asdict(identity(2))}
     stats = {}
     _register_match_record(record, stats, BASE, 999, set())
-    standings = _finalize_standings_snapshot(stats, BASE, [record])
+    progress = _cut_progress(BASE, None, datetime(2027, 1, 1, tzinfo=timezone.utc), stats)
+    standings = _finalize_standings_snapshot(stats, BASE, [record], progress)
     assert standings["Club 1"]["participant_identity"] == asdict(identity(1))
     assert standings["Club 2"]["participant_identity"] == asdict(identity(2))
     assert _serialize_match_records([record])[0]["home_participant_identity"] == asdict(identity(1))

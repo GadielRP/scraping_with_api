@@ -19,7 +19,8 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from modules.standings import calculator as se
-from modules.competition.competitive_rules import EditionStandingsFormat
+from modules.standings.season_progress import SeasonProgress
+from modules.competition.competitive_rules import EditionStandingsFormat, StandingsFormatResolution
 from modules.alerts.matchup_streak_analysis.historical_form_service import (
     HistoricalFormService,
 )
@@ -89,6 +90,7 @@ def _make_row(event_id, days_offset, home, away, home_score, away_score, winner)
         away_score=away_score,
         winner=winner,
         result_subtype="REG",
+        season_year=2026,
     )
 
 
@@ -162,6 +164,49 @@ def test_timeline_reports_incompatible_progress_for_a_different_edition(monkeypa
     assert len(fake_db.execute_calls) == 1
 
 
+def _edition_profile(monkeypatch, *editions):
+    """A 10-club reference edition (2026) and the declared formats of other editions and phases."""
+    base = se.get_competition_profile_for_local_id(174)
+    profile = replace(base, number_of_teams=10, total_regular_season_games=4, standings_reference_year=2026,
+                      edition_standings_formats=editions)
+    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda _: profile)
+    return profile
+
+
+@pytest.mark.parametrize("season_year,known_from,expected", [
+    (2026, None, (0.10, None, "CONFIRMED", 10)),
+    (2025, "2025-01-01T00:00:00+00:00", (0.25, None, "CONFIRMED", 4)),
+    (2025, "2026-04-10T00:00:00+00:00", (None, "FORMAT_NOT_YET_PUBLISHED", "UNKNOWN", None)),
+    (2024, "2025-01-01T00:00:00+00:00", (None, "EDITION_PHASE_FORMAT_UNCONFIGURED", "UNKNOWN", None)),
+])
+def test_snapshot_and_timeline_progress_share_the_edition_format(monkeypatch, season_year, known_from, expected):
+    # Two of four clubs' first games: 4 club-games of 16 in a 4-club edition, of 40 against the reference size.
+    monkeypatch.setattr(se.db_manager, "get_session", _FakeDb(_make_league_rows()[:2]).get_session)
+    editions = () if known_from is None else (
+        EditionStandingsFormat(2025, "regular_season", 4, 4, known_from, "calendar"),
+        # Another phase of the same edition never sizes the regular-season table.
+        EditionStandingsFormat(2025, "championship_group", 2, None, known_from, "calendar"),
+    )
+    _edition_profile(monkeypatch, *editions)
+    cutoff = (SEASON_START + timedelta(days=3)).timestamp()
+    progress = {}
+    calculator = se.HistoricalStandingsCalculator()
+    snapshot = calculator.calculate_standings_timeline(
+        SEASON_ID, [cutoff], competition_id=174, season_year=season_year, progress_by_cutoff=progress,
+    )[cutoff]
+
+    ratio, reason, status, teams = expected
+    cut = progress[cutoff]
+    assert (cut.ratio, cut.reason, cut.standings_format.status, cut.standings_format.number_of_teams) == expected
+    assert {(row["season_completion_ratio"], row["standings_policy"]) for row in snapshot.values()} == {
+        (ratio, "in_season"),
+    }
+    bundle = calculator.calculate_standings_bundle_at(
+        SEASON_ID, cutoff, competition_id=174, season_year=season_year,
+    )["standings"]
+    assert bundle == snapshot
+
+
 def test_timeline_failure_does_not_report_zero_progress(monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("standings unavailable")
@@ -217,13 +262,15 @@ def test_timeline_selects_policy_per_cutoff_and_matches_individual_bundles(monke
     cutoffs = {day(16): ("in_season", 32 / 40), day(17): ("in_season", 34 / 40),
                day(18): ("in_season", 38 / 40), day(19): ("closing_projection", 40 / 40)}
 
+    progress = {}
     timeline = se.HistoricalStandingsCalculator().calculate_standings_timeline(
-        SEASON_ID, cutoffs, "Basketball", competition_id=174,
+        SEASON_ID, cutoffs, "Basketball", competition_id=174, progress_by_cutoff=progress,
     )
     assert len(fake_db.execute_calls) == 1
     for cutoff, (policy, ratio) in cutoffs.items():
         assert {row["standings_policy"] for row in timeline[cutoff].values()} == {policy}
         assert {row["season_completion_ratio"] for row in timeline[cutoff].values()} == {ratio}
+        assert (progress[cutoff].ratio, progress[cutoff].standings_policy) == (ratio, policy)
 
     fake_db.execute_calls.clear()
     individual = se.HistoricalStandingsCalculator()
@@ -464,13 +511,12 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
     monkeypatch.setattr(m7, "_MIN_HISTORICAL_SEASON_COMPLETION_RATIO", 0.10)
     row = _make_row(312464, 2, "Cleveland", "Kansas City", 5, 2, "1")
     cutoff = row.starts_at.timestamp()
+    mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED", 30, 162)
     game = HistoricalFormService._build_form_result(
-        row, "Cleveland", {cutoff: {
-            "Cleveland": {"season_completion_ratio": 0.099},
-            "Kansas City": {"league_position": 14, "season_completion_ratio": 0.099},
-        }}, "MLB",
+        row, "Cleveland", {cutoff: {"Cleveland": {}, "Kansas City": {"league_position": 14}}}, "MLB",
+        SeasonProgress(0.099, None, mlb),
     )
-    game["historical_standings_format"] = {"status": "CONFIRMED", "number_of_teams": 30}
+    assert game["historical_standings_format"]["number_of_teams"] == 30
     valid, (skipped,) = m7._build_team_context_series([game], "Cleveland")
     assert valid == []
     assert skipped["reason"] == "BELOW_MINIMUM_HISTORICAL_SEASON_COMPLETION"
@@ -480,7 +526,7 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
 
     # Both participants can be absent even though a league snapshot is available.
     without_participants = HistoricalFormService._build_form_result(
-        row, "Cleveland", {cutoff: {"Detroit": {"season_completion_ratio": 0.004}}}, "MLB",
+        row, "Cleveland", {cutoff: {"Detroit": {}}}, "MLB", SeasonProgress(0.004, None, mlb),
     )
     assert without_participants["opponent_ranking"] is None
     valid, (skipped,) = m7._build_team_context_series([without_participants], "Cleveland")
@@ -493,7 +539,7 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
         m7._build_team_context_series([dict(game, standings_as_of_timestamp=cutoff + 60)], "Cleveland")
 
     at_threshold = dict(game, season_completion_ratio=0.10, team_standing={},
-                        opponent_standing={"league_position": 14, "season_completion_ratio": 0.10})
+                        opponent_standing={"league_position": 14})
     unknown_progress = dict(at_threshold, season_completion_ratio=None, opponent_standing={"league_position": 14},
                             season_completion_reason="INCOMPATIBLE_SEASON_FORMAT")
     valid, skipped = m7._build_team_context_series([at_threshold, unknown_progress], "Cleveland")
@@ -608,20 +654,25 @@ def test_m7_skips_confirmed_global_tie_and_returns_insufficient_data_with_short_
         m7.calculate_m7_opponent_expectation_engine(analysis, identity, competition)
 
 
-def test_season_progress_counts_only_results_available_before_cutoff(monkeypatch):
+def test_pre_start_progress_reads_the_candidate_edition_format(monkeypatch):
     cutoff = SEASON_START + timedelta(days=1, hours=1)
     first, second = _make_league_rows()[:2]
     for row in (first, second):
         row.sport = "Basketball"
         row.finished_at = None
-    profile = SimpleNamespace(number_of_teams=4, regular_season_cancellations=((2025, SEASON_START.isoformat(), 2),),
-                              regular_season_games=lambda year: 6 if year == 2025 else 8)
+    profile = replace(_edition_profile(monkeypatch, EditionStandingsFormat(
+        2025, "regular_season", 4, 6, "2025-01-01T00:00:00+00:00", "calendar",
+    )), regular_season_cancellations=((2025, SEASON_START.isoformat(), 2),))
     fake_db = _FakeDb([first, second])
     monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
 
-    assert se.read_season_completion_ratio(profile=profile, season_year=2025, competition_id=174,
-                                           cutoff=cutoff) == pytest.approx(2 / (4 * 6 - 4))
-    assert len(fake_db.execute_calls) == 1
+    progress = se.read_season_progress(profile=profile, season_year=2025, competition_id=174, cutoff=cutoff)
+    # The edition's four clubs and six games, never the ten-club reference edition.
+    assert progress.ratio == pytest.approx(2 / (4 * 6 - 4))
+    assert progress.standings_format.number_of_teams == 4
+    unknown = se.read_season_progress(profile=profile, season_year=2024, competition_id=174, cutoff=cutoff)
+    assert (unknown.ratio, unknown.reason) == (None, "EDITION_PHASE_FORMAT_UNCONFIGURED")
+    assert len(fake_db.execute_calls) == 2
     query, params = fake_db.execute_calls[0]
     assert "v.round = 'regular_season'" in query
     assert params == {"season_year": 2025, "competition_id": 174, "cutoff_dt": cutoff}

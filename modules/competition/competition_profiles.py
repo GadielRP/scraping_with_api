@@ -785,6 +785,11 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Saudi Pro League: AFC qualification and domestic relegation.
     competition_ids.SAUDI_PRO_LEAGUE: CompetitionRules(
         standings_reference_year=2026,
+        # 306 matches over 34 rounds: https://www.arabnews.com/sport/saudi-pro-league-releases-2025-26-season-fixtures-2611677
+        edition_standings_formats=(
+            EditionStandingsFormat(2025, "regular_season", 18, 34, "2025-08-12T00:00:00+00:00",
+                                   "https://www.spl.com.sa/en/news/755991/save-the-dates-2025-26-rsl-fixtures-announced"),
+        ),
         reference_season="2026/27",
         competitive_values=AFC_VALUES,
         number_of_teams=18,

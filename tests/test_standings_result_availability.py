@@ -12,6 +12,7 @@ import pytest
 
 from modules.standings import calculator as se
 from modules.competition import competition_ids
+from modules.competition.competitive_rules import EditionStandingsFormat
 from modules.standings.telegram_report import format_completion_ratio, format_season_standings_title, format_standings_table_for_telegram
 from tests.test_standings_timeline import SEASON_ID, _FakeDb
 
@@ -146,9 +147,13 @@ def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season()
     game = {"home_team": home, "away_team": away, "home_score": 3, "away_score": 0, "season_year": 2026}
     effective = datetime(2026, 9, 27, 22, 11, tzinfo=timezone.utc)
 
-    before = se._finalize_standings_snapshot(stats, profile, [game], as_of=effective - timedelta(seconds=1))
-    after = se._finalize_standings_snapshot(stats, profile, [game], as_of=effective)
-    other = se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=2025)], as_of=effective)
+    def snapshot(season_year, as_of):
+        progress = se._cut_progress(profile, season_year, as_of, stats)
+        return se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=season_year)], progress)
+
+    before = snapshot(2026, effective - timedelta(seconds=1))
+    after = snapshot(2026, effective)
+    other = snapshot(2025, effective)
 
     assert before[home]["standings_policy"] == other[home]["standings_policy"] == "in_season"
     assert after[home]["season_completion_ratio"] == 1.0
@@ -157,15 +162,20 @@ def test_mlb_counts_an_official_cancellation_only_when_known_and_in_its_season()
 
 
 def test_completion_uses_the_length_of_the_season_edition():
-    profile = replace(se.get_competition_profile(competition_ids.NHL), number_of_teams=2,
-                      total_regular_season_games=2, regular_season_games_by_year=((2025, 1),))
+    profile = replace(se.get_competition_profile(competition_ids.NHL), number_of_teams=2, total_regular_season_games=2,
+                      edition_standings_formats=(EditionStandingsFormat(2025, "regular_season", 2, 1,
+                                                                        "2025-07-17T00:00:00+00:00", "calendar"),))
     home, away = "Boston Bruins", "Buffalo Sabres"
     stats = {team: se._create_team_stats("Eastern") for team in (home, away)}
     se._apply_game_result(stats, home, away, 3, 2, "1", "OT")
-    game = {"home_team": home, "away_team": away, "home_score": 3, "away_score": 2, "season_year": 2025}
+    game = {"home_team": home, "away_team": away, "home_score": 3, "away_score": 2}
+    as_of = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
-    previous = se._finalize_standings_snapshot(stats, profile, [game])
-    current = se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=2026)])
+    previous, current = (
+        se._finalize_standings_snapshot(stats, profile, [dict(game, season_year=year)],
+                                        se._cut_progress(profile, year, as_of, stats))
+        for year in (2025, 2026)
+    )
 
     assert (previous[home]["season_completion_ratio"], previous[home]["standings_policy"]) == (1.0, "closing_projection")
     assert current[home]["season_completion_ratio"] == 0.5

@@ -29,7 +29,8 @@ from modules.standings.telegram_report import (
     format_standings_table_for_telegram,
 )
 from infrastructure.network.telegram import send_telegram_message
-from modules.standings.calculator import HistoricalSeasonProgress, standings_calculator
+from modules.standings.calculator import standings_calculator
+from modules.standings.season_progress import SeasonProgress
 
 logger = logging.getLogger(__name__)
 _MAX_RECENT_GLOBAL_DEBUG_TABLES = 256
@@ -175,7 +176,7 @@ class HistoricalFormService:
         team_name: str,
         standings_by_cutoff: Dict[float, Dict[str, Dict]],
         standings_method: str,
-        progress: HistoricalSeasonProgress | None = None,
+        progress: SeasonProgress | None = None,
     ) -> Dict:
         """Transform one DB row into the canonical form-result dict."""
         is_team_home = row.home_team == team_name
@@ -224,14 +225,11 @@ class HistoricalFormService:
             "team_result": team_result,
             "startTimestamp": int(game_timestamp),
             "standings_as_of_timestamp": game_timestamp,
-            # Progress is league-wide and can be known before either participant appears.
-            "season_completion_ratio": (
-                progress.ratio if progress is not None else next(iter(standings.values()), {}).get("season_completion_ratio")
-            ),
+            # Progress is league-wide and can be known before either participant appears. It is the
+            # same resolution that ranked this snapshot; without it the cut has no standings either.
+            "season_completion_ratio": progress.ratio if progress is not None else None,
             "season_completion_reason": progress.reason if progress is not None else None,
-            "historical_standings_format": (
-                asdict(progress.standings_format) if progress is not None and progress.standings_format is not None else None
-            ),
+            "historical_standings_format": asdict(progress.standings_format) if progress is not None else None,
             # League-wide positions: opponent strength is not read within a conference or zone.
             "opponent_ranking": opponent_standing.get("league_position"),
             "own_ranking": team_standing.get("league_position"),
@@ -355,7 +353,7 @@ class HistoricalFormService:
 
             # Single-pass standings walk: one league fetch covers every game
             # cutoff, instead of one league-wide recompute per game.
-            progress_by_cutoff: dict[float, HistoricalSeasonProgress] = {}
+            progress_by_cutoff: dict[float, SeasonProgress] = {}
             standings_by_cutoff = self.standings_calculator.calculate_standings_timeline(
                 season_id,
                 [

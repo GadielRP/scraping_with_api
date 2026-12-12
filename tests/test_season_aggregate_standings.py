@@ -167,14 +167,15 @@ def test_argentina_annual_fair_play_uses_both_editions_and_fewer_reds(season_dat
 def test_clausura_timeline_carries_apertura_cards_without_its_results(season_data, monkeypatch):
     session, _, season_year, cutoff = season_data
     _add_cards(session, 1, (2, 1, 1), (0, 0, 0))
-    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), number_of_teams=2, total_regular_season_games=1)
+    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), number_of_teams=2, total_regular_season_games=1,
+                      standings_reference_year=season_year)
     apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), total_regular_season_games=1)
     monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda _: profile)
     monkeypatch.setattr(calculator, "get_competition_profile", lambda _: apertura)
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(session))
     match_time = cutoff - timedelta(days=181)
     record = {
-        "event_id": 2, "startTimestamp": int(match_time.timestamp()),
+        "event_id": 2, "season_year": season_year, "startTimestamp": int(match_time.timestamp()),
         "starts_at": match_time, "available_at": match_time,
         "home_team": "Boca Juniors", "away_team": "Vélez Sarsfield",
         "home_score": 1, "away_score": 1, "winner": "X", "game_total": 2,
