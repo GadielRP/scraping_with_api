@@ -99,6 +99,21 @@ def sync_season_groups(
     return success
 
 
+def sync_all_pending_groups(fetch_tables: Callable[[int, int], list[dict] | None], *, apply: bool) -> bool:
+    """Backfill historical events after a migration or restore without replacing existing draws."""
+    with db_manager.SessionLocal() as session:
+        editions = read_group_editions(session, tuple(GROUP_COMPETITIONS.values()), None, pending_only=True)
+    pending = {(e.identity.source_unique_tournament_id, e.season_id) for e in editions
+               if get_competition_profile(e.identity, e.year).grouping_method != GroupingMethod.LEAGUE_WIDE}
+    logger.info("Pending provider seasons: %s", len(pending))
+    success = True
+    for family, season_id in sorted(pending):
+        # A previous request may already have published a linked season (NBA Cup).
+        if not sync_season_groups(fetch_tables, family, season_id, pending_only=True, apply=apply):
+            success = False
+    return success
+
+
 def sync_pending_groups(client, unique_tournament_id: int, season_id: int) -> None:
     """Draw availability must not invalidate already committed events."""
     try:

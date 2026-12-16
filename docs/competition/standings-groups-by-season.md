@@ -61,17 +61,27 @@ La AHL conserva los tamaños y cupos de cada edición. En [2025/26](https://thea
 
 ## Operación
 
-Aplicar la migración antes de iniciar los procesos de ingesta. El comando de mantenimiento comprueba los cambios en modo de solo lectura por defecto. Añadir `--apply` para publicar.
+Docker Compose ejecuta `sync-groups` después de Alembic y antes de iniciar la aplicación. Ver el [procedimiento de despliegue y reintento](../operations/database_migration_deployment.md).
+
+Fuera de Compose, después de restaurar una copia o migrar una base con partidos históricos, comprobar las asignaciones pendientes. Alembic crea la estructura y el comando de mantenimiento obtiene los grupos del proveedor. La primera comprobación es de solo lectura. La última debe indicar cero temporadas pendientes.
 
 ```powershell
 python -m alembic upgrade head
+python -m scripts.maintenance.sofascore.sync_season_groups --all-pending
+python -m scripts.maintenance.sofascore.sync_season_groups --all-pending --apply
+python -m scripts.maintenance.sofascore.sync_season_groups --all-pending
+```
+
+Para cargar una temporada específica, usar sus dos IDs de SofaScore.
+
+```powershell
 python -m scripts.maintenance.sofascore.sync_season_groups 70268 155 --apply
 python -m scripts.maintenance.sofascore.sync_season_groups 77826 155 --apply
 python -m scripts.maintenance.sofascore.sync_season_groups 87913 155 --apply
 python -m scripts.maintenance.sofascore.sync_season_groups 100772 132 --apply
 ```
 
-En bases que ya contienen partidos, ejecutar la sincronización por temporada histórica con los dos IDs de SofaScore. En la NBA basta con el ID de la fase regular para cada año si los partidos de la Copa ya están cargados. Comprobar primero sin `--apply`. Una respuesta válida debe cubrir a todos los equipos observados. Las divisiones tienen que cubrir exactamente el mismo conjunto de participantes que las conferencias o ligas, y cada división debe estar contenida en una sola de ellas.
+En la NBA basta con el ID de la fase regular para cada año si los partidos de la Copa ya están cargados. Comprobar primero sin `--apply`. Una respuesta válida debe cubrir a todos los equipos observados. Las divisiones tienen que cubrir exactamente el mismo conjunto de participantes que las conferencias o ligas, y cada división debe estar contenida en una sola de ellas.
 
 Para importar una muestra, obtenerla con `python -m scripts.development.sofascore.get_standings 87913 155 --save-debug` y pasar la ruta resultante mediante `--input`. Para corregir una composición ya publicada, revisar las diferencias con esa misma muestra y `--tournament-id`. Solo después usar `--apply --replace` junto con el torneo elegido. El proceso de pre-start vacía su caché en cada ejecución.
 

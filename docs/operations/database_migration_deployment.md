@@ -1,7 +1,17 @@
 # Despliegue de migraciones y permisos de PostgreSQL
 
 `docker compose up -d --build` ejecuta `alembic upgrade head` en el servicio
-`migrate` antes de arrancar `app`. El proceso de la aplicación verifica que
+`migrate`. Después, `sync-groups` usa el rol de aplicación para publicar las
+asignaciones pendientes de temporadas con eventos. Solo consulta SofaScore
+si faltan grupos. Si no puede validar todas las asignaciones, Compose detiene
+el arranque de `app`. Revisar `docker compose logs sync-groups`, corregir la
+causa y repetir `docker compose up -d`. Se conservan los grupos ya publicados.
+
+Fuera de Compose, después de restaurar una copia y ejecutar `alembic upgrade head`,
+ejecutar `python -m scripts.maintenance.sofascore.sync_season_groups --all-pending --apply`.
+La [guía de grupos](../competition/standings-groups-by-season.md) explica cómo usar capturas.
+
+El proceso de la aplicación verifica que
 `alembic_version` coincida con los scripts incluidos en la imagen y no crea
 tablas ni vistas en PostgreSQL. Si la revisión esperada no se puede resolver,
 el arranque falla.

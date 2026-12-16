@@ -57,21 +57,24 @@ class GroupEdition:
 
 
 def read_group_editions(
-    session: Session, identities: tuple[CompetitionIdentity, ...], season_id: int, *, pending_only: bool,
+    session: Session, identities: tuple[CompetitionIdentity, ...], season_id: int | None, *, pending_only: bool,
 ) -> list[GroupEdition]:
     """Only editions with local regular-season events can receive a draw."""
     ids = CompetitionRepository.get_local_ids_for_identities(session, identities)
-    query = select(Competition.competition_id, Competition.source_tournament_id, Season.year).select_from(
+    query = select(Competition.competition_id, Competition.source_unique_tournament_id,
+                   Competition.source_tournament_id, Season.id, Season.year).select_from(
         Event
     ).join(Competition, Competition.competition_id == Event.competition_id).join(
         Season, Season.id == Event.season_id,
-    ).where(Event.competition_id.in_(ids), Event.season_id == season_id, Event.round == "regular_season")
+    ).where(Event.competition_id.in_(ids), Event.round == "regular_season")
+    if season_id is not None:
+        query = query.where(Event.season_id == season_id)
     if pending_only:
         published = select(SeasonGroupMembership.participant_id).where(
             SeasonGroupMembership.competition_id == Competition.competition_id,
-            SeasonGroupMembership.season_id == season_id,
+            SeasonGroupMembership.season_id == Season.id,
         ).exists()
         query = query.where(~published)
-    by_tournament = {identity.source_tournament_id: identity for identity in identities}
-    return [GroupEdition(local_id, season_id, year, by_tournament[tournament_id])
-            for local_id, tournament_id, year in session.execute(query.distinct())]
+    by_tournament = {(i.source_unique_tournament_id, i.source_tournament_id): i for i in identities}
+    return [GroupEdition(local_id, sid, year, by_tournament[family, tournament_id])
+            for local_id, family, tournament_id, sid, year in session.execute(query.distinct())]

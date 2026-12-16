@@ -71,7 +71,12 @@ def test_draws_are_keyed_by_competition_season_and_participant(database):
         _table(143625, "Apertura, Group A", second),
         _table(143625, "Promedios 2026", range(1, 31)),
     ]
-    group_sync.sync_pending_groups(client, 155, 87913)
+    # Backfill skips the published 2025 draw and fetches both 2026 phases together.
+    assert group_sync.sync_all_pending_groups(client.get_standings_response, apply=False)
+    assert len(_draws(database)) == 30
+    client.get_standings_response.reset_mock()
+    assert group_sync.sync_all_pending_groups(client.get_standings_response, apply=True)
+    assert group_sync.sync_all_pending_groups(client.get_standings_response, apply=True)
     group_sync.sync_pending_groups(client, 155, 87913)
     client.get_standings_response.assert_called_once_with(87913, 155)
     saved = _draws(database)

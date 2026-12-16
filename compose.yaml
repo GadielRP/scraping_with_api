@@ -48,6 +48,19 @@ services:
         condition: service_healthy
     command: [ "alembic", "upgrade", "head" ]
 
+  sync-groups:
+    image: sofascore-app:latest
+    pull_policy: never
+    restart: "no"
+    env_file:
+      - ${APP_ENV_FILE:-.env}
+    environment:
+      DATABASE_URL: ${APP_DATABASE_URL:?APP_DATABASE_URL must use a PostgreSQL role without DDL privileges}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: [ "python", "-m", "scripts.maintenance.sofascore.sync_season_groups", "--all-pending", "--apply" ]
+
   app:
     container_name: sofascore-app
     build:
@@ -75,7 +88,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      migrate:
+      sync-groups:
         condition: service_completed_successfully
 
     volumes:
