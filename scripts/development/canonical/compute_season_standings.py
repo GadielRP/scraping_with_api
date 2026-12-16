@@ -43,7 +43,7 @@ from infrastructure.network.telegram import send_telegram_message
 from modules.standings.season_aggregate import calculate_season_aggregate_standings
 from modules.standings.calculator import standings_calculator
 from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
-from modules.competition.rule_terms import RankingMetric
+from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingMetric
 from modules.pillars.context import EventIdentity, build_competition_context
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import resolve_p1_competition_context
 from modules.pillars.pillar_1_team_structure.qualification_preparation import prepare_qualification
@@ -101,7 +101,7 @@ def main():
             parser.error(f"Specify exactly one competition. Matches: {matches or 'none'}")
         competition = competitions[0]
         season_year = arguments.season_year
-        profile = get_competition_profile_for_local_id(competition.competition_id)
+        profile = get_competition_profile_for_local_id(competition.competition_id, season_year)
         if profile is None:
             parser.error(f"No sporting profile for competition_id={competition.competition_id}")
         # Year 3000 is also representable by Windows' Unix timestamp conversion.
@@ -138,6 +138,15 @@ def main():
             if not result["standings"]:
                 parser.error(_no_results_message(session, competition, season_year))
             fair_play_standings = result["standings"]
+            if profile.grouping_method == GroupingMethod.SEASON_GROUPS and any(
+                row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP for row in fair_play_standings.values()
+            ):
+                missing = [name for name, row in fair_play_standings.items() if row.get("group") == "UNKNOWN"]
+                parser.error(
+                    f"Incomplete season groups for competition={competition.competition_id} "
+                    f"season_ids={result['season_ids']}: {', '.join(missing)}. "
+                    "Run scripts.maintenance.sofascore.sync_season_groups before computing zone standings."
+                )
             streak = SimpleNamespace(
                 current_standings=result["standings"], league_totals_context=result.get("league_totals_context"),
             )

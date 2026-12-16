@@ -21,6 +21,7 @@ event_source_mappings.source_event_id for source='sofascore'.
 """
 
 from modules.sofascore import api_client
+from modules.standings.group_sync import sync_pending_groups
 from modules.sofascore.event_identity import resolve_sofascore_event_identity
 from modules.sofascore.odds_fetcher import SofaScoreOddsFetcher
 from infrastructure.persistence.repositories import (
@@ -606,6 +607,7 @@ def process_season(tournament_id: int, season_id: int, fetch_odds: bool = True, 
             sorted(canceled_event_ids_to_delete),
         )
 
+    sync_pending_groups(api_client, tournament_id, season_id)
     logger.info("=" * 80)
     logger.info(f"Season Processing Complete! (Tournament: {tournament_id}, Season: {season_id})")
     logger.info("requested_season_id: %s", season_id)

@@ -262,7 +262,7 @@ class GroupingMethod(StrEnum):
     NHL_DIVISION = "nhl_division"
     MLS_CONFERENCE = "mls_conference"
     AHL_DIVISION = "ahl_division"
-    ARGENTINA_ZONES = "argentina_zones"
+    SEASON_GROUPS = "season_groups"
 
 
 class BerthResolution(StrEnum):

@@ -285,6 +285,15 @@ class Season(Base):
     # Relationships
     events = relationship("Event", back_populates="season")
 
+class SeasonGroupMembership(Base):
+    __tablename__ = "competition_season_group_memberships"
+
+    competition_id = Column(Integer, ForeignKey("competitions.competition_id"), primary_key=True)
+    season_id = Column(Integer, ForeignKey("seasons.id"), primary_key=True)
+    participant_id = Column(Integer, ForeignKey("participants.participant_id"), primary_key=True)
+    group_name = Column(Text, nullable=False)
+
+
 class Result(Base):
     __tablename__ = 'results'
     

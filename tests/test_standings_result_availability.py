@@ -15,7 +15,7 @@ from modules.competition import competition_ids
 from modules.competition.competitive_rules import EditionStandingsFormat
 from tests.competition_fixtures import with_edition
 from modules.standings.telegram_report import format_completion_ratio, format_season_standings_title, format_standings_table_for_telegram
-from tests.test_standings_timeline import SEASON_ID, _FakeDb
+from tests.test_standings_timeline import SEASON_ID, _FakeDb, local_profiles
 
 CUTOFF = datetime(2026, 5, 19, 19, 15, tzinfo=timezone.utc)
 COMPETITION_ID = 174

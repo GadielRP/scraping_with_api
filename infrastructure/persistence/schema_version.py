@@ -45,6 +45,7 @@ def verify_schema_at_head(engine: Engine) -> bool:
             return False
 
         required_columns = {
+            "competition_season_group_memberships": {"competition_id", "season_id", "participant_id", "group_name"},
             "disciplinary_incidents_totals": {"event_source_mapping_id", "type", "side", "count",
                                              "endpoint", "created_at", "updated_at"},
             "disciplinary_incidents": {"id", "event_source_mapping_id", "type", "origin",

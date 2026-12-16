@@ -602,7 +602,7 @@ def get_team_last_results_by_id(
     """
     # Profiles select the database history route; tracking is enforced by the caller.
     season_id_int = int(season_id) if season_id is not None else None
-    profile = get_competition_profile(competition_id) if season_id_int is not None else None
+    profile = get_competition_profile(competition_id, season_year, season_id_int) if season_id_int is not None else None
     if profile is not None:
         standings_method = profile.standings.name
         grouping_method = profile.grouping_method

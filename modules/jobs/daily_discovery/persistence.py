@@ -6,6 +6,7 @@ import logging
 
 from infrastructure.persistence.repositories import EventRepository
 from modules.jobs.discovery.filters import SofascoreEventAdmission, sofascore_start_time_filter_reason
+from modules.standings.group_sync import GROUP_COMPETITIONS
 from shared.execution_context import WorkDeferred, check_execution_budget
 from shared.temporal import utc_now
 
@@ -20,6 +21,7 @@ class DailyWriteSummary:
     blocked_by_discard_memory: int = 0
     failed: int = 0
     filter_reasons: Counter[str] = field(default_factory=Counter)
+    group_seasons: set[tuple[int, int]] = field(default_factory=set)
 
     @property
     def filtered(self) -> int:
@@ -74,6 +76,13 @@ def persist_daily_events(client, events: list[SofascoreEventAdmission], run_stor
     if not normalized:
         return summary
     result = EventRepository.batch_upsert_events(normalized)
+    for data in normalized:
+        ref = data.get("competition_ref") or {}
+        family, tournament = ref.get("source_unique_tournament_id"), ref.get("source_tournament_id")
+        if (family, tournament) in GROUP_COMPETITIONS:
+            event = result.events.get(str(data["event"]["id"]))
+            if event and event.season_id and event.round == "regular_season":
+                summary.group_seasons.add((family, event.season_id))
     if run_store is not None:
         run_store.record_mapping(result.events)
     summary.persisted = len(result.events)

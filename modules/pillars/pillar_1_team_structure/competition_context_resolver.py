@@ -74,7 +74,7 @@ def resolve_p1_competition_context(
             competition_context.source_unique_tournament_id,
             competition_context.source_tournament_id,
         )
-    rules = get_competition_profile(identity)
+    rules = get_competition_profile(identity, event_identity.season_year)
     bound = bind_competition_rules(event_identity, competition_context, rules)
     if rules is None:
         if identity is not None:

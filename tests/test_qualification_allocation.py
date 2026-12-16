@@ -439,7 +439,7 @@ def test_debug_berth_report_shows_progress_of_the_allocation_table(monkeypatch, 
     monkeypatch.setattr(telegram_report, "debug_standings_enabled", lambda: True)
     monkeypatch.setattr(telegram_report, "send_telegram_message", lambda message, chat: messages.append(message))
     profile = COMPETITION_PROFILES[ids.ARGENTINA_CLAUSURA if annual else ids.BRASILEIRAO]
-    table = tuple(SimpleNamespace(games_played=16) for _ in range(30)) if annual else None
+    table = tuple(SimpleNamespace(games_played=15) for _ in range(30)) if annual else None
     telegram_report.send_berth_allocation_debug(
         BerthAllocation(2027, (), table=table), "Liga", profile=profile,
         current_standings={"Club": {"season_completion_ratio": 1.0}},
@@ -706,7 +706,7 @@ def test_participant_identity_survives_standings_calculation():
               "home_score": 1, "away_score": 0, "winner": "1", "game_total": 1,
               "home_participant_identity": asdict(identity(1)), "away_participant_identity": asdict(identity(2))}
     stats = {}
-    _register_match_record(record, stats, BASE, 999, set())
+    _register_match_record(record, stats, BASE, 999)
     progress = _cut_progress(BASE, None, datetime(2027, 1, 1, tzinfo=timezone.utc), stats)
     standings = _finalize_standings_snapshot(stats, BASE, [record], progress)
     assert standings["Club 1"]["participant_identity"] == asdict(identity(1))

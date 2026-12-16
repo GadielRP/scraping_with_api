@@ -133,10 +133,18 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
             # aggregate still feeds relegation and the report.
             table = annual.standings
             standings = annual_table_rows(table)
+            membership_complete = (
+                len(table) == shared_table.number_of_teams and annual.season_completion_ratio == 1.0
+            )
             relegation, roster, eligibility_unconfirmed, records = _aggregate_inputs(session, profile, annual)
             relegated = frozenset(relegation.participants)
         else:
             standings = table_rows(current_standings)
+            membership_complete = (
+                competition.current_season_format is not None
+                and len(standings or ()) == competition.current_season_format.number_of_teams
+                and _season_completion_ratio(streak) == 1.0
+            )
             ranking_scopes = {
                 rule.rank_selection.ranking_scope for rule in rules.table_berths
                 if rule.rank_selection is not None and rule.rank_selection.ranking_scope != RankingScope.GLOBAL
@@ -183,11 +191,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         excluded_participants=relegated,
         next_season_roster=roster,
         eligibility_unconfirmed=eligibility_unconfirmed,
-        table_membership_complete=(
-            shared_table is None and competition.current_season_format is not None
-            and len(standings) == competition.current_season_format.number_of_teams
-            and _season_completion_ratio(streak) == 1.0
-        ),
+        table_membership_complete=membership_complete,
     )
     allocation = replace(outcome, table=table, multiseason_records=records, berths=(*outcome.berths, *phases))
     logger.info(

@@ -32,8 +32,8 @@ IDENTITIES = {
 }
 
 
-def profile(identity_or_local_fixture_id):
-    return get_competition_profile(IDENTITIES.get(identity_or_local_fixture_id, identity_or_local_fixture_id))
+def profile(identity_or_local_fixture_id, season_year=None, season_id=None):
+    return get_competition_profile(IDENTITIES.get(identity_or_local_fixture_id, identity_or_local_fixture_id), season_year)
 
 
 def with_identity(context, local_fixture_id):

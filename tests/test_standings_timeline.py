@@ -25,9 +25,18 @@ from modules.alerts.matchup_streak_analysis.historical_form_service import (
     HistoricalFormService,
 )
 from modules.pillars.pillar_1_team_structure.module_7 import opponent_expectation_engine as m7
+from tests.competition_fixtures import profile as fixture_profile
 
 SEASON_ID = 90210
 SEASON_START = datetime(2026, 4, 1, 19, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def local_profiles(monkeypatch):
+    """Resolve the fake calendar's local IDs without consulting the developer's database."""
+    monkeypatch.setattr(se, "get_competition_profile_for_local_id", fixture_profile)
+    service = importlib.import_module("modules.alerts.matchup_streak_analysis.historical_form_service")
+    monkeypatch.setattr(service, "get_competition_profile", fixture_profile)
 
 
 class _FakeDb:
@@ -153,7 +162,7 @@ def test_timeline_reports_incompatible_progress_for_a_different_edition(monkeypa
     monkeypatch.setattr(se.db_manager, "get_session", fake_db.get_session)
     base = se.get_competition_profile_for_local_id(174)
     profile = replace(base, edition_standings_formats=(EditionStandingsFormat(season_year, "regular_season", teams, 4),))
-    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda _: profile)
+    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda *_: profile)
     cutoff = (SEASON_START + timedelta(days=3)).timestamp()
     progress = {}
     snapshot = se.HistoricalStandingsCalculator().calculate_standings_timeline(
@@ -168,7 +177,7 @@ def _edition_profile(monkeypatch, *editions):
     """A 10-club reference edition (2026) and the declared formats of other editions and phases."""
     base = se.get_competition_profile_for_local_id(174)
     profile = replace(base, edition_standings_formats=(EditionStandingsFormat(2026, "regular_season", 10, 4), *editions))
-    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda _: profile)
+    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda *_: profile)
     return profile
 
 
@@ -242,7 +251,7 @@ def _closing_threshold_rows():
 def _patch_profile_size(monkeypatch, games_per_team):
     base = se.get_competition_profile_for_local_id(174)
     sized = replace(base, edition_standings_formats=(EditionStandingsFormat(2026, "regular_season", 4, games_per_team),))
-    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda competition_id: sized)
+    monkeypatch.setattr(se, "get_competition_profile_for_local_id", lambda *_: sized)
 
 
 def test_timeline_selects_policy_per_cutoff_and_matches_individual_bundles(monkeypatch):
@@ -594,7 +603,7 @@ def test_form_confirms_opponent_opener_and_m7_preserves_other_missing_rank_error
 
     monkeypatch.setattr(se.db_manager, "get_session", lambda: Session(engine))
     form_service = importlib.import_module("modules.alerts.matchup_streak_analysis.historical_form_service")
-    monkeypatch.setattr(form_service, "get_competition_profile", lambda _: SimpleNamespace(
+    monkeypatch.setattr(form_service, "get_competition_profile", lambda *_: SimpleNamespace(
         standings=SimpleNamespace(name="NBA"), grouping_method=None,
     ))
     results, _ = service.get_team_form_from_db("Warriors", 2, "Basketball", competition_id=174,

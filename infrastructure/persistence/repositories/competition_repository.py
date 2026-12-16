@@ -4,7 +4,7 @@ from sqlalchemy import tuple_
 from modules.competition.competition_identity import CompetitionIdentity
 from sqlalchemy.orm import Session
 
-from infrastructure.persistence.models import Competition
+from infrastructure.persistence.models import Competition, Season
 
 
 class CompetitionRepository:
@@ -67,7 +67,9 @@ class CompetitionRepository:
         }
 
 
-def get_competition_profile_for_local_id(competition_id: int | None):
+def get_competition_profile_for_local_id(
+    competition_id: int | None, season_year: int | None = None, season_id: int | None = None,
+):
     """Resolve a database foreign key before consulting portable sporting rules."""
     if competition_id is None:
         return None
@@ -76,4 +78,6 @@ def get_competition_profile_for_local_id(competition_id: int | None):
 
     with db_manager.SessionLocal() as session:
         identity = CompetitionRepository.get_identity_for_local_id(session, competition_id)
-    return get_competition_profile(identity)
+        if season_year is None and season_id is not None:
+            season_year = session.query(Season.year).filter(Season.id == season_id).scalar()
+    return get_competition_profile(identity, season_year)

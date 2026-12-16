@@ -9,7 +9,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import repeat
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import select, text
 
@@ -152,33 +152,41 @@ def _apply_game_result(
             won["regulation_wins"] += 1
 
 
+def _register_team(team_stats, record, side, method, season_id):
+    """Keep a contradictory or missing draw unresolved for the remainder of the cut."""
+    name = record[f"{side}_team"]
+    stats = team_stats.get(name)
+    seasonal = method == GroupingMethod.SEASON_GROUPS
+    if stats is not None and (not seasonal or stats["group"] == "UNKNOWN"):
+        return
+    group = record.get(f"{side}_group") if seasonal else get_team_group(name, method)
+    if stats is not None and stats["group"] == group:
+        return
+    if method != GroupingMethod.LEAGUE_WIDE and (not group or stats is not None):
+        logger.warning(
+            "Standings group mapping %s for season %s team '%s' competition=%s participant=%s",
+            "conflicting" if group else "missing", record.get("season_id") or season_id, name,
+            record.get("competition_id"), record.get(f"{side}_participant_identity"),
+        )
+        group = "UNKNOWN"
+    if stats is None:
+        team_stats[name] = _create_team_stats(group)
+    else:
+        stats["group"] = group
+
+
 def _register_match_record(
     record: Dict[str, Any],
     team_stats: Dict[str, Dict[str, object]],
     profile: CompetitionRules,
     season_id: Optional[int],
-    warned_unknown_group_teams: Set[str],
 ) -> None:
     """Ensure both teams exist in team_stats and apply one match result."""
     home_team = record["home_team"]
     away_team = record["away_team"]
 
-    for team in (home_team, away_team):
-        if team not in team_stats:
-            group = None
-            if profile.grouping_method != GroupingMethod.LEAGUE_WIDE:
-                group = get_team_group(team, profile.grouping_method)
-                if not group:
-                    if team not in warned_unknown_group_teams:
-                        logger.warning(
-                            "Standings group mapping missing for season %s team '%s'; keeping in UNKNOWN group",
-                            season_id,
-                            team,
-                        )
-                        warned_unknown_group_teams.add(team)
-                    group = "UNKNOWN"
-
-            team_stats[team] = _create_team_stats(group)
+    for side in ("home", "away"):
+        _register_team(team_stats, record, side, profile.grouping_method, season_id)
 
     _apply_game_result(
         team_stats=team_stats,
@@ -197,6 +205,8 @@ def _register_match_record(
             if "participant_identity" not in stats:
                 stats["participant_identity"] = identity
             elif stats["participant_identity"] != identity:
+                if profile.grouping_method == GroupingMethod.SEASON_GROUPS:
+                    raise ValueError(f"Conflicting participant IDs for {team} in season {record['season_id']}")
                 stats["participant_identity"] = None
         for stat, _ in FOOTBALL_CARD_STATS:
             key = f"{side}_{stat}"
@@ -314,6 +324,7 @@ def build_standings_snapshot(
             group_name = None if profile.grouping_method == GroupingMethod.LEAGUE_WIDE else stats.get("group") or "UNKNOWN"
         grouped_teams.setdefault(group_name, []).append((team_name, stats))
 
+    incomplete_draw = profile.grouping_method == GroupingMethod.SEASON_GROUPS and "UNKNOWN" in grouped_teams
     # Division and pooled (global) cuts rank plainly: they choose the leaders and the remaining seeds.
     seeded = profile.division_seeded_table and ranking_scope not in (RankingScope.DIVISION, RankingScope.GLOBAL)
     rank = rank_division_seeded if seeded else rank_standings
@@ -325,7 +336,10 @@ def build_standings_snapshot(
         for team_name, stats in sorted_teams:
             pos_meta = positions[team_name]
             pos_meta.update(season_completion_ratio=season_completion_ratio, standings_policy=standings_policy)
-            if group_name == "UNKNOWN":
+            if incomplete_draw:
+                pos_meta.update(position=None, ranking_order=None, ranking_status=RankingStatus.UNRESOLVED,
+                                ranking_reason=RankingIssue.MISSING_GROUP_MEMBERSHIP)
+            elif group_name == "UNKNOWN":
                 pos_meta.update(position=None, ranking_status=RankingStatus.UNRESOLVED, ranking_reason=RankingIssue.MISSING_GROUP_MEMBERSHIP)
             standings[team_name] = _build_team_standing_payload(stats, pos_meta, profile, group_name)
 
@@ -485,6 +499,8 @@ def _match_record_from_row(row, regulation_scores_only: bool) -> Dict[str, Any]:
         "result_subtype": normalize_result_subtype(getattr(row, "result_subtype", None), winner),
         "game_total": home_score + away_score,
     }
+    if hasattr(row, "home_group"):
+        record.update(competition_id=row.competition_id, home_group=row.home_group, away_group=row.away_group)
     if regulation_scores_only:
         record["regulation_home_score"], record["regulation_away_score"] = _regulation_scores(
             getattr(row, "home_sets", None), getattr(row, "away_sets", None), home_score, away_score,
@@ -570,6 +586,18 @@ class HistoricalStandingsCalculator:
         # Period scores are read only where the rules compare regulation scores; LEFT JOIN keeps
         # the games that carry no periods.
         regulation_scores_only = profile.standings.regulation_scores_only
+        seasonal = profile.grouping_method == GroupingMethod.SEASON_GROUPS
+        group_columns = group_joins = ""
+        if seasonal:
+            group_columns = ", v.competition_id, hg.group_name AS home_group, ag.group_name AS away_group"
+            group_joins = """
+                LEFT JOIN competition_season_group_memberships hg
+                    ON hg.competition_id = v.competition_id AND hg.season_id = v.season_id
+                    AND hg.participant_id = e.home_participant_id
+                LEFT JOIN competition_season_group_memberships ag
+                    ON ag.competition_id = v.competition_id AND ag.season_id = v.season_id
+                    AND ag.participant_id = e.away_participant_id
+            """
         needs_matchday = any(RankingMetric.BALANCED_AWAY_GOALS in step.metrics
                              for step in profile.standings.closing_projection_criteria)
         query_sql = """
@@ -579,12 +607,14 @@ class HistoricalStandingsCalculator:
                 hp.source AS home_participant_source,
                 hp.source_participant_id AS home_source_participant_id,
                 ap.source AS away_participant_source,
-                ap.source_participant_id AS away_source_participant_id{regulation_columns}{matchday_column}
+                ap.source_participant_id AS away_source_participant_id{regulation_columns}{matchday_column}{group_columns}
             FROM season_events_with_results v
             JOIN events e ON e.id = v.event_id
             LEFT JOIN participants hp ON hp.participant_id = e.home_participant_id
-            LEFT JOIN participants ap ON ap.participant_id = e.away_participant_id{regulation_join}{matchday_join}
+            LEFT JOIN participants ap ON ap.participant_id = e.away_participant_id{regulation_join}{matchday_join}{group_joins}
         """.format(
+            group_columns=group_columns,
+            group_joins=group_joins,
             regulation_columns=", r.home_sets, r.away_sets" if regulation_scores_only else "",
             regulation_join=" LEFT JOIN results r ON r.event_id = v.event_id" if regulation_scores_only else "",
             matchday_column=", matchday.value AS matchday, matchday.received_at AS matchday_available_at" if needs_matchday else "",
@@ -632,9 +662,9 @@ class HistoricalStandingsCalculator:
         matches = self._fetch_match_records_before_cutoff(
             season_id, cutoff, unique_id, competition_id, season_year - 1, profile=profile,
         )
-        stats, warned = {}, set()
+        stats = {}
         for match in matches:
-            _register_match_record(match, stats, profile, season_id, warned)
+            _register_match_record(match, stats, profile, season_id)
         # Only a completed previous edition, measured against its own configured format, ranks the ties.
         progress = _cut_progress(profile, season_year - 1, from_unix_timestamp(cutoff), stats)
         if progress.ratio != 1.0:
@@ -692,7 +722,9 @@ class HistoricalStandingsCalculator:
             }
             if send_debug_standings:
                 logger.info(format_standings_table_for_telegram(bundle["standings"], "Current standings"))
-            self._cache[cache_key] = bundle
+            if not any(row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP
+                       for row in bundle["standings"].values()):
+                self._cache[cache_key] = bundle
             return bundle
         except Exception as exc:
             logger.error("Error computing standings for season %s: %s", season_id, exc)
@@ -751,7 +783,7 @@ class HistoricalStandingsCalculator:
         competition_id: Optional[int] = None,
         season_year: Optional[int] = None,
     ) -> Tuple[Dict[float, Dict[str, Dict]], Dict[float, SeasonProgress]]:
-        profile = get_competition_profile_for_local_id(competition_id)
+        profile = get_competition_profile_for_local_id(competition_id, season_year, season_id)
         if profile is None:
             raise ValueError(f"No competition profile configured for competition_id={competition_id}")
 
@@ -775,7 +807,6 @@ class HistoricalStandingsCalculator:
         snapshots: Dict[float, Dict[str, Dict]] = {}
         progress_by_cutoff: Dict[float, SeasonProgress] = {}
         team_stats: Dict[str, Dict[str, object]] = {}
-        warned_unknown_group_teams: Set[str] = set()
         applied = [False] * len(match_records)
         applied_count = 0
 
@@ -786,13 +817,7 @@ class HistoricalStandingsCalculator:
         for cutoff, carryover in zip(unique_cutoffs, carryovers):
             while applied_count < len(availability_order) and available[availability_order[applied_count]] < cutoff:
                 index = availability_order[applied_count]
-                _register_match_record(
-                    match_records[index],
-                    team_stats,
-                    profile,
-                    season_id,
-                    warned_unknown_group_teams,
-                )
+                _register_match_record(match_records[index], team_stats, profile, season_id)
                 applied[index] = True
                 applied_count += 1
 
@@ -820,7 +845,7 @@ class HistoricalStandingsCalculator:
         competition_id: Optional[int] = None,
         season_year: Optional[int] = None,
     ) -> Dict[str, Any]:
-        profile = get_competition_profile_for_local_id(competition_id)
+        profile = get_competition_profile_for_local_id(competition_id, season_year, season_id)
         if profile is None:
             raise ValueError(f"No competition profile configured for competition_id={competition_id}")
 
@@ -833,15 +858,8 @@ class HistoricalStandingsCalculator:
             profile=profile,
         )
         team_stats: Dict[str, Dict[str, object]] = {}
-        warned_unknown_group_teams: Set[str] = set()
         for row in match_records:
-            _register_match_record(
-                row,
-                team_stats,
-                profile,
-                season_id,
-                warned_unknown_group_teams,
-            )
+            _register_match_record(row, team_stats, profile, season_id)
 
         carryover = next(_fair_play_carryover_snapshots(profile, season_id, season_year, (cutoff_timestamp,)))
         previous_ranks = self._previous_season_ranks(

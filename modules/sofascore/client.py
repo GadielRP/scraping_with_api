@@ -789,7 +789,7 @@ class SofaScoreAPI:
     def get_winning_odds_response(self, event_id: int) -> Optional[Dict]:
         return get_winning_odds_response(self, event_id)
 
-    def get_standings_response(self, season_id: int, unique_tournament_id: int) -> Optional[Dict]:
+    def get_standings_response(self, season_id: int, unique_tournament_id: int) -> list[dict] | None:
         return get_standings_response(self, season_id, unique_tournament_id)
 
     def extract_events_from_high_value_streaks(

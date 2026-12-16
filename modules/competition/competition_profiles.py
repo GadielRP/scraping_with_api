@@ -351,6 +351,188 @@ def _postseason_values(playoffs, play_in=None, *, bye_round=None):
     return tuple(values)
 
 
+# LPF, 29 October 2026. The two tournaments still award separate playoff places.
+# https://www.ligaprofesional.ar/notas/institucional/2026/10/29/alternativa-superadora-anual/
+ARGENTINA_REFERENCE_SEASON = 2027
+_ARGENTINA_ZONES = {
+    # liga_profesional_de_argentina_apertura (Dos grupos de 15; 1-8 de cada grupo a octavos)
+    # Annual qualification and relegation are declared by the Clausura: the annual table needs both halves.
+    # AFA 2026 Primera División regulations, arts. 24 and 27–28.
+    competition_ids.ARGENTINA_APERTURA: CompetitionRules(
+        edition_standings_formats=(
+            EditionStandingsFormat(2025, "regular_season", 30, 16),
+            EditionStandingsFormat(2026, "regular_season", 30, 16),
+        ),
+        competitive_values=_postseason_values(competition_ids.ARGENTINA_APERTURA_PLAYOFFS),
+        scoring=FOOTBALL_SCORING,
+        objectives=(
+            create_phase_qualification_rule(
+                start=1,
+                end=8,
+                scope=RankingScope.GROUP,
+                group_size=15,
+                destination_phase=DestinationPhase.PLAYOFFS,
+                destination_round=CompetitionRound.ROUND_OF_16,
+                destination_competition_identity=competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
+            ),
+        ),
+        standings=standings_policies.ARGENTINA_ZONES,
+        grouping_method=GroupingMethod.SEASON_GROUPS,
+        note="Two groups of 15; first half of the season. The Clausura declares annual qualification and relegation.",
+    ),
+
+    # liga_profesional_de_argentina_clausura
+    competition_ids.ARGENTINA_CLAUSURA: CompetitionRules(
+        edition_standings_formats=(
+            EditionStandingsFormat(2025, "regular_season", 30, 16),
+            EditionStandingsFormat(2026, "regular_season", 30, 16),
+        ),
+        competitive_values=(*CONMEBOL_VALUES, *_postseason_values(competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS)),
+        scoring=FOOTBALL_SCORING,
+        objectives=(
+            create_phase_qualification_rule(
+                start=1,
+                end=8,
+                scope=RankingScope.GROUP,
+                group_size=15,
+                destination_phase=DestinationPhase.PLAYOFFS,
+                destination_round=CompetitionRound.ROUND_OF_16,
+                destination_competition_identity=competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS,
+            ),
+            create_division_retention_rule(
+                aggregation_scope=AggregationScope.MULTISEASON_RECORD,
+                selection_method=SelectionMethod.LOWEST_POINTS_AVERAGE,
+                places=1,
+                seasons=3,
+            ),
+            create_division_retention_rule(
+                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
+                selection_method=SelectionMethod.LOWEST_POINTS,
+                places=1,
+                note="Exclude the club relegated by average.",
+            ),
+            create_competition_qualification_rule(
+                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
+                selection_method=SelectionMethod.BEST_REMAINING,
+                places=2,
+                destination_phase=DestinationPhase.GROUP_STAGE,
+                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+            ),
+            create_competition_qualification_rule(
+                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
+                selection_method=SelectionMethod.BEST_REMAINING,
+                places=1,
+                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
+                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
+                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES_QUALIFICATION,
+            ),
+            create_competition_qualification_rule(
+                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
+                selection_method=SelectionMethod.BEST_REMAINING,
+                places=6,
+                destination_phase=DestinationPhase.GROUP_STAGE,
+                destination_competition_identity=competition_ids.CONMEBOL_SUDAMERICANA,
+            ),
+        ),
+        standings=standings_policies.ARGENTINA_ZONES,
+        grouping_method=GroupingMethod.SEASON_GROUPS,
+        note="Two groups of 15; annual table has 32 games per team. Relegation uses the annual table and the multiseason average.",
+        fair_play_carryover=competition_ids.ARGENTINA_APERTURA,
+        # Only the Clausura declares the qualification sources: the annual table needs the complete Apertura.
+        qualification_sources=QualificationSources(
+            shared_table=SeasonAggregateProfile(
+                number_of_teams=30,
+                sources=(
+                    SeasonAggregateSource(competition=competition_ids.ARGENTINA_APERTURA, games_per_team=16),
+                    SeasonAggregateSource(competition=competition_ids.ARGENTINA_CLAUSURA, games_per_team=16),
+                ),
+                scoring=FOOTBALL_SCORING,
+                standings=standings_policies.ARGENTINA_ANNUAL,
+                # The 2024 season was a single table of 28 clubs; only its regular season counts for the average.
+                earlier_formats=(
+                    SeasonFormat(
+                        season_year=2024,
+                        number_of_teams=28,
+                        sources=(SeasonAggregateSource(competition=competition_ids.ARGENTINA_LIGA_PROFESIONAL, games_per_team=27),),
+                    ),
+                ),
+            ),
+            tournament_berths=(
+                create_tournament_berth(
+                    competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                ),
+                create_tournament_berth(
+                    competition_ids.CONMEBOL_SUDAMERICANA,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                ),
+                create_tournament_berth(
+                    competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                    reallocate_to_table=True,
+                ),
+                create_tournament_berth(
+                    competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                    reallocate_to_table=True,
+                ),
+                create_tournament_berth(
+                    competition_ids.COPA_ARGENTINA,
+                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
+                    destination_phase=DestinationPhase.GROUP_STAGE,
+                    finalists=(Finalist.WINNER, Finalist.RUNNER_UP),
+                    replacement_rounds=(
+                        (CompetitionRound.SEMIFINAL, 2), (CompetitionRound.QUARTERFINAL, 4), (CompetitionRound.ROUND_OF_16, 8),
+                        (CompetitionRound.ROUND_OF_32, 16), (CompetitionRound.ROUND_OF_64, 32),
+                    ),
+                ),
+            ),
+        ),
+    ),
+}
+
+
+def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
+    """From 2027 each half starts at zero. The annual table combines both regular halves."""
+    sources = previous.qualification_sources
+    edition = EditionStandingsFormat(ARGENTINA_REFERENCE_SEASON, "regular_season", 30, 15)
+    if sources is not None:
+        annual = sources.shared_table
+        previous_formats = tuple(
+            SeasonFormat(item.season_year, item.number_of_teams, annual.sources)
+            for item in previous.edition_standings_formats
+        )
+        sources = replace(sources, shared_table=replace(
+            annual, earlier_formats=(*annual.earlier_formats, *previous_formats),
+            sources=tuple(replace(source, games_per_team=edition.games_per_team) for source in annual.sources),
+        ))
+    return replace(
+        previous,
+        edition_standings_formats=(*previous.edition_standings_formats, edition),
+        grouping_method=GroupingMethod.LEAGUE_WIDE,
+        objectives=tuple(
+            replace(rule, rank_selection=RankSelection(rank_start=1, rank_end=16, reference_rank=16,
+                                                       group_size=edition.number_of_teams))
+            if rule.objective_type == ObjectiveType.PHASE_QUALIFICATION else rule
+            for rule in previous.objectives
+        ),
+        standings=replace(previous.standings, name="ARGENTINA_REGULAR"),
+        qualification_sources=sources,
+        note="One table per tournament, top 16 to the round of 16. The annual table spans 30 rounds.",
+    )
+
+
+HISTORICAL_PROFILES = {
+    (identity, edition.season_year): profile
+    for identity, profile in _ARGENTINA_ZONES.items()
+    for edition in profile.edition_standings_formats
+}
+
+
 # One current profile per provider tournament identity. edition_standings_formats declares the size
 # and length of each configured edition and phase.
 COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingProxyType({
@@ -1002,142 +1184,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         note="All 18 clubs enter Leagues Cup 2027. Concacaf 2028 uses the last published Liga MX allocation as the projection basis.",
     ),
 
-    # liga_profesional_de_argentina_apertura (Dos grupos de 15; 1-8 de cada grupo a octavos)
-    # Annual qualification and relegation are declared by the Clausura: the annual table needs both halves.
-    # AFA 2026 Primera División regulations, arts. 24 and 27–28.
-    competition_ids.ARGENTINA_APERTURA: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2026, "regular_season", 30, 16),
-        ),
-        competitive_values=_postseason_values(competition_ids.ARGENTINA_APERTURA_PLAYOFFS),
-        scoring=FOOTBALL_SCORING,
-        objectives=(
-            create_phase_qualification_rule(
-                start=1,
-                end=8,
-                scope=RankingScope.GROUP,
-                group_size=15,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_round=CompetitionRound.ROUND_OF_16,
-                destination_competition_identity=competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
-            ),
-        ),
-        standings=standings_policies.ARGENTINA_ZONES,
-        grouping_method=GroupingMethod.ARGENTINA_ZONES,
-        note="Two groups of 15; first half of the season. The Clausura declares annual qualification and relegation.",
-    ),
-
-    # liga_profesional_de_argentina_clausura
-    competition_ids.ARGENTINA_CLAUSURA: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2026, "regular_season", 30, 16),
-        ),
-        competitive_values=(*CONMEBOL_VALUES, *_postseason_values(competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS)),
-        scoring=FOOTBALL_SCORING,
-        objectives=(
-            create_phase_qualification_rule(
-                start=1,
-                end=8,
-                scope=RankingScope.GROUP,
-                group_size=15,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_round=CompetitionRound.ROUND_OF_16,
-                destination_competition_identity=competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS,
-            ),
-            create_division_retention_rule(
-                aggregation_scope=AggregationScope.MULTISEASON_RECORD,
-                selection_method=SelectionMethod.LOWEST_POINTS_AVERAGE,
-                places=1,
-                seasons=3,
-            ),
-            create_division_retention_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.LOWEST_POINTS,
-                places=1,
-                note="Exclude the club relegated by average.",
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=2,
-                destination_phase=DestinationPhase.GROUP_STAGE,
-                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=1,
-                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
-                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
-                destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES_QUALIFICATION,
-            ),
-            create_competition_qualification_rule(
-                aggregation_scope=AggregationScope.SEASON_AGGREGATE,
-                selection_method=SelectionMethod.BEST_REMAINING,
-                places=6,
-                destination_phase=DestinationPhase.GROUP_STAGE,
-                destination_competition_identity=competition_ids.CONMEBOL_SUDAMERICANA,
-            ),
-        ),
-        standings=standings_policies.ARGENTINA_ZONES,
-        grouping_method=GroupingMethod.ARGENTINA_ZONES,
-        note="Two groups of 15; annual table has 32 games per team. Relegation uses the annual table and the multiseason average.",
-        fair_play_carryover=competition_ids.ARGENTINA_APERTURA,
-        # Only the Clausura declares the qualification sources: the annual table needs the complete Apertura.
-        qualification_sources=QualificationSources(
-            shared_table=SeasonAggregateProfile(
-                number_of_teams=30,
-                sources=(
-                    SeasonAggregateSource(competition=competition_ids.ARGENTINA_APERTURA, games_per_team=16),
-                    SeasonAggregateSource(competition=competition_ids.ARGENTINA_CLAUSURA, games_per_team=16),
-                ),
-                scoring=FOOTBALL_SCORING,
-                standings=standings_policies.ARGENTINA_ANNUAL,
-                # The 2024 season was a single table of 28 clubs; only its regular season counts for the average.
-                earlier_formats=(
-                    SeasonFormat(
-                        season_year=2024,
-                        number_of_teams=28,
-                        sources=(SeasonAggregateSource(competition=competition_ids.ARGENTINA_LIGA_PROFESIONAL, games_per_team=27),),
-                    ),
-                ),
-            ),
-            tournament_berths=(
-                create_tournament_berth(
-                    competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_phase=DestinationPhase.GROUP_STAGE,
-                ),
-                create_tournament_berth(
-                    competition_ids.CONMEBOL_SUDAMERICANA,
-                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_phase=DestinationPhase.GROUP_STAGE,
-                ),
-                create_tournament_berth(
-                    competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
-                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_phase=DestinationPhase.GROUP_STAGE,
-                    reallocate_to_table=True,
-                ),
-                create_tournament_berth(
-                    competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS,
-                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_phase=DestinationPhase.GROUP_STAGE,
-                    reallocate_to_table=True,
-                ),
-                create_tournament_berth(
-                    competition_ids.COPA_ARGENTINA,
-                    destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
-                    destination_phase=DestinationPhase.GROUP_STAGE,
-                    finalists=(Finalist.WINNER, Finalist.RUNNER_UP),
-                    replacement_rounds=(
-                        (CompetitionRound.SEMIFINAL, 2), (CompetitionRound.QUARTERFINAL, 4), (CompetitionRound.ROUND_OF_16, 8),
-                        (CompetitionRound.ROUND_OF_32, 16), (CompetitionRound.ROUND_OF_64, 32),
-                    ),
-                ),
-            ),
-        ),
-    ),
+    **{identity: _single_table_profile(profile) for identity, profile in _ARGENTINA_ZONES.items()},
 
     # nba (Conferencia: 1-6 Playoffs, 7-10 Play-In; sin descenso)
     competition_ids.NBA: CompetitionRules(
@@ -1552,6 +1599,8 @@ def _validate_eps_federations() -> None:
 _validate_eps_federations()
 
 
-def get_competition_profile(identity: CompetitionIdentity | None) -> CompetitionRules | None:
-    """Return the current profile by exact provider identity, independent of local IDs."""
-    return COMPETITION_PROFILES.get(identity)
+def get_competition_profile(
+    identity: CompetitionIdentity | None, season_year: int | None = None,
+) -> CompetitionRules | None:
+    """Resolve the sporting rules of the requested edition, defaulting to the reference profile."""
+    return HISTORICAL_PROFILES.get((identity, season_year), COMPETITION_PROFILES.get(identity))

@@ -31,7 +31,7 @@ from modules.standings.telegram_report import (
     send_argentina_zones_standings_debug,
     send_berth_allocation_debug,
 )
-from modules.competition.rule_terms import GroupingMethod
+from modules.competition.competition_ids import ARGENTINA_CLAUSURA
 from modules.competition.tracked_competitions import is_tracked_competition
 from modules.pillars.context import EventContext
 from modules.pillars.odds_trajectory_context import build_odds_trajectory_context
@@ -651,12 +651,7 @@ class EventPillarProcessor:
             allocation = competition.berth_allocation
             annual_table = allocation.table if allocation is not None else None
             current_standings = getattr(event_context.streak_analysis, "current_standings", None)
-            if (
-                competition.competitive_rules is not None
-                and competition.competitive_rules.grouping_method
-                == GroupingMethod.ARGENTINA_ZONES
-                and annual_table is not None
-            ):
+            if annual_table is not None and competition.provider_identity == ARGENTINA_CLAUSURA:
                 send_argentina_zones_standings_debug(
                     current_standings=current_standings,
                     annual_table=annual_table,

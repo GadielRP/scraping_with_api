@@ -36,9 +36,9 @@ IDS = {
 PROFILES = {code: COMPETITION_PROFILES[IDENTITIES.get(cid, cid)] for code, cid in IDS.items()}
 
 
-def _configured_event(code, season=None):
+def _configured_event(code, season=None, *, year=None):
     # An event of the profile's reference edition; the season label is never parsed.
-    year = reference_year(PROFILES[code])
+    year = year or reference_year(PROFILES[code])
     event = replace(_event(), season_name=season or str(year), season_year=year)
     event.competition = replace(
         with_identity(event.competition, IDS[code]), competitive_rules=None,
@@ -374,7 +374,7 @@ def test_argentina_evaluates_group_playoffs_and_only_the_clausura_has_annual_bou
     analysis = _table(15, 14, 5, 12)
     for row in analysis.current_standings.values():
         row["group"] = "A"
-    result = _calculate_m5(analysis, _configured_event(code))
+    result = _calculate_m5(analysis, _configured_event(code, year=2026))
     assert result.raw["m5_status"] == "ACTIVE"
     assert result.raw["home"]["objective_type"] == "PHASE_QUALIFICATION"
     assert result.raw["home"]["boundary_side"] == "DEFEND"
@@ -431,14 +431,14 @@ def test_argentina_uses_each_groups_boundary_and_never_group_relegation():
             "rank": rank, "points": 70 - 2 * rank, "games_played": 14, "group": "B",
             "participant_identity": participant(100 + rank),
         }
-    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
+    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura", year=2026))
     assert result.raw["m5_status"] == "ACTIVE"
     # Each club defends its playoff place against the first club outside its own group's top eight.
     assert result.raw["home"]["points_cutoff"] == 82
     assert result.raw["away"]["points_cutoff"] == 52
     for row in analysis.current_standings.values():
         row.pop("group")
-    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
+    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura", year=2026))
     assert result.raw["m5_status"] == "INSUFFICIENT_DATA"
     # Without groups no playoff place is allocated, so there is no allocation at all.
     assert result.raw["m5_status_reason"] == "MISSING_BERTH_ALLOCATION"
@@ -544,5 +544,5 @@ def test_unknown_group_from_history_is_not_treated_as_a_real_group():
     analysis = _table(15, 14, 7, 8)
     for row in analysis.current_standings.values():
         row["group"] = "UNKNOWN"
-    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura"))
+    result = _calculate_m5(analysis, _configured_event("liga_profesional_de_argentina_apertura", year=2026))
     assert result.raw["m5_status_reason"] == "MISSING_BERTH_ALLOCATION"

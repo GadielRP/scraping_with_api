@@ -7,7 +7,7 @@ from modules.competition import competitive_boundaries
 from modules.competition.berth_allocation_engine.models import AllocatedBerth, BerthAllocation, QualificationDestination
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.competition_group_memberships import MLB_AMERICAN_LEAGUE
-from modules.competition.competition_profiles import COMPETITION_PROFILES
+from modules.competition.competition_profiles import COMPETITION_PROFILES, get_competition_profile
 from modules.competition.competitive_boundaries import CHASE, DEFEND, team_boundaries
 from modules.competition.final_outcome import ParticipantIdentity
 from modules.competition.qualification_rules import build_qualification_rules
@@ -245,7 +245,7 @@ def test_a_table_place_without_holder_leaves_the_boundaries_undetermined():
     assert result.boundaries == ()
 
 
-ARGENTINA = COMPETITION_PROFILES[ids.ARGENTINA_CLAUSURA]
+ARGENTINA = get_competition_profile(ids.ARGENTINA_CLAUSURA, 2026)
 # The annual ladders alone: the group playoffs are measured as in any other table.
 ANNUAL_ONLY = replace(ARGENTINA, objectives=tuple(
     rule for rule in ARGENTINA.objectives if rule.objective_type != ObjectiveType.PHASE_QUALIFICATION

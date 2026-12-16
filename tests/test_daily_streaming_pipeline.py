@@ -13,7 +13,8 @@ from infrastructure.persistence.repositories import event_repository, daily_disc
 from infrastructure.settings import Config
 from infrastructure.settings import discovery as settings
 from modules.jobs.daily_discovery.pipeline import discover_events_for_date
-from modules.jobs.daily_discovery.persistence import DailyWriteSummary
+from modules.jobs.daily_discovery.persistence import DailyWriteSummary, persist_daily_events
+from modules.jobs.discovery.filters import SofascoreEventAdmission
 from modules.sofascore import event_metadata, event_normalizer
 from modules.sofascore.event_normalizer import normalize_event_payload
 from unittest.mock import Mock
@@ -94,6 +95,22 @@ def test_real_batches_persist_complete_source_and_mark_sport_complete(database):
     with database.get_session() as session:
         assert session.query(Event).count() == 205
         assert session.query(DailyDiscoveryLog).one().status == "completed"
+
+
+def test_daily_draw_requests_include_existing_editions_once_and_skip_playoffs(database):
+    def event(number, tournament_id, phase):
+        return SofascoreEventAdmission(dict(
+            id=number, startTimestamp=1791108000, season=dict(id=87913, year="2026", name="LPF 2026"),
+            homeTeam=dict(id=1, name="Home"), awayTeam=dict(id=2, name="Away"),
+            tournament=dict(id=tournament_id, name="Tournament", uniqueTournament=dict(id=155, name="LPF"),
+                            category=dict(name="Argentina", sport=dict(name="Football", id=1))),
+        ), round_name=phase)
+
+    regular = [event(1, 143625, "regular_season"), event(2, 156467, "regular_season")]
+    client = Provider()
+    assert persist_daily_events(client, regular).group_seasons == {(155, 87913)}
+    assert persist_daily_events(client, regular).group_seasons == {(155, 87913)}
+    assert not persist_daily_events(client, [event(3, 169353, "final")]).group_seasons
 
 
 @pytest.mark.parametrize("body,failed", [

@@ -18,7 +18,8 @@ from modules.standings.season_aggregate import (
 from modules.competition import competition_ids as ids
 from modules.competition.competition_profiles import COMPETITION_PROFILES, get_competition_profile
 from modules.competition.competitive_rules import EditionStandingsFormat
-from modules.competition.final_outcome import ParticipantIdentity
+from modules.competition.final_outcome import ParticipantIdentity, TournamentFinalEvidence
+from modules.competition.rule_terms import BerthResolution, TournamentFinalStatus
 from modules.pillars.mining.serialization import to_json_value
 from modules.pillars.pillar_1_team_structure import qualification_preparation
 from tests.pillars.pillar_1_team_structure.test_competition_rules import _configured_event
@@ -35,7 +36,7 @@ def season_data(request):
         model.__table__.create(engine)
     with Session(engine) as session:
         profile = COMPETITION_PROFILES[ids.ARGENTINA_CLAUSURA].qualification_sources.shared_table
-        profile = replace(profile, number_of_teams=2, sources=tuple(
+        profile = replace(profile, number_of_teams=2, earlier_formats=(), sources=tuple(
             replace(source, games_per_team=1) for source in profile.sources
         ))
         session.add_all([
@@ -171,8 +172,9 @@ def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
     clausura = get_competition_profile(ids.ARGENTINA_CLAUSURA)
     cutoff = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
     assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2026, (cutoff,)))[1] == 16
+    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2025, (cutoff,)))[1] == 16
     # An Apertura edition with no published format is not measured with the reference length.
-    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2025, (cutoff,)))[1] is None
+    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2024, (cutoff,)))[1] is None
     assert clausura.standings.fair_play_points({
         "fair_play_games_counted": 3, "fair_play_games_expected": None, "yellow_cards": 1,
         "red_cards": 0, "second_yellow_dismissals": 0,
@@ -182,13 +184,13 @@ def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
 def test_clausura_timeline_carries_apertura_cards_without_its_results(season_data, monkeypatch):
     session, _, season_year, cutoff = season_data
     _add_cards(session, 1, (2, 1, 1), (0, 0, 0))
-    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA), edition_standings_formats=(
+    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA, 2026), edition_standings_formats=(
         EditionStandingsFormat(season_year, "regular_season", 2, 1),
     ))
-    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA), edition_standings_formats=(
+    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA, 2026), edition_standings_formats=(
         EditionStandingsFormat(season_year, "regular_season", 30, 1),
     ))
-    monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda _: profile)
+    monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda *_: profile)
     monkeypatch.setattr(calculator, "get_competition_profile", lambda _: apertura)
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(session))
     match_time = cutoff - timedelta(days=181)
@@ -196,6 +198,7 @@ def test_clausura_timeline_carries_apertura_cards_without_its_results(season_dat
         "event_id": 2, "season_year": season_year, "startTimestamp": int(match_time.timestamp()),
         "starts_at": match_time, "available_at": match_time,
         "home_team": "Boca Juniors", "away_team": "Vélez Sarsfield",
+        "home_group": "Group A", "away_group": "Group A",
         "home_score": 1, "away_score": 1, "winner": "X", "game_total": 2,
         "home_participant_identity": {"source": "sofascore", "source_participant_id": 10},
         "away_participant_identity": {"source": "sofascore", "source_participant_id": 20},
@@ -214,7 +217,7 @@ def test_clausura_timeline_carries_apertura_cards_without_its_results(season_dat
     assert (boca["fair_play_points"], boca["rank"], velez["fair_play_points"], velez["rank"]) == (4, 2, 1, 1)
     assert instance.calculate_standings_bundle_at(1, late, competition_id=2)["standings"] == snapshots[late]
 
-    monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda _: apertura)
+    monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda *_: apertura)
     local = instance.calculate_standings_bundle_at(1, late, competition_id=1, season_year=season_year)["standings"]
     assert (local["Boca Juniors"]["fair_play_points"], local["Boca Juniors"]["rank"]) == (0, 1)
 
@@ -243,6 +246,29 @@ def test_pre_start_prepares_annual_standings_for_capture(monkeypatch, season_dat
     )
     berths = {berth["source"]["source_unique_tournament_id"]: berth for berth in allocation["berths"] if berth["berth_type"] == "TOURNAMENT"}
     assert berths[ids.ARGENTINA_APERTURA_PLAYOFFS.source_unique_tournament_id]["issue"] == "final_absent"
+
+
+def test_annual_completion_settles_outside_champion_independently_of_zone_standings(season_data, monkeypatch):
+    session, profile, year, cutoff = season_data
+    monkeypatch.setattr(qualification_preparation.db_manager, "get_session", lambda: nullcontext(session))
+    event = _configured_event("liga_profesional_de_argentina_clausura")
+    rules = event.competition.competitive_rules
+    competition = replace(event.competition, competitive_rules=replace(
+        rules, qualification_sources=replace(rules.qualification_sources, shared_table=profile),
+    ))
+    final = TournamentFinalEvidence(
+        ids.CONMEBOL_LIBERTADORES, year, TournamentFinalStatus.DECIDED,
+        starts_at=cutoff - timedelta(days=3), winner=ParticipantIdentity("sofascore", 999),
+    )
+    monkeypatch.setattr(qualification_preparation, "read_tournament_finals", lambda *a, **kw: (final,))
+    identity = replace(event.to_identity(), season_year=year, starts_at=cutoff)
+
+    def resolution(at):
+        prepared = qualification_preparation.prepare_qualification(identity, competition, None, as_of=at)
+        return prepared.berth_allocation.berths_by_source[ids.CONMEBOL_LIBERTADORES].resolution
+
+    assert resolution(cutoff - timedelta(days=2)) == BerthResolution.UNRESOLVED
+    assert resolution(cutoff) == BerthResolution.UNAWARDED
 
 
 def test_pre_start_does_not_guess_missing_season_year(monkeypatch):

@@ -309,7 +309,7 @@ class HistoricalFormService:
         send_debug_standings: bool = True,
     ) -> Tuple[List[Dict], int]:
         try:
-            profile = get_competition_profile(competition_id)
+            profile = get_competition_profile(competition_id, season_year, season_id)
             if profile is None:
                 raise ValueError(f"No competition profile configured for competition_id={competition_id}")
             standings_method = profile.standings.name

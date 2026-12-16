@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from string import ascii_uppercase
+from typing import TYPE_CHECKING
 
-from modules.competition.rule_terms import GroupingMethod
+from modules.competition.rule_terms import GroupingMethod, RankingScope
+
+if TYPE_CHECKING:
+    from modules.competition.competitive_rules import CompetitionRules
 
 NBA_EASTERN_CONFERENCE = {
     "Atlanta Hawks",
@@ -158,7 +162,11 @@ NHL_WESTERN_CONFERENCE = {
 
 # Current memberships verified against the league publications linked in
 # docs/competition/standings-audit.md. Names match the stored event identities.
-_CURRENT_GROUPS = {
+_STATIC_GROUPS = {
+    GroupingMethod.NBA_CONFERENCE: {"Eastern": NBA_EASTERN_CONFERENCE, "Western": NBA_WESTERN_CONFERENCE},
+    GroupingMethod.NFL_CONFERENCE: {"AFC": NFL_AFC, "NFC": NFL_NFC},
+    GroupingMethod.MLB_LEAGUE: {"AL": MLB_AMERICAN_LEAGUE, "NL": MLB_NATIONAL_LEAGUE},
+    GroupingMethod.NHL_CONFERENCE: {"Eastern": NHL_EASTERN_CONFERENCE, "Western": NHL_WESTERN_CONFERENCE},
     GroupingMethod.NBA_DIVISION: {
         "Atlantic": ("Boston Celtics", "Brooklyn Nets", "New York Knicks", "Philadelphia 76ers", "Toronto Raptors"),
         "Central": ("Chicago Bulls", "Cleveland Cavaliers", "Detroit Pistons", "Indiana Pacers", "Milwaukee Bucks"),
@@ -237,56 +245,43 @@ _CURRENT_GROUPS = {
             "Ontario Reign", "San Diego Gulls", "San Jose Barracuda", "Tucson Roadrunners",
         ),
     },
-    GroupingMethod.ARGENTINA_ZONES: {
-        "Group A": (
-            "Club Atlético Platense", "Defensa y Justicia", "Central Córdoba", "CA Lanús",
-            "Deportivo Riestra", "CA Talleres", "Boca Juniors", "Estudiantes de La Plata",
-            "Instituto De Córdoba", "Gimnasia y Esgrima Mendoza", "San Lorenzo",
-            "CA Independiente", "Newell's Old Boys", "Club Atlético Unión de Santa Fe",
-            "Vélez Sarsfield",
-        ),
-        "Group B": (
-            "Argentinos Juniors", "Aldosivi", "Atlético Tucumán", "Banfield", "Barracas Central",
-            "Club Atlético Belgrano", "River Plate", "Gimnasia y Esgrima",
-            "Estudiantes de Río Cuarto", "Independiente Rivadavia", "Huracán", "Racing Club",
-            "Rosario Central", "Sarmiento", "Tigre",
-        ),
-    },
 }
 AHL_CONFERENCE_BY_DIVISION = {
     "Atlantic": "Eastern", "North": "Eastern", "Central": "Western", "Pacific": "Western",
 }
-_CURRENT_GROUP_INDEX = {
+_STATIC_GROUP_INDEX = {
     method: {team.casefold(): group for group, teams in groups.items() for team in teams}
-    for method, groups in _CURRENT_GROUPS.items()
+    for method, groups in _STATIC_GROUPS.items()
 }
 
 
-def get_team_group(team_name: str, grouping_method: GroupingMethod) -> Optional[str]:
-    """Return the grouping bucket for a team under the requested grouping method."""
+def validate_season_groups(
+    groups: list[tuple[str, list[int]]], profile: CompetitionRules, year: int,
+) -> dict[int, str]:
+    """Validate a whole draw before indexing it. Repeated teams or tables are ambiguous."""
+    sizes = {rule.rank_selection.group_size for rule in profile.objectives or ()
+             if rule.rank_selection.ranking_scope == RankingScope.GROUP and rule.rank_selection.group_size}
+    total = profile.resolve_standings_format(year, "regular_season").number_of_teams
+    if len(sizes) != 1 or not total:
+        raise ValueError(f"Missing group format for {year}")
+    size = sizes.pop()
+    expected = [f"Group {letter}" for letter in ascii_uppercase[:total // size]]
+    names = sorted(name for name, _ in groups)
+    if len(expected) * size != total or names != expected:
+        raise ValueError(f"Expected {expected} for {year}, received {names}")
+    memberships = {}
+    for name, teams in groups:
+        if len(teams) != size:
+            raise ValueError(f"{name} requires {size} teams, received {len(teams)}")
+        for team_id in teams:
+            if team_id in memberships:
+                raise ValueError(f"Duplicate participant {team_id} in {memberships[team_id]} and {name}")
+            memberships[team_id] = name
+    return memberships
 
-    if grouping_method in _CURRENT_GROUP_INDEX:
-        return _CURRENT_GROUP_INDEX[grouping_method].get(team_name.casefold())
-    if grouping_method == GroupingMethod.NBA_CONFERENCE:
-        if team_name in NBA_EASTERN_CONFERENCE:
-            return "Eastern"
-        if team_name in NBA_WESTERN_CONFERENCE:
-            return "Western"
-    elif grouping_method == GroupingMethod.NFL_CONFERENCE:
-        if team_name in NFL_AFC:
-            return "AFC"
-        if team_name in NFL_NFC:
-            return "NFC"
-    elif grouping_method == GroupingMethod.MLB_LEAGUE:
-        if team_name in MLB_AMERICAN_LEAGUE:
-            return "AL"
-        if team_name in MLB_NATIONAL_LEAGUE:
-            return "NL"
-    elif grouping_method == GroupingMethod.NHL_CONFERENCE:
-        if team_name in NHL_EASTERN_CONFERENCE:
-            return "Eastern"
-        if team_name in NHL_WESTERN_CONFERENCE:
-            return "Western"
-    elif grouping_method == GroupingMethod.LEAGUE_WIDE:
-        return None
-    return None
+
+def get_team_group(team_name: str, grouping_method: GroupingMethod) -> str | None:
+    """Resolve a static conference, division or league. Seasonal groups come from match records."""
+
+    index = _STATIC_GROUP_INDEX.get(grouping_method)
+    return index.get(team_name.casefold()) if index else None
