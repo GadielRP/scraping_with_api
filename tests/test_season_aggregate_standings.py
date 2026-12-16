@@ -171,6 +171,7 @@ def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(None))
     clausura = get_competition_profile(ids.ARGENTINA_CLAUSURA)
     cutoff = datetime(2026, 12, 1, tzinfo=timezone.utc).timestamp()
+    assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2027, (cutoff,)))[1] == 15
     assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2026, (cutoff,)))[1] == 16
     assert next(calculator._fair_play_carryover_snapshots(clausura, 1, 2025, (cutoff,)))[1] == 16
     # An Apertura edition with no published format is not measured with the reference length.
@@ -184,14 +185,19 @@ def test_carried_fair_play_length_is_that_of_the_prior_edition(monkeypatch):
 def test_clausura_timeline_carries_apertura_cards_without_its_results(season_data, monkeypatch):
     session, _, season_year, cutoff = season_data
     _add_cards(session, 1, (2, 1, 1), (0, 0, 0))
-    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA, 2026), edition_standings_formats=(
+    profile = replace(get_competition_profile(ids.ARGENTINA_CLAUSURA, season_year), edition_standings_formats=(
         EditionStandingsFormat(season_year, "regular_season", 2, 1),
     ))
-    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA, 2026), edition_standings_formats=(
+    apertura = replace(get_competition_profile(ids.ARGENTINA_APERTURA, season_year), edition_standings_formats=(
         EditionStandingsFormat(season_year, "regular_season", 30, 1),
     ))
     monkeypatch.setattr(calculator, "get_competition_profile_for_local_id", lambda *_: profile)
-    monkeypatch.setattr(calculator, "get_competition_profile", lambda _: apertura)
+
+    def prior_profile(identity, year):
+        assert (identity, year) == (ids.ARGENTINA_APERTURA, season_year)
+        return apertura
+
+    monkeypatch.setattr(calculator, "get_competition_profile", prior_profile)
     monkeypatch.setattr(calculator.db_manager, "get_session", lambda: nullcontext(session))
     match_time = cutoff - timedelta(days=181)
     record = {

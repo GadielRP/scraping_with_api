@@ -101,7 +101,7 @@ def create_division_seeded_playoff_rules(
     """Division winners take the first seeds of each ``scope`` group and the best remaining clubs the wild cards.
 
     Seeds 1..``bye_seeds`` enter ``bye_round``; every other seed enters ``first_round``.
-    The profile declares the divisions with ``phase_division_grouping``.
+    Division membership is supplied by the edition draw.
     """
     common = dict(
         path=AccessPath.DIRECT, scope=scope, destination_phase=DestinationPhase.PLAYOFFS,
@@ -526,11 +526,42 @@ def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
     )
 
 
+def _ahl_profile(year: int, *, atlantic: int, north: int) -> CompetitionRules:
+    return CompetitionRules(
+        edition_standings_formats=(
+            EditionStandingsFormat(year, "regular_season", 32, 72),
+        ),
+        competitive_values=_postseason_values(competition_ids.AHL_PLAYOFFS),
+        objectives=tuple(
+            create_phase_qualification_rule(
+                start=1,
+                end=places,
+                path=AccessPath.DIRECT,
+                note="Calder Cup Playoffs.",
+                scope=RankingScope.DIVISION,
+                ranking_group=division,
+                group_size=size,
+                destination_phase=DestinationPhase.PLAYOFFS,
+                destination_competition_identity=competition_ids.AHL_PLAYOFFS,
+            )
+            for division, size, places in (
+                ("Atlantic", atlantic, atlantic - 2), ("North", north, north - 2), ("Central", 7, 5), ("Pacific", 10, 7),
+            )
+        ),
+        standings=standings_policies.AHL,
+        scoring=NHL_SCORING,
+        grouping_method=GroupingMethod.DIVISION,
+        note="No relegation or table-based international qualification. Division-specific quotas; no NHL wildcard substitution. Internal round byes are outside this objective.",
+    )
+
+
 HISTORICAL_PROFILES = {
     (identity, edition.season_year): profile
     for identity, profile in _ARGENTINA_ZONES.items()
     for edition in profile.edition_standings_formats
 }
+# https://theahl.com/news/ahl-90th-season-opens
+HISTORICAL_PROFILES[competition_ids.AHL, 2025] = _ahl_profile(2025, atlantic=8, north=7)
 
 
 # One current profile per provider tournament identity. edition_standings_formats declares the size
@@ -1236,7 +1267,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.NBA,
         scoring=WINS_SCORING,
-        grouping_method=GroupingMethod.NBA_CONFERENCE,
+        division_size=5,
+        grouping_method=GroupingMethod.CONFERENCE,
         discipline=DisciplineRules(personal_foul_limit=6),
     ),
 
@@ -1276,7 +1308,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         competitive_values=_postseason_values(competition_ids.MLB_POSTSEASON, bye_round=CompetitionRound.QUARTERFINAL),
         # Confirmed by 18:11 EDT: https://www.cbsnews.com/baltimore/news/orioles-yankees-regular-season-finale-canceled-rain/
         regular_season_cancellations=((2026, "2026-09-27T22:11:00+00:00", 1),),
-        phase_division_grouping=GroupingMethod.MLB_DIVISION,
+        division_size=5,
         objectives=create_division_seeded_playoff_rules(
             scope=RankingScope.LEAGUE, division_winners=3, wild_cards=3, bye_seeds=2,
             bye_round=CompetitionRound.QUARTERFINAL, first_round=CompetitionRound.WILD_CARD_ROUND,
@@ -1284,7 +1316,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.MLB,
         scoring=WINS_SCORING,
-        grouping_method=GroupingMethod.MLB_LEAGUE,
+        grouping_method=GroupingMethod.LEAGUE,
     ),
 
     # nfl (Por conferencia: 4 campeones de división, 3 Wild Cards)
@@ -1293,7 +1325,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
             EditionStandingsFormat(2026, "regular_season", 32, 17),
         ),
         competitive_values=_postseason_values(competition_ids.NFL_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
-        phase_division_grouping=GroupingMethod.NFL_DIVISION,
+        division_size=4,
         division_seeded_table=True,  # NFL.com conference RANK: division leaders 1-4, then the rest.
         objectives=create_division_seeded_playoff_rules(
             scope=RankingScope.CONFERENCE, division_winners=4, wild_cards=3, bye_seeds=1,
@@ -1302,7 +1334,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.NFL,
         scoring=NFL_SCORING,
-        grouping_method=GroupingMethod.NFL_CONFERENCE,
+        grouping_method=GroupingMethod.CONFERENCE,
     ),
 
     # shl (1-6 Cuartos, 7-10 Ronda previa; 13-14 Playoff de permanencia)
@@ -1378,7 +1410,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.NHL_PLAYOFFS),
-        phase_division_grouping=GroupingMethod.NHL_DIVISION,
+        division_size=8,
         objectives=(
             create_phase_qualification_rule(
                 start=1,
@@ -1401,7 +1433,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.NHL,
         scoring=NHL_SCORING,
-        grouping_method=GroupingMethod.NHL_CONFERENCE,
+        grouping_method=GroupingMethod.CONFERENCE,
     ),
 
     # mls (Conferencia: 1-7 Round One Best-of-3, 8-9 Wild Card match; sin descenso)
@@ -1452,7 +1484,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
             ),
         ),
         standings=standings_policies.MLS,
-        grouping_method=GroupingMethod.MLS_CONFERENCE,
+        grouping_method=GroupingMethod.CONFERENCE,
         qualification_sources=QualificationSources(
             tournament_berths=(
                 create_tournament_berth(
@@ -1482,33 +1514,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         note="2026 format: no relegation. Cancelled games may require official PPG ruling. Update current profile before 2027 Sprint (14 games, top eight per conference); 2028 Leagues Cup is decided by Sprint, not this table.",
     ),
 
-    # ahl (Calder Cup Playoffs según cuotas por división; sin descenso)
-    competition_ids.AHL: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2026, "regular_season", 32, 72),
-        ),
-        competitive_values=_postseason_values(competition_ids.AHL_PLAYOFFS),
-        objectives=tuple(
-            create_phase_qualification_rule(
-                start=1,
-                end=places,
-                path=AccessPath.DIRECT,
-                note="Calder Cup Playoffs.",
-                scope=RankingScope.DIVISION,
-                ranking_group=division,
-                group_size=size,
-                destination_phase=DestinationPhase.PLAYOFFS,
-                destination_competition_identity=competition_ids.AHL_PLAYOFFS,
-            )
-            for division, size, places in (
-                ("Atlantic", 7, 5), ("North", 8, 6), ("Central", 7, 5), ("Pacific", 10, 7),
-            )
-        ),
-        standings=standings_policies.AHL,
-        scoring=NHL_SCORING,
-        grouping_method=GroupingMethod.AHL_DIVISION,
-        note="No relegation or table-based international qualification. Division-specific quotas; no NHL wildcard substitution. Internal round byes are outside this objective.",
-    ),
+    # https://theahl.com/news/ahl-begins-its-91st-season-tonight
+    competition_ids.AHL: _ahl_profile(2026, atlantic=7, north=8),
 
     # wnba (2026: 15 equipos, 44 partidos; ocho mejores globales a playoffs)
     competition_ids.WNBA: CompetitionRules(

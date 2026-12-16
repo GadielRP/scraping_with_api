@@ -34,13 +34,23 @@ def _rank(cid, a=None, b=None, games=(), standings_policy="closing_projection"):
     )
 
 
-def _rank_games(cid, names, games, standings_policy="closing_projection"):
+def _rank_games(cid, names, games, standings_policy="closing_projection", *, draw=()):
     profile = get_competition_profile(cid)
     stats = {team: _create_team_stats(None) for game in games for team in (game["home_team"], game["away_team"])}
     for game in games:
         _apply_game_result(stats, **game)
     for row in stats.values():
         _finalize_team_stats(row, profile)
+    if draw:
+        games = [game.copy() for game in games]
+        for group, division, teams in draw:
+            for team in teams:
+                stats[team].update(group=group, division=division)
+        for game in games:
+            for side in ("home", "away"):
+                row = stats[game[f"{side}_team"]]
+                game[f"{side}_group"] = row["group"]
+                game[f"{side}_division"] = row["division"]
     ordered, positions = rank_standings([(name, stats[name]) for name in names], profile, games, standings_policy=standings_policy)
     assert set(positions) == {name for name, _ in ordered} == set(names)
     return [name for name, _ in ordered], positions
@@ -250,7 +260,10 @@ def test_nba_multiteam_tie_checks_division_winner_before_h2h():
     games = [_game(milwaukee, boston, 101, 100), _game(miami, boston, 101, 100),
              _game(boston, "Atlanta Hawks", 101, 100), _game(boston, "Atlanta Hawks", 101, 100),
              _game("Detroit Pistons", milwaukee, 101, 100), _game("Orlando Magic", miami, 101, 100)]
-    ordered, positions = _rank_games(176, [boston, milwaukee, miami], games)
+    ordered, positions = _rank_games(176, [boston, milwaukee, miami], games, draw=(
+        ("Eastern", "Atlantic", [boston]), ("Eastern", "Central", [milwaukee, "Detroit Pistons"]),
+        ("Eastern", "Southeast", [miami, "Atlanta Hawks", "Orlando Magic"]),
+    ))
     # All three are .500. Boston leads its division, while Detroit and Orlando
     # lead the divisions of the two clubs which beat Boston directly.
     assert ordered[0] == boston
@@ -262,7 +275,10 @@ def test_nfl_same_division_tie_uses_division_record_after_split_h2h():
     games = [_game(buffalo, miami, 21, 20), _game(miami, buffalo, 60, 0),
              _game(buffalo, "New England Patriots", 21, 20), _game("Chicago Bears", buffalo, 21, 20),
              _game("New England Patriots", miami, 21, 20), _game(miami, "Green Bay Packers", 60, 0)]
-    ordered, _ = _rank_games(5153, [buffalo, miami], games)
+    ordered, _ = _rank_games(5153, [buffalo, miami], games, draw=(
+        ("AFC", "AFC East", [buffalo, miami, "New England Patriots"]),
+        ("NFC", "NFC North", ["Chicago Bears", "Green Bay Packers"]),
+    ))
     assert ordered == [buffalo, miami]
 
 
@@ -271,7 +287,10 @@ def test_nfl_in_season_continues_past_common_games_to_strength_of_victory():
     # Different divisions, no meeting, equal conference record and fewer than four common games.
     games = [_game(las_vegas, "Jacksonville Jaguars", 21, 20), _game(houston, "Denver Broncos", 21, 20),
              _game("Jacksonville Jaguars", "Tennessee Titans", 21, 20)]
-    ordered, positions = _rank_games(5153, [houston, las_vegas], games, standings_policy="in_season")
+    ordered, positions = _rank_games(5153, [houston, las_vegas], games, standings_policy="in_season", draw=(
+        ("AFC", "AFC South", [houston, "Jacksonville Jaguars", "Tennessee Titans"]),
+        ("AFC", "AFC West", [las_vegas, "Denver Broncos"]),
+    ))
     assert ordered == [las_vegas, houston]
     assert (positions[las_vegas]["position"], positions[houston]["position"]) == (1, 2)
 
@@ -282,7 +301,8 @@ def test_nfl_conference_table_lists_division_leaders_before_better_records():
     games = [_game(kansas_city, las_vegas, 21, 20), _game(las_vegas, kansas_city, 20, 21),
              _game(las_vegas, jacksonville, 21, 20)]
     profile = get_competition_profile(5153)
-    stats = {team: dict(_create_team_stats(None), group="AFC") for team in (kansas_city, las_vegas, jacksonville)}
+    stats = {team: dict(_create_team_stats(None), group="AFC", division="AFC South" if team == jacksonville else "AFC West")
+             for team in (kansas_city, las_vegas, jacksonville)}
     for game in games:
         _apply_game_result(stats, **game)
     for row in stats.values():
@@ -299,7 +319,11 @@ def test_nfl_multidivision_tie_eliminates_lower_division_club_before_sweep():
              _game(buffalo, houston, 21, 20), _game(miami, "Chicago Bears", 21, 20)]
     games += [_game(houston, opponent, 21, 20) for opponent in
               ("Arizona Cardinals", "Los Angeles Rams", "San Francisco 49ers", "Seattle Seahawks")]
-    ordered, _ = _rank_games(5153, [baltimore, buffalo, miami, houston], games)
+    ordered, _ = _rank_games(5153, [baltimore, buffalo, miami, houston], games, draw=(
+        ("AFC", "AFC North", [baltimore]), ("AFC", "AFC East", [buffalo, miami]),
+        ("AFC", "AFC South", [houston]), ("NFC", "NFC North", ["Chicago Bears"]),
+        ("NFC", "NFC West", ["Arizona Cardinals", "Los Angeles Rams", "San Francisco 49ers", "Seattle Seahawks"]),
+    ))
     # All four have a .667 record. Miami cannot enter the initial cross-division
     # comparison because Buffalo wins the division comparison against Miami.
     assert ordered == [baltimore, buffalo, miami, houston]
@@ -310,7 +334,10 @@ def test_mlb_two_team_tie_uses_intradivision_record_after_split_h2h():
     games = [_game(yankees, boston, 2, 1), _game(boston, yankees, 8, 0),
              _game(yankees, "Baltimore Orioles", 2, 1), _game("Chicago Cubs", yankees, 2, 1),
              _game("Baltimore Orioles", boston, 2, 1), _game(boston, "New York Mets", 8, 0)]
-    ordered, _ = _rank_games(129, [yankees, boston], games)
+    ordered, _ = _rank_games(129, [yankees, boston], games, draw=(
+        ("AL", "AL East", [yankees, boston, "Baltimore Orioles"]),
+        ("NL", "NL Central", ["Chicago Cubs"]), ("NL", "NL East", ["New York Mets"]),
+    ))
     assert ordered == [yankees, boston]
 
 
@@ -324,11 +351,12 @@ def test_mlb_uses_second_half_then_adds_the_last_intraleague_game(plus_one):
     else:
         results += [(boston, baltimore, 12), (baltimore, boston, 19)]
     games = [
-        dict(_game(home, away, 2, 1), startTimestamp=datetime(2026, 7, day, 20, tzinfo=timezone.utc).timestamp())
+        dict(_game(home, away, 2, 1), home_group="AL", away_group="AL", home_division="AL East",
+             away_division="AL East", startTimestamp=datetime(2026, 7, day, 20, tzinfo=timezone.utc).timestamp())
         for home, away, day in results
     ]
     ordered, _ = rank_standings(
-        _rows(yankees, boston).items(), get_competition_profile(129), games,
+        _rows(yankees, boston, league="AL", division="AL East").items(), get_competition_profile(129), games,
         standings_policy="closing_projection",
     )
     assert ordered[0][0] == (boston if plus_one else yankees)
@@ -546,22 +574,26 @@ def test_nba_in_season_applies_the_full_procedure_and_shares_an_exhausted_tie():
     split = [_game(miami, detroit, 111, 128), _game(miami, detroit, 137, 117)]
     # Split head-to-head and both lead their divisions: the conference record decides.
     games = split + [_game(miami, "Orlando Magic", 101, 100), _game(detroit, "Los Angeles Lakers", 101, 100)]
-    ordered, positions = _rank_games(176, [detroit, miami], games, standings_policy="in_season")
+    divisions = (("Eastern", "Central", [detroit]), ("Eastern", "Southeast", [miami]))
+    ordered, positions = _rank_games(176, [detroit, miami], games, standings_policy="in_season",
+                                     draw=(*divisions, ("Eastern", "Southeast", ["Orlando Magic"]),
+                                           ("Western", "Pacific", ["Los Angeles Lakers"])))
     assert ordered == [miami, detroit]
     assert (positions[miami]["position"], positions[detroit]["position"]) == (1, 2)
     level = [_game(miami, detroit, 101, 100), _game(detroit, miami, 101, 100)]
-    _, in_season = _rank_games(176, [detroit, miami], level, standings_policy="in_season")
+    _, in_season = _rank_games(176, [detroit, miami], level, standings_policy="in_season", draw=divisions)
     assert {p["ranking_status"] for p in in_season.values()} == {"SHARED_POSITION"}
-    _, closing = _rank_games(176, [detroit, miami], level)
+    _, closing = _rank_games(176, [detroit, miami], level, draw=divisions)
     assert {p["ranking_reason"] for p in closing.values()} == {"OFFICIAL_TIEBREAK_UNRESOLVED"}
 
 
 @pytest.mark.parametrize("cid", [129, 5153])
 def test_mlb_and_nfl_in_season_keep_exhausted_ties_shared_while_closing_waits_for_the_next_step(cid):
     clubs = ("New York Yankees", "Boston Red Sox") if cid == 129 else ("Buffalo Bills", "Miami Dolphins")
-    in_season = _positions(cid, _rows(*clubs), standings_policy="in_season")
+    rows = _rows(*clubs, group="AL" if cid == 129 else "AFC", division="East")
+    in_season = _positions(cid, rows, standings_policy="in_season")
     assert {p["ranking_status"] for p in in_season.values()} == {"SHARED_POSITION"}
-    closing = _positions(cid, _rows(*clubs))
+    closing = _positions(cid, rows)
     assert {p["ranking_status"] for p in closing.values()} == {"UNRESOLVED"}
 
 
@@ -573,9 +605,10 @@ def test_ahl_in_season_leaves_the_provisional_tiebreak_pending():
 def test_ahl_closing_breaks_a_final_tie_by_points_percentage_against_the_own_conference():
     east, other_east, west = "Hershey Bears", "Charlotte Checkers", "Texas Stars"
     # Equal in every earlier step; only the record against the own conference differs.
-    games = [_game(east, other_east, 2, 1), _game("Iowa Wild", west, 2, 1)]
+    games = [dict(_game(east, other_east, 2, 1), home_group="Eastern", away_group="Eastern"),
+             dict(_game("Iowa Wild", west, 2, 1), home_group="Western", away_group="Western")]
     stats = _stats(wins=1, regulation_wins=1, regulation_overtime_wins=1, games_played=1, goal_diff=0)
-    rows = {east: dict(stats), west: dict(stats)}
+    rows = {east: dict(stats, conference="Eastern"), west: dict(stats, conference="Western")}
     ordered, positions = rank_standings(rows.items(), get_competition_profile(554), games,
                                         standings_policy="closing_projection")
     assert [name for name, _ in ordered] == [east, west]

@@ -18,15 +18,6 @@ from shared.temporal import in_timezone
 
 logger = logging.getLogger(__name__)
 
-_GROUP_ORDER = {
-    "Eastern": 0,
-    "Western": 1,
-    "AFC": 2,
-    "NFC": 3,
-    "AL": 4,
-    "NL": 5,
-}
-
 
 def _format_standing_line(team_name: str, stats: Dict) -> str:
     """Format a single standings row using canonical fields."""
@@ -58,14 +49,6 @@ def _format_standing_line(team_name: str, stats: Dict) -> str:
         red = stats.get("red_cards")
         line += f" YC:{yellow if yellow is not None else '?'} RC:{red if red is not None else '?'}"
     return line
-
-
-def _group_sort_key(group_name: str) -> tuple:
-    if group_name == "UNKNOWN":
-        return (2, "", group_name)
-    if group_name in _GROUP_ORDER:
-        return (0, _GROUP_ORDER[group_name], group_name)
-    return (1, group_name.lower(), group_name)
 
 
 def format_season_standings_title(competition_name: str, season_year: int, season_ids: Sequence[int]) -> str:
@@ -105,7 +88,7 @@ def format_standings_table_for_telegram(
         group_name = stats.get("group") or stats.get("conference") or "UNKNOWN"
         grouped_standings.setdefault(group_name, []).append((team_name, stats))
 
-    for group_name in sorted(grouped_standings.keys(), key=_group_sort_key):
+    for group_name in sorted(grouped_standings, key=lambda name: (name == "UNKNOWN", name.casefold())):
         message += f"<b>{group_name}</b>\n"
         for team_name, stats in grouped_standings[group_name]:
             message += _format_standing_line(team_name, stats) + "\n"
@@ -289,7 +272,7 @@ def send_berth_allocation_debug(
     send_telegram_message(message, os.environ["PERSONAL_CHAT_ID"])
 
 
-def send_argentina_zones_standings_debug(
+def send_argentina_standings_debug(
     *,
     current_standings: Dict[str, Dict] | None,
     annual_table: Sequence[SeasonStanding],

@@ -1,8 +1,7 @@
 """Allocate phase berths from the same scoped standings for P1 and M5."""
 
 from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_phase_berths
-from modules.competition.competition_group_memberships import get_team_group
-from modules.competition.rule_terms import GroupingMethod, RankingScope
+from modules.competition.rule_terms import GroupingMethod, RankingScope, SelectionMethod
 from modules.competition.standings_rows import standing_identity, table_rows
 from modules.standings.calculator import build_standings_snapshot
 
@@ -21,19 +20,18 @@ def allocate_phase_berths_from_standings(phase_rules, profile, identity, standin
             standings_policy=policy, season_completion_ratio=completion,
         )) or ()
 
+    methods = {rule.rank_selection.selection_method for rule in phase_rules}
+    scopes = {rule.rank_selection.ranking_scope for rule in phase_rules}
+    if SelectionMethod.DIVISION_WINNERS in methods:
+        scopes.add(RankingScope.DIVISION)
     phase_tables = {
         scope: (table_rows(standings) or ())
         if scope == RankingScope.GLOBAL and profile.grouping_method == GroupingMethod.LEAGUE_WIDE
         else rank(standings, scope)
-        for scope in {rule.rank_selection.ranking_scope for rule in phase_rules}
+        for scope in scopes
     }
     rank_pool = None
-    if profile.phase_division_grouping is not None:
-        division_rows = {
-            name: dict(row, division=get_team_group(name, profile.phase_division_grouping))
-            for name, row in standings.items()
-        }
-        phase_tables[RankingScope.DIVISION] = rank(division_rows, RankingScope.DIVISION)
+    if methods & {SelectionMethod.DIVISION_WINNERS, SelectionMethod.BEST_REMAINING}:
         names = {standing_identity(row, name): name for name, row in standings.items()}
 
         def rank_pool(rows):

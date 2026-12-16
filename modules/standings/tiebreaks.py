@@ -10,16 +10,17 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from functools import partial
 
-from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingMetric
+from modules.competition.rule_terms import RankingIssue, RankingMetric
 from modules.competition.standings_policies import MLB_SECOND_HALF_START
-
-from modules.competition.competition_group_memberships import get_team_group
 
 
 class TieBreakRecords:
     """One indexed view of the match records used by the three procedures."""
 
-    def __init__(self, matches, scoring):
+    def __init__(self, matches, scoring, rows):
+        self.groups = {team: row.get("league") or row.get("conference") or row.get("group")
+                       for team, row in rows.items()}
+        self.divisions = {team: row.get("division") for team, row in rows.items()}
         self.games = defaultdict(list)
         self.starts_at = defaultdict(list)
         for match in matches:
@@ -34,7 +35,10 @@ class TieBreakRecords:
             away_win = Fraction(str(scoring.draw if winner == "X" else win if winner == "2" else loss)) / maximum
             self.games[home].append((away, home_win, hs, aws))
             self.games[away].append((home, away_win, aws, hs))
-            for team in (home, away):
+            for side, team in (("home", home), ("away", away)):
+                if team not in rows:
+                    self.groups[team] = match.get(f"{side}_group")
+                    self.divisions[team] = match.get(f"{side}_division")
                 self.starts_at[team].append(match.get("startTimestamp"))
 
     def against(self, team, opponents=None):
@@ -44,8 +48,11 @@ class TieBreakRecords:
         games = self.against(team, opponents)
         return sum((game[1] for game in games), Fraction(0)) / len(games) if games else Fraction(0)
 
-    def members(self, method: GroupingMethod, group):
-        return {team for team in self.games if get_team_group(team, method) == group}
+    def group_members(self, group):
+        return {team for team, value in self.groups.items() if value == group}
+
+    def division_members(self, division):
+        return {team for team, value in self.divisions.items() if value == division}
 
     def net_points(self, team, opponents=None):
         return sum(scored - allowed for _, _, scored, allowed in self.against(team, opponents))
@@ -95,20 +102,17 @@ def nba_tiebreak(names, records, *, closing=True):
     """
     exhausted = OFFICIAL_TIEBREAK_UNRESOLVED if closing else None
 
-    def group(team):
-        return get_team_group(team, GroupingMethod.NBA_CONFERENCE)
-
-    def division(team):
-        return get_team_group(team, GroupingMethod.NBA_DIVISION)
+    group = records.groups.get
+    division = records.divisions.get
 
     def eligible(conference):
-        members = records.members(GroupingMethod.NBA_CONFERENCE, conference)
+        members = records.group_members(conference)
         percentages = sorted((records.percentage(team) for team in members), reverse=True)
         cutoff = percentages[min(9, len(percentages) - 1)] if percentages else Fraction(0)
         return {team for team in members if records.percentage(team) >= cutoff}
 
     def division_winner(team):
-        members = records.members(GroupingMethod.NBA_DIVISION, division(team))
+        members = records.division_members(division(team))
         best = max((records.percentage(name) for name in members), default=Fraction(0))
         leaders = [name for name in members if records.percentage(name) == best]
         if team not in leaders:
@@ -135,13 +139,18 @@ def nba_tiebreak(names, records, *, closing=True):
         if len(tied) > 2:
             sequence.append(h2h)
         if len({division(team) for team in tied}) == 1:
-            sequence.append(_comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.NBA_DIVISION, division(team)))))
+            sequence.append(_comparison(tied, lambda team: records.percentage(team, records.division_members(division(team)))))
         sequence.extend((
-            _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.NBA_CONFERENCE, group(team)))),
+            _comparison(tied, lambda team: records.percentage(team, records.group_members(group(team)))),
             _comparison(tied, lambda team: records.percentage(team, eligible(group(team)))),
         ))
         if len(tied) == 2:
-            sequence.append(_comparison(tied, lambda team: records.percentage(team, eligible("Western" if group(team) == "Eastern" else "Eastern"))))
+            def opposite_conference(team):
+                others = {name for name in records.groups.values() if name and name != group(team)}
+                opponents = {opponent for other in others for opponent in eligible(other)}
+                return records.percentage(team, opponents)
+
+            sequence.append(_comparison(tied, opposite_conference))
         sequence.append(_comparison(tied, records.net_points))
         return sequence
 
@@ -152,11 +161,11 @@ def _mlb_second_half(tied, records):
     """Compare intraleague results after the break, then add games in reverse order."""
     games = {}
     for team in tied:
-        league = get_team_group(team, GroupingMethod.MLB_LEAGUE)
+        league = records.groups.get(team)
         games[team] = [
             (timestamp, opponent, result)
             for (opponent, result, _, _), timestamp in zip(records.games[team], records.starts_at[team], strict=True)
-            if get_team_group(opponent, GroupingMethod.MLB_LEAGUE) == league
+            if records.groups.get(opponent) == league
         ]
     timestamps = [timestamp for visits in games.values() for timestamp, _, _ in visits]
     if not timestamps or None in timestamps:
@@ -189,7 +198,7 @@ def mlb_tiebreak(names, records, *, closing=True):
         if len(tied) > 4:
             yield _unavailable(RankingIssue.UNIMPLEMENTED_MLB_FIVE_PLUS_TEAM_PROCEDURE)
             return
-        if any(not get_team_group(team, GroupingMethod.MLB_DIVISION) or not get_team_group(team, GroupingMethod.MLB_LEAGUE) for team in tied):
+        if any(not records.divisions.get(team) or not records.groups.get(team) for team in tied):
             yield _comparison(tied, lambda team: records.percentage(team, tied))
             yield _unavailable(RankingIssue.MISSING_MLB_GROUP_MEMBERSHIP)
             return
@@ -201,8 +210,8 @@ def mlb_tiebreak(names, records, *, closing=True):
             yield _comparison(tied, beats_each)
         yield from (
             _comparison(tied, lambda team: records.percentage(team, tied)),
-            _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.MLB_DIVISION, get_team_group(team, GroupingMethod.MLB_DIVISION)))),
-            _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.MLB_LEAGUE, get_team_group(team, GroupingMethod.MLB_LEAGUE)))),
+            _comparison(tied, lambda team: records.percentage(team, records.division_members(records.divisions.get(team)))),
+            _comparison(tied, lambda team: records.percentage(team, records.group_members(records.groups.get(team)))),
         )
         if closing:
             for result in _mlb_second_half(tied, records):
@@ -225,11 +234,8 @@ def nfl_tiebreak(names, records, *, closing=True):
     a tie still level after net points is shared, since net touchdowns are not stored.
     """
     exhausted = OFFICIAL_TIEBREAK_UNRESOLVED if closing else None
-    def division(team):
-        return get_team_group(team, GroupingMethod.NFL_DIVISION)
-
-    def conference(team):
-        return get_team_group(team, GroupingMethod.NFL_CONFERENCE)
+    division = records.divisions.get
+    conference = records.groups.get
 
     def opponent_strength(team, victories_only):
         opponents = [opponent for opponent, win, _, _ in records.games[team]
@@ -238,7 +244,7 @@ def nfl_tiebreak(names, records, *, closing=True):
         return sum((game[1] for game in games), Fraction(0)) / len(games) if games else Fraction(0)
 
     def combined_rank(team, same_conference):
-        members = records.members(GroupingMethod.NFL_CONFERENCE, conference(team)) if same_conference else set(records.games)
+        members = records.group_members(conference(team)) if same_conference else set(records.games)
         scored = {name: sum(game[2] for game in records.games[name]) for name in members}
         allowed = {name: sum(game[3] for game in records.games[name]) for name in members}
         return -(2 + sum(value > scored[team] for value in scored.values())
@@ -250,7 +256,7 @@ def nfl_tiebreak(names, records, *, closing=True):
         same_division = len({division(team) for team in tied}) == 1
         common = set.intersection(*(set(game[0] for game in records.games[team]) for team in tied))
         common_metric = _comparison(tied, lambda team: records.percentage(team, common))
-        conf_metric = _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.NFL_CONFERENCE, conference(team))))
+        conf_metric = _comparison(tied, lambda team: records.percentage(team, records.group_members(conference(team))))
         def sweep(team):
             against = {opponent: records.against(team, {opponent}) for opponent in tied if opponent != team}
             if all(games and all(game[1] == 1 for game in games) for games in against.values()):
@@ -263,7 +269,7 @@ def nfl_tiebreak(names, records, *, closing=True):
                                 else lambda team: records.percentage(team, tied))]
         if same_division:
             sequence.extend((
-                _comparison(tied, lambda team: records.percentage(team, records.members(GroupingMethod.NFL_DIVISION, division(team)))),
+                _comparison(tied, lambda team: records.percentage(team, records.division_members(division(team)))),
                 common_metric, conf_metric,
             ))
         else:
@@ -275,7 +281,7 @@ def nfl_tiebreak(names, records, *, closing=True):
             _comparison(tied, lambda team: opponent_strength(team, False)),
             _comparison(tied, lambda team: combined_rank(team, True)),
             _comparison(tied, lambda team: combined_rank(team, False)),
-            _comparison(tied, lambda team: records.net_points(team, common if same_division else records.members(GroupingMethod.NFL_CONFERENCE, conference(team)))),
+            _comparison(tied, lambda team: records.net_points(team, common if same_division else records.group_members(conference(team)))),
             _comparison(tied, records.net_points),
         ))
         if closing:

@@ -111,6 +111,10 @@ def test_nfl_win_pct_half_tie_ranking(monkeypatch):
     rows.extend(_build_rows_for_record("Buffalo Bills", wins=8, losses=7, ties=1))
     rows.extend(_build_rows_for_record("Miami Dolphins", wins=8, losses=8, ties=0))
 
+    for row in rows:
+        row.competition_id = 5153
+        row.home_group = row.away_group = "AFC"
+        row.home_division = row.away_division = "AFC East"
     standings = _compute(monkeypatch, 75522, rows, "American football")
 
     assert standings["Buffalo Bills"]["points"] == pytest.approx(8.5)
@@ -164,7 +168,9 @@ def test_grouped_unmapped_team_warned_not_dropped(monkeypatch, caplog):
         _make_row("Mystery Team", "Boston Celtics", 101, 99, "1", "REG"),
     ]
 
-    # Pin the toggle so the test is independent of the local .env value.
+    rows[0].competition_id = 176
+    rows[0].home_group = rows[0].home_division = None
+    rows[0].away_group, rows[0].away_division = "Eastern", "Atlantic"
     caplog.set_level("WARNING")
     standings = _compute(
         monkeypatch,
@@ -174,6 +180,8 @@ def test_grouped_unmapped_team_warned_not_dropped(monkeypatch, caplog):
         source_unique_tournament_id=NBA_UNIQUE_TOURNAMENT_ID,
     )
 
+    assert standings["Boston Celtics"]["group"] == "Eastern"
+    assert standings["Boston Celtics"]["rank"] is None
     assert "Mystery Team" in standings
     assert standings["Mystery Team"]["group"] == "UNKNOWN"
     assert standings["Mystery Team"]["conference"] == "UNKNOWN"

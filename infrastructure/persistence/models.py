@@ -292,6 +292,7 @@ class SeasonGroupMembership(Base):
     season_id = Column(Integer, ForeignKey("seasons.id"), primary_key=True)
     participant_id = Column(Integer, ForeignKey("participants.participant_id"), primary_key=True)
     group_name = Column(Text, nullable=False)
+    division_name = Column(Text)
 
 
 class Result(Base):

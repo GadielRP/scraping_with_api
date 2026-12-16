@@ -6,7 +6,6 @@ from modules.competition import competition_ids as ids
 from modules.competition import competitive_boundaries
 from modules.competition.berth_allocation_engine.models import AllocatedBerth, BerthAllocation, QualificationDestination
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
-from modules.competition.competition_group_memberships import MLB_AMERICAN_LEAGUE
 from modules.competition.competition_profiles import COMPETITION_PROFILES, get_competition_profile
 from modules.competition.competitive_boundaries import CHASE, DEFEND, team_boundaries
 from modules.competition.final_outcome import ParticipantIdentity
@@ -141,7 +140,8 @@ def _nhl_wild_card_rows(wild_card_points=94):
         "Pittsburgh Penguins": 65, "Columbus Blue Jackets": 40,
     }
     return {
-        name: {"points": points, "games_played": 80, "conference": "Eastern", "participant_identity": club(index)}
+        name: {"points": points, "games_played": 80, "conference": "Eastern",
+               "division": "Atlantic" if index <= 8 else "Metropolitan", "participant_identity": club(index)}
         for index, (name, points) in enumerate(scores.items(), 1)
     }
 
@@ -199,10 +199,15 @@ def test_mlb_wild_card_preserves_detroit_but_losing_the_bye_changes_torontos_rou
         "Toronto Blue Jays": 90, "New York Yankees": 88, "Boston Red Sox": 86,
         "Seattle Mariners": 89, "Houston Astros": 84, "Detroit Tigers": 85, "Cleveland Guardians": 83,
     }
+    divisions = {
+        "AL East": ("Toronto Blue Jays", "New York Yankees", "Boston Red Sox", "E4", "E5"),
+        "AL West": ("Seattle Mariners", "Houston Astros", "W3", "W4", "W5"),
+        "AL Central": ("Detroit Tigers", "Cleveland Guardians", "C3", "C4", "C5"),
+    }
     rows = {
         name: {"points": wins.get(name, 55 - index), "wins": wins.get(name, 55 - index), "games_played": 156,
-               "league": "AL", "participant_identity": club(index)}
-        for index, name in enumerate(sorted(MLB_AMERICAN_LEAGUE), 1)
+               "league": "AL", "division": division, "participant_identity": club(index)}
+        for index, (division, name) in enumerate(((d, n) for d, teams in divisions.items() for n in teams), 1)
     }
     berths = phase_allocation(rows, ids.MLB, rules)
     detroit = team_boundaries("Detroit Tigers", rows, rules, berths, games_per_team=162)

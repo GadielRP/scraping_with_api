@@ -20,10 +20,11 @@ def _resolved_event(cid):
 def test_ahl_payload_exposes_division_and_scoring_preserves_overtime_loss_point():
     profile = get_competition_profile(554)
     stats = _create_team_stats("North")
-    stats.update(wins=2, ot_so_wins=1, losses=1, ot_losses=1, games_played=3)
+    stats.update(division="North", conference="Eastern", wins=2, ot_so_wins=1, losses=1, ot_losses=1, games_played=3)
     _finalize_team_stats(stats, profile)
     payload = _build_team_standing_payload(stats, {"position": 1}, profile, "North")
     assert payload["division"] == "North"
+    assert payload["conference"] == "Eastern"
     assert payload["points"] == 5
 
 

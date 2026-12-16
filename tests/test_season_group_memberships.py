@@ -15,10 +15,10 @@ from modules.competition.qualification_rules import build_qualification_rules
 from modules.standings import calculator, group_sync
 
 
-def _table(tournament, name, participants):
+def _table(tournament, name, participants, family=155):
     return {
         "name": name, "type": "total",
-        "tournament": {"id": tournament, "uniqueTournament": {"id": 155}, "isGroup": False},
+        "tournament": {"id": tournament, "uniqueTournament": {"id": family}, "isGroup": False},
         "rows": [{"team": {"id": team, "name": "ignored alias"}} for team in participants],
     }
 
@@ -88,8 +88,20 @@ def test_2027_single_table_awards_sixteen_places_and_preserves_prior_formats(ide
     assert profile is get_competition_profile(identity)
     assert profile.grouping_method == "league_wide"
     assert profile.resolve_standings_format(2027, "regular_season").games_per_team == 15
-    rows = {f"Club {i}": {"rank": i, "participant_identity": {"source": "sofascore", "source_participant_id": i},
-                          "season_completion_ratio": 1.0} for i in range(1, 31)}
+    # A complete 225-game schedule with a distinct goal difference for every club.
+    records = [
+        dict(home_team=f"Club {i}", away_team=f"Club {j}", home_score=j - i, away_score=0, winner="1",
+             home_participant_identity={"source": "sofascore", "source_participant_id": i},
+             away_participant_identity={"source": "sofascore", "source_participant_id": j})
+        for i in range(1, 16) for j in range(16, 31)
+    ]
+    stats = {}
+    for record in records:
+        calculator._register_match_record(record, stats, profile, None)
+    progress = calculator._cut_progress(profile, 2027, datetime(2027, 12, 31, tzinfo=timezone.utc), stats)
+    rows = calculator._finalize_standings_snapshot(stats, profile, records, progress)
+    assert all(row["group"] is None and row["games_played"] == 15 for row in rows.values())
+    assert [rows[f"Club {i}"]["rank"] for i in range(1, 31)] == list(range(1, 31))
     berths = allocate_phase_berths_from_standings(
         build_qualification_rules(profile).phase_berths, profile, identity, rows,
     )
@@ -158,3 +170,35 @@ def test_missing_zone_keeps_global_results_and_retry_releases_phase_berths(monke
     rows, berths = standings_and_berths()
     assert rows["Club 15"]["rank"] == rows["Club 16"]["rank"] == 1
     assert {b.participant.source_participant_id for b in berths} == set(range(8, 24))
+
+
+def test_nba_cup_uses_the_regular_draw_and_rejects_partial_divisions(database):
+    with database.get_session() as session:
+        competition = session.get(Competition, 9)
+        competition.source_unique_tournament_id, competition.source_tournament_id = 132, 177
+        session.get(Season, 70268).year = 2026
+    regular = [
+        _table(177, "Eastern Conference", range(1, 16), 132),
+        _table(177, "Western Conference", range(16, 31), 132),
+        _table(177, "NBA 26/27", range(1, 31), 132),
+        *[_table(177, f"D{i} Division", range(i, i + 5), 132) for i in range(1, 31, 5)],
+    ]
+    cup = [_table(177, "NBA Cup 2026, East Group A", range(1, 6), 132)]
+    fetch = Mock(side_effect=lambda sid, family: cup if sid == 70268 else regular)
+    assert group_sync.sync_season_groups(fetch, 132, 70268, apply=True)
+    with database.get_session() as session:
+        saved = {(row.season_id, row.participant_id): (row.group_name, row.division_name)
+                 for row in session.scalars(select(SeasonGroupMembership))}
+    assert len(saved) == 60
+    assert saved[70268, 116] == saved[87913, 116] == ("Western", "D16")
+    regular.pop()
+    assert not group_sync.sync_season_groups(fetch, 132, 87913, apply=True, replace=True)
+    assert len(_draws(database)) == 60
+
+
+@pytest.mark.parametrize("year,atlantic,north", [(2025, 6, 5), (2026, 5, 6)])
+def test_ahl_quotas_follow_the_edition(year, atlantic, north):
+    rules = build_qualification_rules(get_competition_profile(ids.AHL, year))
+    assert {rule.rank_selection.ranking_group: rule.places for rule in rules.phase_berths} == {
+        "Atlantic": atlantic, "North": north, "Central": 5, "Pacific": 7,
+    }

@@ -462,9 +462,8 @@ def _conference_table(conferences, played, value):
 
 
 def test_percentage_tables_measure_the_gap_in_wins():
-    from modules.competition.competition_group_memberships import NBA_EASTERN_CONFERENCE, NBA_WESTERN_CONFERENCE
-
-    east, west = sorted(NBA_EASTERN_CONFERENCE), sorted(NBA_WESTERN_CONFERENCE)
+    east = [f"East {i}" for i in range(15)]
+    west = [f"West {i}" for i in range(15)]
     analysis = _conference_table(
         {"Eastern": east, "Western": west}, 75,
         lambda rank: {"wins": 60 - 2 * rank, "losses": 15 + 2 * rank, "points": 60 - 2 * rank,
@@ -488,14 +487,13 @@ def test_percentage_tables_measure_the_gap_in_wins():
 
 
 def test_wild_card_is_not_a_global_top_eight_cutoff():
-    from modules.competition.competition_group_memberships import get_team_group, NHL_EASTERN_CONFERENCE
-
-    teams = sorted(NHL_EASTERN_CONFERENCE)
-    atlantic = [team for team in teams if get_team_group(team, GroupingMethod.NHL_DIVISION) == "Atlantic"]
-    metropolitan = [team for team in teams if team not in atlantic]
+    atlantic = [f"Atlantic {i}" for i in range(8)]
+    metropolitan = [f"Metropolitan {i}" for i in range(8)]
     # The whole Atlantic is above the Metropolitan: three Metropolitan clubs still win their division.
     order = atlantic + metropolitan
     analysis = _conference_table({"Eastern": order}, 75, lambda rank: {"points": 100 - 2 * rank, "wins": 50 - rank})
+    for name in order:
+        analysis.current_standings[name]["division"] = "Atlantic" if name in atlantic else "Metropolitan"
     event = _with_teams(_configured_event("nhl"), atlantic[4], atlantic[5])
     result = _calculate_m5(analysis, event)
     assert result.raw["m5_status"] == "ACTIVE"

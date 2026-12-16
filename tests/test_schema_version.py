@@ -57,7 +57,7 @@ def test_schema_gate_requires_current_revision() -> None:
     with engine.begin() as connection:
         connection.execute(text(
             "CREATE TABLE competition_season_group_memberships (competition_id INTEGER, "
-            "season_id INTEGER, participant_id INTEGER, group_name TEXT)"
+            "season_id INTEGER, participant_id INTEGER, group_name TEXT, division_name TEXT)"
         ))
     assert verify_schema_at_head(engine)
 

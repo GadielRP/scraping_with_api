@@ -28,7 +28,7 @@ from infrastructure.persistence.repositories.pillar_mining_repository import (
     PillarMiningRepository,
 )
 from modules.standings.telegram_report import (
-    send_argentina_zones_standings_debug,
+    send_argentina_standings_debug,
     send_berth_allocation_debug,
 )
 from modules.competition.competition_ids import ARGENTINA_CLAUSURA
@@ -652,7 +652,7 @@ class EventPillarProcessor:
             annual_table = allocation.table if allocation is not None else None
             current_standings = getattr(event_context.streak_analysis, "current_standings", None)
             if annual_table is not None and competition.provider_identity == ARGENTINA_CLAUSURA:
-                send_argentina_zones_standings_debug(
+                send_argentina_standings_debug(
                     current_standings=current_standings,
                     annual_table=annual_table,
                     kickoff=identity.starts_at,

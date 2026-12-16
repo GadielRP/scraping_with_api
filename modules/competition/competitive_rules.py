@@ -373,7 +373,7 @@ class CompetitionRules:
     discipline: DisciplineRules | None = None
     qualification_sources: QualificationSources | None = None
     fair_play_carryover: CompetitionIdentity | None = None
-    phase_division_grouping: GroupingMethod | None = None
+    division_size: int | None = None
     # The published table of each group lists its division leaders first (e.g. NFL conference seeds).
     division_seeded_table: bool = False
     # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
@@ -408,7 +408,7 @@ class CompetitionRules:
         formats = {(item.season_year, item.phase) for item in self.edition_standings_formats}
         if len(formats) != len(self.edition_standings_formats):
             raise ValueError("an edition and phase can declare only one standings format")
-        if self.phase_division_grouping is None and (self.division_seeded_table or any(
+        if self.division_size is None and (self.division_seeded_table or any(
             rule.rank_selection.selection_method == SelectionMethod.DIVISION_WINNERS for rule in self.objectives or ()
         )):
-            raise ValueError("division-winner objectives and seeded tables require phase_division_grouping")
+            raise ValueError("division-winner objectives and seeded tables require division_size")

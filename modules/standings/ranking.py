@@ -6,7 +6,6 @@ from fractions import Fraction
 from itertools import combinations
 
 from modules.competition.rule_terms import (
-    GroupingMethod,
     IncompleteMeetingsAction,
     ObjectiveType,
     RankingIssue,
@@ -16,7 +15,6 @@ from modules.competition.rule_terms import (
     StandingsMetric,
 )
 
-from modules.competition.competition_group_memberships import AHL_CONFERENCE_BY_DIVISION, get_team_group
 from .tiebreaks import COMPLEX_TIEBREAKS, TieBreakRecords
 
 
@@ -152,7 +150,7 @@ def rank_division_seeded(items, profile, match_records, *, standings_policy):
 
     divisions = defaultdict(list)
     for name in rows:
-        divisions[get_team_group(name, profile.phase_division_grouping)].append(name)
+        divisions[rows[name].get("division")].append(name)
     leaders = []
     for division, names in divisions.items():
         ordered, positions = rank(names)
@@ -204,14 +202,11 @@ def rank_standings(items, profile, match_records, *, standings_policy):
 
     def conference_percentage(team):
         """Points percentage against clubs of the team's own conference (AHL)."""
-        def conference(name):
-            return AHL_CONFERENCE_BY_DIVISION.get(get_team_group(name, GroupingMethod.AHL_DIVISION))
-
-        own = conference(team)
+        own = rows[team].get("conference")
         if own is None:
             return None
         games = [m for m in records if team in (m["home_team"], m["away_team"])
-                 and conference(m["away_team"] if m["home_team"] == team else m["home_team"]) == own]
+                 and m.get("home_group") == m.get("away_group") == own]
         stats = build_head_to_head_stats((team,), games, profile.scoring)[team]
         if not stats["matches"]:
             return None
@@ -326,7 +321,7 @@ def rank_standings(items, profile, match_records, *, standings_policy):
         step, *remaining = steps
         if len(step.metrics) == 1 and step.metrics[0] in COMPLEX_TIEBREAKS:
             if complex_records is None:
-                complex_records = TieBreakRecords(records, profile.scoring)
+                complex_records = TieBreakRecords(records, profile.scoring, rows)
             return [(cluster, path + ((-index,),), reason, fallback)
                     for index, (cluster, reason) in enumerate(COMPLEX_TIEBREAKS[step.metrics[0]](names, complex_records))]
         if (step.only_two and len(names) != 2) or (step.only_multiple and len(names) <= 2):

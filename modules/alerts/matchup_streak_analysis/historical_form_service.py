@@ -245,9 +245,9 @@ class HistoricalFormService:
         debug_scope: Tuple,
     ) -> None:
         """Send the current standings table to the personal debug chat."""
-        # Argentina's zone and annual tables are sent together after annual
+        # Argentina's regular and annual tables are sent together after annual
         # standings preparation, where that calculation can be reused.
-        if self._is_argentina_zones_profile(debug_scope):
+        if self._is_argentina_profile(debug_scope):
             return
         personal_chat_id = os.getenv("PERSONAL_CHAT_ID", "")
         if not personal_chat_id:
@@ -277,7 +277,7 @@ class HistoricalFormService:
             send_telegram_message(fair_play_message, personal_chat_id)
 
     @staticmethod
-    def _is_argentina_zones_profile(debug_scope: Tuple) -> bool:
+    def _is_argentina_profile(debug_scope: Tuple) -> bool:
         """Identify Argentina editions from the provider IDs in the debug scope."""
         from modules.competition import competition_ids
 

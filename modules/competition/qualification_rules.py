@@ -36,9 +36,7 @@ def build_qualification_rules(profile: CompetitionRules) -> QualificationRules |
         TableBerthRule(rule.qualification_destination, places, rule.rank_selection)
         for rule in objectives if (places := _table_places(rule))
     )
-    phase_methods = {SelectionMethod.RANK_RANGE}
-    if profile.phase_division_grouping is not None:
-        phase_methods.update((SelectionMethod.DIVISION_WINNERS, SelectionMethod.BEST_REMAINING))
+    phase_methods = {SelectionMethod.RANK_RANGE, SelectionMethod.DIVISION_WINNERS, SelectionMethod.BEST_REMAINING}
     phase_berths = tuple(
         TableBerthRule(
             rule.qualification_destination,

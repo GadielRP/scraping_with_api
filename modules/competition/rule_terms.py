@@ -249,19 +249,12 @@ class StandingsMetric(StrEnum):
 
 
 class GroupingMethod(StrEnum):
-    """Resolutores existentes de pertenencia a grupos, conferencias o divisiones."""
+    """Primary scope of the published regular-season standings."""
 
     LEAGUE_WIDE = "league_wide"
-    NBA_CONFERENCE = "nba_conference"
-    NBA_DIVISION = "nba_division"
-    NFL_CONFERENCE = "nfl_conference"
-    NFL_DIVISION = "nfl_division"
-    MLB_LEAGUE = "mlb_league"
-    MLB_DIVISION = "mlb_division"
-    NHL_CONFERENCE = "nhl_conference"
-    NHL_DIVISION = "nhl_division"
-    MLS_CONFERENCE = "mls_conference"
-    AHL_DIVISION = "ahl_division"
+    CONFERENCE = "conference"
+    LEAGUE = "league"
+    DIVISION = "division"
     SEASON_GROUPS = "season_groups"
 
 

@@ -1,4 +1,8 @@
-# Zonas de clasificación por competición y temporada
+# Zonas, conferencias, ligas y divisiones por temporada
+
+La pertenencia de los clubes se guarda por identificador de participante, competición y temporada de SofaScore. El perfil de la edición determina qué tabla se publica, cómo se ordena y cuántos equipos clasifican. Un cambio de nombre de un equipo no requiere editar el perfil.
+
+## Primera División argentina
 
 La [Liga Profesional](https://www.ligaprofesional.ar/notas/institucional/2026/10/29/alternativa-superadora-anual/) fijó para 2027 una tabla de 30 equipos por semestre. Apertura y Clausura empiezan con cero puntos y clasifican a los 16 primeros a octavos después de 15 partidos. La anual suma 30 partidos por club. Se conservan los criterios de desempate existentes mientras no se publique un cambio.
 
@@ -11,11 +15,11 @@ La referencia del perfil es 2027. Las fases regulares de 2025 y 2026 conservan s
 | Consultar las tablas de SofaScore | `(unique_tournament_id, season_id)` |
 | Identificar la competición regular | `(source, source_unique_tournament_id, source_tournament_id)` |
 | Publicar un sorteo completo | `(competition_id, season_id)` |
-| Buscar la zona de un participante | `(competition_id, season_id, participant_id)` |
+| Buscar el grupo y la división de un participante | `(competition_id, season_id, participant_id)` |
 
 El año selecciona los resultados y las reglas de la edición. El cálculo utiliza el `season_id` de cada partido incluso con `--season-year`. Un interzonal suma puntos a dos zonas distintas.
 
-## Muestras comprobadas
+## Muestras argentinas comprobadas
 
 Las tres consultas a `/unique-tournament/155/season/{season_id}/standings/total` devolvieron estas tablas de fase regular.
 
@@ -30,13 +34,30 @@ En 2026 aparecen seis tablas intercaladas. Anual y Promedios comparten el torneo
 
 El año de un archivo de depuración requiere comprobación. La carpeta se genera con la primera tabla que devuelve el proveedor. Por ejemplo, la captura local llamada `argentina_apertura_2025_standings.json` contiene datos de 2026. La importación contrasta los años explícitos, el torneo y los participantes de los partidos locales.
 
+## Competiciones con conferencias y divisiones
+
+La migración `20261215_02` añade `division_name` a `competition_season_group_memberships`. Cada participante tiene una sola fila por competición y temporada. La columna `group_name` contiene su zona, conferencia o liga. La división es opcional según el formato.
+
+| Competición | Tabla publicada | Uso de la división | Ejemplo de temporada y familia de SofaScore |
+| --- | --- | --- | --- |
+| NBA | Conferencia | Desempates | `100772 132` |
+| MLB | Liga | Ganadores de división, comodines y desempates | `84695 11205` |
+| NFL | Conferencia | Cabezas de serie, comodines y desempates | `94366 9464` |
+| NHL | Conferencia | Tres primeros por división y comodines por conferencia | `98450 234` |
+| MLS | Conferencia | Sin divisiones | `86668 242` |
+| AHL | División | Cuota por división y desempate por conferencia | `98206 844` |
+
+En la NBA, los partidos que cuentan para la fase regular pueden pertenecer a la temporada de la Copa. La sincronización identifica los demás IDs con partidos regulares de la misma competición y año. Publica las conferencias y divisiones de la liga para todos esos IDs en una transacción. Si se inicia desde la Copa, busca las tablas de la liga. Los grupos de Copa quedan excluidos.
+
+La AHL conserva los tamaños y cupos de cada edición. En [2025/26](https://theahl.com/news/ahl-90th-season-opens) clasificaron seis de ocho equipos de Atlantic y cinco de siete de North. En [2026/27](https://theahl.com/news/ahl-begins-its-91st-season-tonight) corresponden cinco de siete a Atlantic y seis de ocho a North. El participante de SofaScore `45158` aparece en Atlantic en la primera edición y en North en la segunda.
+
 ## Flujo
 
 1. [Descubrimiento diario](../../modules/jobs/daily_discovery/pipeline.py) e [ingesta histórica](../../scripts/maintenance/sofascore/sport_seasons_processing.py) sincronizan las ediciones pendientes tras guardar los eventos. [El servicio](../../modules/standings/group_sync.py) hace una petición por familia y temporada fuera de la transacción de eventos. Si falta una fase, se vuelve a consultar cuando se procese de nuevo esa edición.
 2. [El adaptador](../../modules/sofascore/standings.py) extrae los identificadores externos de cada zona. [La validación](../../modules/competition/competition_group_memberships.py) usa el tamaño del grupo y el formato de edición de los [perfiles deportivos](../../modules/competition/competition_profiles.py). Para 2025 y 2026 son 30 clubes, dos grupos de 15 y 16 partidos por equipo. La [AFA describe el formato de 2025](https://www.afa.com.ar/Sitio/posts/formato-de-los-torneos-de-lpf-para-2025).
 3. [El repositorio](../../infrastructure/persistence/repositories/season_group_repository.py) resuelve los IDs canónicos por proveedor y comprueba que el sorteo incluya a todos los participantes observados. Publica cada fase en una transacción independiente. Una respuesta parcial, un participante duplicado o un ID desconocido dejan intacta la composición anterior.
-4. [El calculador](../../modules/standings/calculator.py) consulta las dos zonas mediante `LEFT JOIN` en la misma lectura de partidos que alimenta la clasificación puntual y la serie histórica. Las demás ligas conservan sus catálogos estáticos o su tabla única. Antes de habilitar una nueva edición con grupos, declarar su formato y comprobar la regla de tamaño de grupo.
-5. Si un participante observado carece de zona, el corte conserva puntos y posición global. Las posiciones zonales quedan sin resolver con `MISSING_GROUP_MEMBERSHIP` y se omite la asignación de fase. El cálculo anual es independiente. Una tabla anual completa permite descartar campeones externos sin confundirlos con participantes todavía ausentes.
+4. [El calculador](../../modules/standings/calculator.py) obtiene grupo y división de ambos participantes mediante `LEFT JOIN` al leer los partidos. La clasificación puntual, la serie histórica, los desempates, las plazas y los límites competitivos utilizan esos mismos datos. Las competiciones de tabla única omiten la consulta de grupos.
+5. Si falta una pertenencia obligatoria o hay datos contradictorios, el corte conserva puntos y calcula la posición global con los criterios disponibles. Las posiciones por grupo quedan sin resolver con `MISSING_GROUP_MEMBERSHIP`. El cálculo anual argentino es independiente. Una tabla anual completa permite descartar campeones externos sin confundirlos con participantes todavía ausentes.
 
 ## Operación
 
@@ -47,7 +68,10 @@ python -m alembic upgrade head
 python -m scripts.maintenance.sofascore.sync_season_groups 70268 155 --apply
 python -m scripts.maintenance.sofascore.sync_season_groups 77826 155 --apply
 python -m scripts.maintenance.sofascore.sync_season_groups 87913 155 --apply
+python -m scripts.maintenance.sofascore.sync_season_groups 100772 132 --apply
 ```
+
+En bases que ya contienen partidos, ejecutar la sincronización por temporada histórica con los dos IDs de SofaScore. En la NBA basta con el ID de la fase regular para cada año si los partidos de la Copa ya están cargados. Comprobar primero sin `--apply`. Una respuesta válida debe cubrir a todos los equipos observados. Las divisiones tienen que cubrir exactamente el mismo conjunto de participantes que las conferencias o ligas, y cada división debe estar contenida en una sola de ellas.
 
 Para importar una muestra, obtenerla con `python -m scripts.development.sofascore.get_standings 87913 155 --save-debug` y pasar la ruta resultante mediante `--input`. Para corregir una composición ya publicada, revisar las diferencias con esa misma muestra y `--tournament-id`. Solo después usar `--apply --replace` junto con el torneo elegido. El proceso de pre-start vacía su caché en cada ejecución.
 

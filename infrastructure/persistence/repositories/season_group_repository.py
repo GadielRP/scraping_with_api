@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from infrastructure.persistence.models import Competition, Event, Participant, Season, SeasonGroupMembership
+from modules.competition.competition_group_memberships import Membership
 from modules.competition.competition_identity import CompetitionIdentity
 from .competition_repository import CompetitionRepository
 
@@ -20,12 +21,18 @@ class GroupEdition:
     def _scope(self, model):
         return (model.competition_id == self.competition_id, model.season_id == self.season_id)
 
-    def memberships(self, session: Session) -> dict[int, str]:
-        return dict(session.execute(select(
-            SeasonGroupMembership.participant_id, SeasonGroupMembership.group_name,
-        ).where(*self._scope(SeasonGroupMembership))).all())
+    def other_regular_seasons(self, session: Session) -> list[int]:
+        """Provider season IDs that also contribute to the same regular table."""
+        return list(session.scalars(select(Event.season_id).join(Season, Season.id == Event.season_id).where(
+            Event.competition_id == self.competition_id, Season.year == self.year,
+            Event.round == "regular_season", Event.season_id != self.season_id,
+        ).distinct()))
 
-    def resolve_participants(self, session: Session, groups: dict[int, str]) -> dict[int, str]:
+    def memberships(self, session: Session) -> dict[int, Membership]:
+        rows = session.scalars(select(SeasonGroupMembership).where(*self._scope(SeasonGroupMembership)))
+        return {row.participant_id: Membership(row.group_name, row.division_name) for row in rows}
+
+    def resolve_participants(self, session: Session, groups: dict[int, Membership]) -> dict[int, Membership]:
         ids = dict(session.execute(select(
             Participant.source_participant_id, Participant.participant_id,
         ).where(Participant.source == self.identity.source, Participant.source_participant_id.in_(groups))).all())
@@ -38,15 +45,15 @@ class GroupEdition:
         absent = {team for match in observed for team in match} - set(ids.values())
         if absent:
             raise ValueError(f"Draw missing observed local participant IDs {sorted(absent, key=str)}")
-        return {ids[team]: name for team, name in groups.items()}
+        return {ids[team]: membership for team, membership in groups.items()}
 
-    def publish(self, session: Session, groups: dict[int, str], *, replace: bool) -> None:
+    def publish(self, session: Session, groups: dict[int, Membership], *, replace: bool) -> None:
         if replace:
             session.execute(delete(SeasonGroupMembership).where(*self._scope(SeasonGroupMembership)))
         session.add_all(SeasonGroupMembership(
             competition_id=self.competition_id, season_id=self.season_id,
-            participant_id=team, group_name=name,
-        ) for team, name in groups.items())
+            participant_id=team, group_name=membership.group, division_name=membership.division,
+        ) for team, membership in groups.items())
 
 
 def read_group_editions(

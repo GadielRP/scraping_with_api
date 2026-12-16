@@ -47,7 +47,6 @@ from modules.competition.berth_allocation_engine.models import (
 )
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
-from modules.competition.competition_group_memberships import get_team_group
 from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
@@ -147,12 +146,8 @@ class _Ladder:
         return next((i for i, group in enumerate(self.holders) if club in group), None)
 
 
-def _groups(name: str, row: Mapping, rules: CompetitionRules) -> frozenset[str]:
-    groups = {standing_group(row, scope) for scope in _GROUP_SCOPES}
-    if rules.phase_division_grouping is not None:
-        division = get_team_group(name, rules.phase_division_grouping)
-        groups.add(division.casefold() if division else None)
-    return frozenset(group for group in groups if group)
+def _groups(row: Mapping) -> frozenset[str]:
+    return frozenset(group for scope in _GROUP_SCOPES if (group := standing_group(row, scope)))
 
 
 def _won_through_table(berth: AllocatedBerth) -> bool:
@@ -429,7 +424,7 @@ def fixture_boundaries(
     maximum = rules.scoring.maximum_per_game
     remaining = {name: float(max(games_per_team - measures[name].games_played, 0)) for name in rows}
     tournament = _Table(TOURNAMENT_TABLE, {name: measures[name].points for name in rows}, remaining, maximum)
-    groups_by_team = {name: _groups(name, row, rules) for name, row in rows.items()}
+    groups_by_team = {name: _groups(row) for name, row in rows.items()}
     identities = {name: standing_identity(row, name) for name, row in rows.items()}
     names_by_identity = {identity: name for name, identity in identities.items()}
     # Clubs of a foreign table keep the event's names; a club absent from the event keeps its own.

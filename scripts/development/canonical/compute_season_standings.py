@@ -138,14 +138,14 @@ def main():
             if not result["standings"]:
                 parser.error(_no_results_message(session, competition, season_year))
             fair_play_standings = result["standings"]
-            if profile.grouping_method == GroupingMethod.SEASON_GROUPS and any(
+            if profile.grouping_method != GroupingMethod.LEAGUE_WIDE and any(
                 row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP for row in fair_play_standings.values()
             ):
                 missing = [name for name, row in fair_play_standings.items() if row.get("group") == "UNKNOWN"]
                 parser.error(
                     f"Incomplete season groups for competition={competition.competition_id} "
                     f"season_ids={result['season_ids']}: {', '.join(missing)}. "
-                    "Run scripts.maintenance.sofascore.sync_season_groups before computing zone standings."
+                    "Run scripts.maintenance.sofascore.sync_season_groups before computing grouped standings."
                 )
             streak = SimpleNamespace(
                 current_standings=result["standings"], league_totals_context=result.get("league_totals_context"),

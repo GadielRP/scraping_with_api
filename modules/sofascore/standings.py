@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
+from modules.competition.competition_group_memberships import SeasonGroups
 from modules.competition.competition_identity import CompetitionIdentity
 
 from .exceptions import SofaScoreNotFoundException
@@ -32,11 +33,28 @@ def get_standings_response(client, season_id: int, unique_tournament_id: int) ->
     return response["standings"]
 
 
+def _table_label(label: str) -> tuple[str, bool] | None:
+    """Return the canonical name and whether the table describes a division."""
+    group = re.fullmatch(r"(?:Group|Grupo)\s+([A-Z])", label, re.IGNORECASE)
+    if group:
+        return f"Group {group[1].upper()}", False
+    if label.endswith(" Conference"):
+        return label.removesuffix(" Conference"), False
+    if label.endswith(" Division"):
+        return label.removesuffix(" Division"), True
+    for prefix, short in (("American League", "AL"), ("National League", "NL"), ("AFC", "AFC"), ("NFC", "NFC")):
+        if label == prefix:
+            return short, False
+        if label.startswith(prefix + " "):
+            return short + label[len(prefix):], True
+    return None
+
+
 def extract_season_groups(
     tables: list[dict], competition: CompetitionIdentity, year: int,
-) -> list[tuple[str, list[int]]]:
+) -> SeasonGroups:
     """Read only the draw for one regular tournament in a possibly shared season response."""
-    groups = []
+    draw = SeasonGroups()
     for table in tables:
         tournament = table.get("tournament") or {}
         if tournament.get("id") != competition.source_tournament_id:
@@ -48,14 +66,20 @@ def extract_season_groups(
             raise ValueError(f"Table {name!r} does not belong to {year}")
         # Annual and average tables share the tournament ID, type and isGroup flag.
         label = name.rsplit(",", 1)[-1].strip()
-        match = re.fullmatch(r"(?:Group|Grupo)\s+([A-Z])", label, re.IGNORECASE)
-        if not match or table.get("type") != "total":
+        parsed = _table_label(label)
+        if not parsed or table.get("type") != "total":
             continue
+        if any(int(start) != year % 100 for start in re.findall(r"\b(\d{2})/\d{2}\b", name)):
+            raise ValueError(f"Table {name!r} does not belong to {year}")
+        key, is_division = parsed
+        tables_by_name = draw.divisions if is_division else draw.groups
+        if key in tables_by_name:
+            raise ValueError(f"Duplicate standings table {name!r}")
         teams = []
         for row in table.get("rows") or ():
             team_id = (row.get("team") or {}).get("id")
             if type(team_id) is not int or team_id <= 0:
                 raise ValueError(f"Invalid team ID in {name}")
             teams.append(team_id)
-        groups.append((f"Group {match[1].upper()}", teams))
-    return groups
+        tables_by_name[key] = teams
+    return draw

@@ -872,8 +872,8 @@ def test_nhl_wild_cards_skip_clubs_already_in_their_division_top_three():
 
 
 def test_division_winner_objectives_cannot_omit_the_division_grouping():
-    with pytest.raises(ValueError, match="phase_division_grouping"):
-        replace(COMPETITION_PROFILES[ids.NFL], phase_division_grouping=None)
+    with pytest.raises(ValueError, match="division_size"):
+        replace(COMPETITION_PROFILES[ids.NFL], division_size=None)
 
 
 def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
@@ -883,8 +883,11 @@ def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
         "NL": ("Milwaukee Brewers", "Los Angeles Dodgers", "Atlanta Braves", "San Diego Padres",
                "Chicago Cubs", "Philadelphia Phillies", "Arizona Diamondbacks"),
     }
+    divisions = {"AL": ("East", "East", "East", "Central", "Central", "West", "West"),
+                 "NL": ("Central", "West", "East", "West", "Central", "East", "West")}
     standings = {
-        name: {"group": league, "wins": 100 - rank, "points": 100 - rank, "games_played": 162,
+        name: {"division": f"{league} {divisions[league][rank - 1]}",
+               "group": league, "wins": 100 - rank, "points": 100 - rank, "games_played": 162,
                "season_completion_ratio": 1.0, "standings_policy": "closing_projection",
                "participant_identity": identity(index * 10 + rank)}
         for index, (league, names) in enumerate(leagues.items(), start=1)
