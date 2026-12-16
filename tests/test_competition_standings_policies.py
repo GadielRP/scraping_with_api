@@ -530,6 +530,18 @@ def test_cba_scores_two_points_per_win_and_one_per_ordinary_loss():
     assert profile.scoring.points({"wins": 3, "losses": 2, "ot_losses": 1}) == 8
 
 
+def test_cba_orders_by_points_even_when_the_win_percentage_is_lower():
+    profile = get_competition_profile(174)
+    a, b = _create_team_stats(None), _create_team_stats(None)
+    a.update(wins=7, losses=7, games_played=14)
+    b.update(wins=7, losses=6, games_played=13)
+    for row in (a, b):
+        _finalize_team_stats(row, profile)
+    assert (a["points"], a["pct"]) == (21, 0.5)
+    assert (b["points"], b["pct"]) == (20, 7 / 13)
+    assert _rank(174, a, b, standings_policy="in_season")[1]["A"]["position"] == 1
+
+
 def test_cba_uses_the_overall_ratio_only_if_the_head_to_head_is_level():
     a = _stats(goals_for=110, goals_against=95, goal_diff=15)
     b = _stats(goals_for=200, goals_against=180, goal_diff=20)

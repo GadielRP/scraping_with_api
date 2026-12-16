@@ -1,12 +1,13 @@
-"""Send full-season standings to the configured personal Telegram chat.
+"""Simulate standings through a local calendar day or across all stored results.
 
 Examples:
     python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition NBA
+    python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition NBA --cutoff-date 2026-12-14 --standings-json
     python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition 310 --annual
     python -m scripts.development.canonical.compute_season_standings --season-year 2026 --competition LIGA_MX_APERTURA
 
-The calculators require a cutoff. A far-future bound includes every stored result
-for the selected season; it does not force final rankings or invent missing games.
+The cutoff is exclusive at the next local midnight. Without a date, a far-future
+bound includes every stored result for the selected season.
 The tie-break sequence is chosen from the stored results: the closing sequence applies
 only when every game of the season is stored (100 %); otherwise the in-season one does.
 The report title shows the policy used and the season completion ratio.
@@ -16,9 +17,10 @@ resolve_p1_competition_context and the berths allocated by prepare_qualification
 """
 
 import argparse
+import json
 import os
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 from sqlalchemy import func, or_, select
@@ -40,6 +42,8 @@ from modules.standings.telegram_report import (
     debug_standings_enabled,
 )
 from infrastructure.network.telegram import send_telegram_message
+from infrastructure.settings import Config
+from shared.temporal import local_day_bounds_utc
 from modules.standings.season_aggregate import calculate_season_aggregate_standings
 from modules.standings.calculator import standings_calculator
 from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
@@ -76,9 +80,10 @@ def _matching_competitions(session, value):
     return [item for item in competitions if item.display_name.lower() == name] or competitions
 
 
-def _no_results_message(session, competition, season_year):
+def _no_results_message(session, competition, season_year, cutoff_date=None):
     """Explain an empty table, and catch a season id passed where the year belongs."""
-    message = f"No stored results for {competition.display_name} in season year {season_year}."
+    through = f" through {cutoff_date} ({Config.TIMEZONE})" if cutoff_date else ""
+    message = f"No stored results for {competition.display_name} in season year {season_year}{through}."
     season = session.get(Season, season_year)
     if season is not None and season.year != season_year:
         message += f" {season_year} is the id of season {season.name}; use --season-year {season.year}."
@@ -91,8 +96,12 @@ def main():
     parser.add_argument("--competition", "--competition-id", required=True,
                         help="Local competition ID, competition_ids.py name or symbol, or exact database name (case insensitive).")
     parser.add_argument("--annual", action="store_true", help="Use the profile's shared season aggregate table.")
+    parser.add_argument("--cutoff-date", type=date.fromisoformat, metavar="YYYY-MM-DD",
+                        help=f"Include results available through this day in {Config.TIMEZONE}.")
+    parser.add_argument("--standings-json", action="store_true",
+                        help="Print only the standings as JSON, skipping Telegram and berth allocation.")
     arguments = parser.parse_args()
-    if not debug_standings_enabled():
+    if not arguments.standings_json and not debug_standings_enabled():
         parser.error("Configure TELEGRAM_BOT_TOKEN and PERSONAL_CHAT_ID to send standings.")
     with db_manager.get_session() as session:
         competitions = _matching_competitions(session, arguments.competition)
@@ -105,30 +114,25 @@ def main():
         if profile is None:
             parser.error(f"No sporting profile for competition_id={competition.competition_id}")
         # Year 3000 is also representable by Windows' Unix timestamp conversion.
-        all_results_bound = datetime(3000, 1, 1, tzinfo=timezone.utc)
-        # The pre-start pipeline's inputs: a competition context and the standings its streak carries.
-        # Aggregate tables are computed by prepare_qualification itself, so no current standings are needed.
-        competition_context = build_competition_context(competition)
-        streak = SimpleNamespace(current_standings=None, league_totals_context=None)
+        cutoff = (local_day_bounds_utc(arguments.cutoff_date, Config.TIMEZONE)[1]
+                  if arguments.cutoff_date else datetime(3000, 1, 1, tzinfo=timezone.utc))
         if arguments.annual:
             sources = profile.qualification_sources
             if sources is None or sources.shared_table is None:
                 parser.error("Annual mode requires a shared table in the profile.")
             result = calculate_season_aggregate_standings(
-                session, sources.shared_table, season_year=season_year, kickoff_cutoff=all_results_bound,
+                session, sources.shared_table, season_year=season_year, kickoff_cutoff=cutoff,
             )
             if not result.standings:
-                parser.error(_no_results_message(session, competition, season_year))
+                parser.error(_no_results_message(session, competition, season_year, arguments.cutoff_date))
             policy_name = result.standings_policy
             completion_ratio = result.season_completion_ratio
-            title = format_season_standings_title(competition.display_name, season_year, result.season_ids)
-            title += f" | {_policy_label(policy_name, completion_ratio)}"
-            report = format_annual_standings_table_for_telegram(result.standings, title)
-            fair_play_standings = {row.name: asdict(row) for row in result.standings}
+            season_ids = result.season_ids
+            standings = {row.name: asdict(row) for row in result.standings}
             standings_rules = sources.shared_table.standings
         else:
             result = standings_calculator.calculate_standings_bundle_at(
-                season_id=None, season_year=season_year, cutoff_timestamp=all_results_bound.timestamp(),
+                season_id=None, season_year=season_year, cutoff_timestamp=cutoff.timestamp(),
                 competition_id=competition.competition_id,
                 source_unique_tournament_id=competition.source_unique_tournament_id,
                 source_tournament_id=competition.source_tournament_id,
@@ -136,29 +140,45 @@ def main():
             if result.get("status") == "ERROR":
                 parser.error(result["error"])
             if not result["standings"]:
-                parser.error(_no_results_message(session, competition, season_year))
-            fair_play_standings = result["standings"]
+                parser.error(_no_results_message(session, competition, season_year, arguments.cutoff_date))
+            standings = result["standings"]
             if profile.grouping_method != GroupingMethod.LEAGUE_WIDE and any(
-                row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP for row in fair_play_standings.values()
+                row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP for row in standings.values()
             ):
-                missing = [name for name, row in fair_play_standings.items() if row.get("group") == "UNKNOWN"]
+                missing = [name for name, row in standings.items() if row.get("group") == "UNKNOWN"]
                 parser.error(
                     f"Incomplete season groups for competition={competition.competition_id} "
                     f"season_ids={result['season_ids']}: {', '.join(missing)}. "
-                    "Run scripts.maintenance.sofascore.sync_season_groups before computing grouped standings."
+                    "To backfill missing draws, run python -m scripts.maintenance.sofascore.sync_season_groups "
+                    "--all-pending --apply"
                 )
-            streak = SimpleNamespace(
-                current_standings=result["standings"], league_totals_context=result.get("league_totals_context"),
-            )
-            first_row = next(iter(fair_play_standings.values()), {})
+            first_row = next(iter(standings.values()), {})
             policy_name = first_row.get("standings_policy", "in_season")
             completion_ratio = first_row.get("season_completion_ratio")
-            title = format_season_standings_title(competition.display_name, season_year, result["season_ids"])
-            title += f" | {_policy_label(policy_name, completion_ratio)}"
-            report = format_standings_table_for_telegram(result["standings"], title)
+            season_ids = result["season_ids"]
             standings_rules = profile.standings
+        if arguments.standings_json:
+            print(json.dumps({
+                "competition_id": competition.competition_id, "season_year": season_year,
+                "season_ids": season_ids, "annual": arguments.annual,
+                "cutoff_exclusive_utc": cutoff.isoformat(), "timezone": Config.TIMEZONE,
+                "policy": policy_name, "completion": completion_ratio, "standings": standings,
+            }, default=str))
+            return
+        # Annual qualification computes its own shared table and needs no regular-season streak.
+        competition_context = build_competition_context(competition)
+        streak = SimpleNamespace(
+            current_standings=None if arguments.annual else standings,
+            league_totals_context=None if arguments.annual else result.get("league_totals_context"),
+        )
+        title = format_season_standings_title(competition.display_name, season_year, season_ids)
+        if arguments.cutoff_date:
+            title += f" | through {arguments.cutoff_date} ({Config.TIMEZONE})"
+        title += f" | {_policy_label(policy_name, completion_ratio)}"
+        report = (format_annual_standings_table_for_telegram(result.standings, title) if arguments.annual
+                  else format_standings_table_for_telegram(standings, title))
         event_identity = EventIdentity(
-            event_id=0, participants_label=title, starts_at=all_results_bound, minutes_until_start=None,
+            event_id=0, participants_label=title, starts_at=cutoff, minutes_until_start=None,
             sport="unknown", competition_id=competition.competition_id,
             competition_name=competition.display_name, season_year=season_year,
         )
@@ -171,7 +191,7 @@ def main():
         RankingMetric.NEGATIVE_FAIR_PLAY_RED_CARDS,
     }):
         fair_play_report = format_fair_play_table_for_telegram(
-            fair_play_standings, title,
+            standings, title,
             break_ties_on_red_cards=RankingMetric.NEGATIVE_FAIR_PLAY_RED_CARDS in metrics,
         )
         if fair_play_report:
@@ -179,7 +199,7 @@ def main():
 
     competition_context = resolve_p1_competition_context(event_identity, competition_context)
     competition_context = prepare_qualification(
-        event_identity, competition_context, streak, as_of=all_results_bound,
+        event_identity, competition_context, streak, as_of=cutoff,
     )
     if competition_context.berth_allocation is None:
         print("No berth allocation for this competition and season.")

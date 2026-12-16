@@ -88,9 +88,13 @@ def _finalize_team_stats(stats: Dict[str, object], profile: CompetitionRules) ->
     stats["goal_diff"] = stats["goals_for"] - stats["goals_against"]
     stats["points"] = profile.scoring.points(stats)
     games = stats["games_played"]
-    stats["pct"] = (
-        stats["points"] / (games * profile.scoring.maximum_per_game) if games else 0.0
-    ) if profile.standings.record_percentage else None
+    basis = profile.standings.percentage_basis
+    if basis == "wins":
+        stats["pct"] = stats["wins"] / games if games else 0.0
+    elif basis == "points":
+        stats["pct"] = stats["points"] / (games * profile.scoring.maximum_per_game) if games else 0.0
+    else:
+        stats["pct"] = None
     if profile.standings.fair_play_weights:
         stats["fair_play_points"] = profile.standings.fair_play_points(stats)
 

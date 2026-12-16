@@ -96,6 +96,8 @@ season_to_process = [
     {"season_name": "Serie A 2025", "tournament_id": 23, "season_id": 76457},
     {"season_name": "Bundesliga 2026", "tournament_id": 35, "season_id": 97464},
     {"season_name": "Bundesliga 2025", "tournament_id": 35, "season_id": 77333},
+    {"season_name": "Liga Portugal 2025", "tournament_id": 238, "season_id": 77806},
+    {"season_name": "Liga Portugal 2026", "tournament_id": 238, "season_id": 97436},
     {"season_name": "League 1 2026", "tournament_id": 34, "season_id": 96127},
     {"season_name": "League 1 2025", "tournament_id": 34, "season_id": 77356},
     {"season_name": "Saudi Pro League 2026", "tournament_id": 955, "season_id": 99275},

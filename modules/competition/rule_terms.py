@@ -79,7 +79,7 @@ in_season_criteria: pasos de desempate mientras no se han jugado todos los parti
 closing_projection_criteria: pasos con el 100 % de los partidos jugados, que definen la clasificación final.
 restart_sequence: cuándo una separación reinicia la secuencia completa (pair_after_reapply, pair o
     complete_meetings); None si nunca.
-record_percentage: expone también el porcentaje en el registro de clasificación.
+percentage_basis (wins o points): expone también el porcentaje en el registro de clasificación.
 regulation_scores_only: excluye el marcador de prórroga en criterios de tanteo.
 fair_play_weights: pares (stat, peso) de la política para calcular puntos de penalización
     disciplinaria. Menos puntos es mejor; vacío significa baremo no configurado.

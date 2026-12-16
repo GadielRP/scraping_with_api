@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import (
@@ -205,7 +206,7 @@ class StandingsRules:
     in_season_criteria: tuple[RankingCriterion, ...]
     closing_projection_criteria: tuple[RankingCriterion, ...]
     restart_sequence: RestartSequence | None = None
-    record_percentage: bool = False
+    percentage_basis: Literal["wins", "points"] | None = None
     regulation_scores_only: bool = False
     verified: bool = True
     note: str = ""

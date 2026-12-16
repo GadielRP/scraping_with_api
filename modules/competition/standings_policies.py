@@ -75,7 +75,7 @@ LALIGA = _standings(
 
 SERIE_A = _standings(
     "SERIE_A", StandingsMetric.POINTS,
-    in_season=(GOAL_DIFFERENCE_CRITERION,),
+    in_season=(GOAL_DIFFERENCE_CRITERION,GOALS_FOR_CRITERION),
     closing=(
         _use_in_season_if_incomplete(replace(HEAD_TO_HEAD_POINTS_AND_GOAL_DIFFERENCE, pending_across_boundaries=True)),
         GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION, OFFICIAL_DRAW_PENDING,
@@ -241,7 +241,7 @@ _SHL_IN_SEASON = (
 )
 SHL = _standings(
     "SHL", StandingsMetric.POINTS, in_season=_SHL_IN_SEASON,
-    closing=(*_SHL_IN_SEASON, OFFICIAL_TIEBREAK_PENDING), record_percentage=True,
+    closing=(*_SHL_IN_SEASON, OFFICIAL_TIEBREAK_PENDING), percentage_basis="points",
 )
 
 NHL = _standings(
@@ -251,7 +251,7 @@ NHL = _standings(
         GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION,
     ),
     closing=SAME_AS_IN_SEASON,
-    record_percentage=True,
+    percentage_basis="points",
 )
 
 AHL = _standings(
@@ -263,7 +263,7 @@ AHL = _standings(
         Criterion((RankingMetric.H2H_GOAL_DIFF,), only_multiple=True),
         _metric_criterion(RankingMetric.AHL_CONFERENCE_POINTS_PERCENTAGE),
     ),
-    record_percentage=True, restart_sequence=RestartSequence.PAIR,
+    percentage_basis="points", restart_sequence=RestartSequence.PAIR,
     note="Division standings; multi-team ties restart when reduced to two. The first in-season tiebreaker is provisional and unconfirmed.",
 )
 
@@ -274,14 +274,14 @@ EUROLEAGUE = _standings(
         GOAL_DIFFERENCE_CRITERION, GOALS_FOR_CRITERION, _metric_criterion(RankingMetric.GAME_SCORE_QUOTIENTS),
     ),
     closing=SAME_AS_IN_SEASON,
-    record_percentage=True, regulation_scores_only=True, restart_sequence=RestartSequence.COMPLETE_MEETINGS,
+    percentage_basis="wins", regulation_scores_only=True, restart_sequence=RestartSequence.COMPLETE_MEETINGS,
     note="Article 19: scores compared are the four regulation quarters; sanctions are not represented in match results and must be documented before they take precedence.",
 )
 
 NBA = _standings(
     "NBA", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.NBA_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.NBA_TIEBREAK),),
-    record_percentage=True,
+    percentage_basis="wins",
     note="Rule L.2 in both sequences: two-team H2H precedes division winner; multi-team ties reverse that order. "
          "In season current division leaders and top-10 records apply and an exhausted tie is shared; "
          "at the close it awaits the official drawing.",
@@ -291,14 +291,14 @@ MLB_SECOND_HALF_START = {2025: date(2025, 7, 18), 2026: date(2026, 7, 17), 2027:
 MLB = _standings(
     "MLB", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.MLB_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.MLB_TIEBREAK),),
-    record_percentage=True,
+    percentage_basis="wins",
     note="Two/three/four-club procedures. The closing procedure uses the official post-All-Star schedule by edition.",
 )
 
 NFL = _standings(
     "NFL", StandingsMetric.WIN_PERCENTAGE, in_season=(_metric_criterion(RankingMetric.NFL_IN_SEASON_TIEBREAK),),
     closing=(_metric_criterion(RankingMetric.NFL_TIEBREAK),),
-    record_percentage=True,
+    percentage_basis="points",
     note="Division and multi-division procedures preserve division seeding and restart after each selected club. "
          "In season every step runs on current records and a tie level after net points is shared; "
          "at the close net touchdowns and official draws require additional data.",
@@ -313,8 +313,8 @@ CBA = _standings(
         _unavailable_criterion(RankingIssue.OFFICIAL_TIEBREAK_UNRESOLVED),
     ),
     closing=SAME_AS_IN_SEASON, restart_sequence=RestartSequence.AFTER_SPLIT,
-    record_percentage=True, verified=False,
-    note="2026/27: classification points, head-to-head record, head-to-head scoring ratio, then overall scoring ratio. Validated against the round 9 league table. Forfeits require an official result classification.",
+    percentage_basis="wins", verified=False,
+    note="2026/27: classification points, head-to-head record, head-to-head scoring ratio, then overall scoring ratio. Displayed PCT is wins per game and does not determine rank. Forfeits require an official result classification.",
 )
 
 # Not tracked: retain basic ordering without claiming a verified current policy.
@@ -324,7 +324,7 @@ LIIGA = _standings(
         Criterion((RankingMetric.H2H_POINTS, RankingMetric.H2H_REGULATION_WINS, RankingMetric.H2H_GOAL_DIFF, RankingMetric.H2H_GOALS_FOR)),
     ),
     closing=SAME_AS_IN_SEASON,
-    record_percentage=True, verified=False,
+    percentage_basis="points", verified=False,
     note="Liiga competition rules section 27: after the overall criteria, compare H2H points, regulation wins, goal difference and goals scored. Full edition verification remains pending.",
 )
 WNBA = _standings(
@@ -333,7 +333,7 @@ WNBA = _standings(
         Criterion((RankingMetric.H2H_WIN_PERCENTAGE,), reapply=True),
         _unavailable_criterion(RankingIssue.MISSING_FINAL_RECORD_VS_WINNING_TEAMS),
     ),
-    record_percentage=True, verified=False,
+    percentage_basis="wins", verified=False,
     note="Closing: after head-to-head the record against clubs finishing .500 or better needs the final records; point difference in head-to-head games and overall point difference follow it.",
 )
 PFL = _standings(
