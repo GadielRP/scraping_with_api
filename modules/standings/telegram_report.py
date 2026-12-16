@@ -11,7 +11,7 @@ from infrastructure.settings import Config
 from modules.competition.berth_allocation_engine.models import BerthAllocation
 from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
 from modules.competition.competitive_rules import CompetitionRules
-from modules.competition.rule_terms import BerthResolution, BerthType
+from modules.competition.rule_terms import BerthResolution, BerthType, TournamentFinalStatus
 from modules.competition.season_aggregate import SeasonStanding
 from modules.standings.season_aggregate import select_aggregate_standings_policy
 from shared.temporal import in_timezone
@@ -204,6 +204,9 @@ def format_berth_allocation_for_telegram(
                 line += f" ({html.escape(final.winner.source_participant_name)})"
         elif holder is None:
             line = f"pendiente · {source}: {html.escape(str(berth.issue or berth.resolution))}"
+            final = berth.tournament_final_evidence
+            if berth.issue == TournamentFinalStatus.MISSING_RESULT and final and final.event_id is not None:
+                line += f" · event_id={final.event_id}"
             if berth.seed is not None:
                 line = f"Sembrado {berth.seed} · {line}"
             elif berth.berth_type is BerthType.PHASE and position is not None:

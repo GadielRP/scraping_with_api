@@ -484,6 +484,7 @@ SELECT
     mcq.exchange_side,
     mcq.exchange_level,
     mcq.main_line,
+	mcq.historical_reference,
     mcq.initial_odds,
     mcq.initial_captured_at,
     mcq.current_odds,
@@ -508,7 +509,7 @@ LEFT JOIN LATERAL (
     ORDER BY collected_at DESC, snapshot_id DESC
     LIMIT 1
 ) mcs ON TRUE
-WHERE e.id = 380004 -- replace with the event id under investigation
+WHERE e.id = 527214 -- replace with the event id under investigation
 ORDER BY
     bookie,
     m.market_type_id ASC,

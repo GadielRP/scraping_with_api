@@ -3,9 +3,12 @@
 `docker compose up -d --build` ejecuta `alembic upgrade head` en el servicio
 `migrate`. Después, `sync-groups` usa el rol de aplicación para publicar las
 asignaciones pendientes de temporadas con eventos. Solo consulta SofaScore
-si faltan grupos. Si no puede validar todas las asignaciones, Compose detiene
-el arranque de `app`. Revisar `docker compose logs sync-groups`, corregir la
-causa y repetir `docker compose up -d`. Se conservan los grupos ya publicados.
+si faltan grupos. La aplicación exige que `migrate` termine con éxito y espera
+a que termine `sync-groups`. Si la sincronización falla, Compose avisa y permite
+el arranque de `app`. Las ediciones pendientes pueden seguir sin clasificación.
+Revisar `docker compose logs sync-groups` y, una vez corregida la causa, ejecutar
+`docker compose run --rm --no-deps sync-groups` con la base ya migrada.
+Se conservan los grupos ya publicados.
 
 Fuera de Compose, después de restaurar una copia y ejecutar `alembic upgrade head`,
 ejecutar `python -m scripts.maintenance.sofascore.sync_season_groups --all-pending --apply`.

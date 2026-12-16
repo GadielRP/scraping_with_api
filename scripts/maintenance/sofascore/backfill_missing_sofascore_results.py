@@ -5,6 +5,7 @@ Examples:
     python -m scripts.maintenance.sofascore.backfill_missing_sofascore_results
     python -m scripts.maintenance.sofascore.backfill_missing_sofascore_results --limit 250 --dry-run
     python -m scripts.maintenance.sofascore.backfill_missing_sofascore_results --min-age-days 0 --after-event-id 120000
+    python -m scripts.maintenance.sofascore.backfill_missing_sofascore_results --event-ids 470298 529615 529613 --dry-run
 
 The SQL candidate query is capped by ``--limit`` before ORM event rows are
 loaded. Use ``--after-event-id`` to continue through a large candidate set
@@ -54,14 +55,18 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--min-age-days",
         type=int,
-        default=30,
         help=(
             "Only consider events that started at least this many days ago, in addition "
-            "to the sport-specific finish-time buffer (default: 30). Set to 0 to include "
+            "to the sport-specific finish-time buffer (default: 30, or 0 with --event-ids). Set to 0 to include "
             "all events that should have finished."
         ),
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
+        "--event-ids", type=int, nargs="+", action="extend", metavar="ID",
+        help="Only recover missing results for these local events.id values. Never delete events.",
+    )
+    selection.add_argument(
         "--after-event-id",
         type=int,
         default=0,
@@ -82,6 +87,14 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
+    if args.event_ids:
+        args.event_ids = sorted(set(args.event_ids))
+        if args.event_ids[0] < 1:
+            parser.error("--event-ids requires positive local IDs")
+        if len(args.event_ids) > args.limit:
+            parser.error("Increase --limit to cover all requested event IDs")
+    if args.min_age_days is None:
+        args.min_age_days = 0 if args.event_ids else 30
     if args.limit < 1:
         parser.error("--limit must be greater than zero")
     if args.batch_size < 1:
@@ -112,7 +125,7 @@ def _finished_event_filter(now):
     )
 
 
-def _select_candidates(*, limit: int, min_age_days: int, after_event_id: int):
+def _select_candidates(*, limit: int, min_age_days: int, after_event_id: int, event_ids: list[int] | None = None):
     """Select at most ``limit`` rows in SQL before loading ORM event objects."""
     now = utc_now()
     mature_event = _finished_event_filter(now)
@@ -136,7 +149,7 @@ def _select_candidates(*, limit: int, min_age_days: int, after_event_id: int):
             .join(EventSourceMapping, EventSourceMapping.event_id == Event.id)
             .filter(
                 EventSourceMapping.source == "sofascore",
-                Event.id > after_event_id,
+                Event.id.in_(event_ids) if event_ids is not None else Event.id > after_event_id,
                 Event.starts_at <= age_cutoff,
                 mature_event,
                 ~has_complete_result,
@@ -165,6 +178,7 @@ def _process_batch(
     *,
     dry_run: bool,
     show_raw_score_status: bool = False,
+    results_only: bool = False,
 ) -> dict[str, int]:
     stats = {
         "results_saved": 0,
@@ -184,13 +198,14 @@ def _process_batch(
                 int(source_event_id),
                 canonical_event_id=event.id,
                 deferred_deletion_event_ids=deferred_deletion_ids,
-                on_not_started="delete",
-                update_event_info=not dry_run,
+                on_not_started="ignore" if results_only else "delete",
+                update_event_info=not dry_run and not results_only,
                 log_result_diagnostics=show_raw_score_status,
             )
             if not result_data:
-                if event.id not in deferred_deletion_ids:
+                if results_only or event.id not in deferred_deletion_ids:
                     stats["no_result_response"] += 1
+                    logger.warning("No usable result for local event_id=%s", event.id)
                 continue
 
             results_to_upsert.append((event.id, result_data))
@@ -211,12 +226,12 @@ def _process_batch(
         if dry_run:
             stats["results_would_save"] = len(results_to_upsert)
         else:
-            saved_count = len(ResultRepository.batch_upsert_results(results_to_upsert))
+            saved_ids = ResultRepository.batch_upsert_results(results_to_upsert)
+            saved_count = len(saved_ids)
             stats["results_saved"] = saved_count
             if saved_count != len(results_to_upsert):
                 stats["errors"] += len(results_to_upsert) - saved_count
             if saved_count:
-                saved_ids = {event_id for event_id, _ in results_to_upsert}
                 for event, result_data in observations_to_process:
                     if event.id not in saved_ids:
                         continue
@@ -231,7 +246,7 @@ def _process_batch(
                             event.id,
                         )
 
-    if deferred_deletion_ids:
+    if deferred_deletion_ids and not results_only:
         if dry_run:
             stats["events_would_delete"] = len(deferred_deletion_ids)
         else:
@@ -256,7 +271,12 @@ def main() -> int:
         limit=args.limit,
         min_age_days=args.min_age_days,
         after_event_id=args.after_event_id,
+        event_ids=args.event_ids,
     )
+    if args.event_ids:
+        skipped = set(args.event_ids) - {event.id for event, _ in rows}
+        if skipped:
+            logger.info("Skipped local IDs (already scored, too recent, absent or unmapped): %s", sorted(skipped))
     logger.info(
         "Selected %s missing-result events (SQL limit=%s, min_age_days=%s, after_event_id=%s)",
         len(rows),
@@ -282,6 +302,7 @@ def main() -> int:
             batch,
             dry_run=args.dry_run,
             show_raw_score_status=args.show_raw_score_status,
+            results_only=bool(args.event_ids),
         )
         for key, value in batch_stats.items():
             totals[key] += value
@@ -294,7 +315,7 @@ def main() -> int:
         )
 
     logger.info("Backfill finished (dry_run=%s): %s", args.dry_run, totals)
-    return 1 if totals["errors"] else 0
+    return 1 if totals["errors"] or (args.event_ids and totals["no_result_response"]) else 0
 
 
 if __name__ == "__main__":

@@ -689,12 +689,31 @@ def test_unusable_finals_remain_pending(session, kind, expected):
         session.add(Event(id=90000, slug="duplicate", starts_at=FINAL, sport="Football", competition="Copa",
                           home_team="Atleti", away_team="Real", season_id=82988, round="final", competition_id=77))
     elif kind == "open":
+        event.starts_at = NOW - timedelta(hours=1)
         session.delete(session.get(Result, 83369))
     else:
         session.get(Result, 83369).winner = "1"
     session.flush()
     evidence = read_final(session, ids.COPA_DEL_REY, 2025, NOW)
     assert evidence.status == expected and evidence.winner is None
+
+
+def test_missing_final_result_exposes_local_event_id_only_after_settlement(session):
+    session.delete(session.get(Result, 83369))
+    start = session.get(Event, 83369).starts_at
+    during = start + timedelta(hours=1)
+    assert read_final(session, ids.COPA_DEL_REY, 2025, during).status == "final_unfinished"
+    unlimited = datetime(3000, 1, 1, tzinfo=timezone.utc)
+    future = read_tournament_finals(session, (ids.COPA_DEL_REY,), 2025, unlimited, read_at=start)[0]
+    assert future.status == "final_future"
+    live = read_tournament_finals(session, (ids.COPA_DEL_REY,), 2025, unlimited, read_at=during)[0]
+    assert live.status == "final_unfinished"
+    missing = read_final(session, ids.COPA_DEL_REY, 2025, NOW)
+    assert missing.status == "missing_result" and missing.winner is None
+    allocation = allocate_berths(build_qualification_rules(BASE), table_rows(table()), season_year=2025,
+                                 profile_identity=ids.LALIGA, tournament_evidence=(missing,))
+    report = format_berth_allocation_for_telegram(allocation, "Liga")
+    assert "missing_result · event_id=83369" in report
 
 
 def test_participant_identity_survives_standings_calculation():

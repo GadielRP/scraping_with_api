@@ -88,8 +88,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       sync-groups:
         condition: service_completed_successfully
+        required: false
 
     volumes:
       - ./logs:/app/logs

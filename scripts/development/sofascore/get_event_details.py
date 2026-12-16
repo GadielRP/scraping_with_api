@@ -4,17 +4,53 @@ import logging
 import sys
 
 from app.logging_setup import setup_logging
-from infrastructure.persistence.repositories import EventRepository
+from infrastructure.persistence.repositories import EventRepository, ResultRepository
 from modules.jobs.pre_start_check_job.providers.sofascore.debug_response_writer import (
     SofaScoreDebugResponseWriter,
 )
 from modules.sofascore import api_client, normalize_event_payload
 from modules.sofascore.event_identity import resolve_sofascore_event_identity
+from modules.sofascore.results_parser import parse_event_result
 from scripts.development.sofascore.debug import (
     add_debug_file_argument,
     log_debug_file,
     save_response_for_debug,
 )
+
+
+def persist_event_details(response: dict):
+    """Persist normalized event details and a finished result using the shared parser."""
+    logger = logging.getLogger(__name__)
+    event_data = normalize_event_payload(response)
+    persisted_event = EventRepository.upsert_event(event_data)
+    if not persisted_event:
+        logger.warning("Could not persist SofaScore event")
+        return None
+
+    parsed = parse_event_result({"event": response})
+    if parsed.kind == "finished" and parsed.result:
+        confirmed = ResultRepository.batch_upsert_results(
+            [(persisted_event.id, parsed.result)]
+        )
+        if persisted_event.id in confirmed:
+            logger.info(
+                "Persisted result for canonical event %s: %s-%s",
+                persisted_event.id,
+                parsed.result["home_score"],
+                parsed.result["away_score"],
+            )
+        else:
+            logger.warning(
+                "Could not persist result for canonical event %s",
+                persisted_event.id,
+            )
+    else:
+        logger.info(
+            "No finished result persisted (parser status=%s)",
+            parsed.kind,
+        )
+
+    return persisted_event
 
 
 def main() -> None:
@@ -44,8 +80,7 @@ def main() -> None:
         response = api_client.get_event_details(identity.sofascore_event_id)
         logger.info(f"Event details response for event {args.event_id} (source={args.source}):\n")
         if args.persist and response:
-            event_data = normalize_event_payload(response)
-            persisted_event = EventRepository.upsert_event(event_data)
+            persisted_event = persist_event_details(response)
             if persisted_event:
                 logger.info(
                     "Persisted SofaScore event %s as canonical event %s",

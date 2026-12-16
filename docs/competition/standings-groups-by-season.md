@@ -61,7 +61,7 @@ La AHL conserva los tamaños y cupos de cada edición. En [2025/26](https://thea
 
 ## Operación
 
-Docker Compose ejecuta `sync-groups` después de Alembic y antes de iniciar la aplicación. Ver el [procedimiento de despliegue y reintento](../operations/database_migration_deployment.md).
+Docker Compose ejecuta `sync-groups` después de Alembic. La aplicación espera a que termine la sincronización y puede arrancar aunque esta falle. Una migración fallida sigue impidiendo el arranque. Ver el [procedimiento de despliegue y reintento](../operations/database_migration_deployment.md).
 
 Fuera de Compose, después de restaurar una copia o migrar una base con partidos históricos, comprobar las asignaciones pendientes. Alembic crea la estructura y el comando de mantenimiento obtiene los grupos del proveedor. La primera comprobación es de solo lectura. La última debe indicar cero temporadas pendientes.
 

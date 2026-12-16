@@ -293,6 +293,7 @@ class TournamentFinalStatus(StrEnum):
     NO_OBSERVATION_BEFORE_CUTOFF = "no_observation_before_cutoff"
     LEGACY_RESULT_NOT_KNOWN_AT_CUTOFF = "legacy_result_not_known_at_cutoff"
     FINAL_UNFINISHED = "final_unfinished"
+    MISSING_RESULT = "missing_result"
     MISSING_PARTICIPANT_IDENTITY = "missing_participant_identity"
     FINAL_AMBIGUOUS = "final_ambiguous"
     INVALID_SCORE = "invalid_score"

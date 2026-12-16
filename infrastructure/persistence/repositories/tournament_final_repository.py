@@ -16,6 +16,7 @@ from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.final_outcome import (
     TournamentFinalEvidence, ParticipantIdentity, decisive_winner,
 )
+from modules.events.result_availability import settled_at
 from shared.temporal import as_utc, utc_now
 
 
@@ -88,28 +89,32 @@ def _tournament_matches(session, competitions, season_year, rounds, cutoff):
 
 def _read_match_outcome(row, evidence, as_of, *, historical_cutoff, read_at, decide_match=True):
     event, season, home, away, current_result, _, known, has_observations = row
+    # The simulator may use a far-future cutoff to request all available results.
+    evaluation_time = min(as_of, as_utc(read_at))
     evidence = replace(evidence, event_id=event.id, season_id=season.id,
                        starts_at=event.starts_at, home=_participant_identity(home), away=_participant_identity(away))
     if decide_match and evidence.home and evidence.away and evidence.home != evidence.away:
         # The current fixture fields are safe to use only once this row version existed.
         known_at = event.updated_at or event.created_at
-        evaluation_time = min(as_of, as_utc(read_at))
         if known_at is not None and as_utc(known_at) <= evaluation_time < as_utc(event.starts_at):
             evidence = replace(evidence, finalists_known_at=known_at)
-    if as_utc(event.starts_at) >= as_of:
+    if as_utc(event.starts_at) >= evaluation_time:
         return replace(evidence, status=TournamentFinalStatus.FINAL_FUTURE)
     if known:
         result = _normalize_observed_result(known.payload)
     elif has_observations:
         return replace(evidence, status=TournamentFinalStatus.NO_OBSERVATION_BEFORE_CUTOFF)
-    elif current_result is not None:
+    elif current_result is None:
+        status = (TournamentFinalStatus.MISSING_RESULT
+                  if settled_at(as_utc(event.starts_at), event.sport) < evaluation_time
+                  else TournamentFinalStatus.FINAL_UNFINISHED)
+        return replace(evidence, status=status)
+    else:
         observed_at = as_utc(read_at or utc_now())
         if historical_cutoff and observed_at > as_of:
             return replace(evidence, status=TournamentFinalStatus.LEGACY_RESULT_NOT_KNOWN_AT_CUTOFF)
         result = {key: getattr(current_result, key) for key in
                   ("home_score", "away_score", "winner", "home_sets", "away_sets")}
-    else:
-        return replace(evidence, status=TournamentFinalStatus.FINAL_UNFINISHED)
     if result is None:
         return replace(evidence, status=TournamentFinalStatus.FINAL_UNFINISHED)
     if not decide_match:
