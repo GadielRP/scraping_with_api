@@ -13,7 +13,7 @@ from modules.competition.competition_group_memberships import Membership, valida
 from modules.competition.competition_profiles import COMPETITION_PROFILES, HISTORICAL_PROFILES, get_competition_profile
 from modules.competition.rule_terms import GroupingMethod
 from modules.sofascore.standings import extract_season_groups
-from shared.execution_context import WorkDeferred
+from shared.execution_context import WorkDeferred, check_execution_budget
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +100,7 @@ def sync_season_groups(
 
 
 def sync_all_pending_groups(fetch_tables: Callable[[int, int], list[dict] | None], *, apply: bool) -> bool:
-    """Backfill historical events after a migration or restore without replacing existing draws."""
+    """Retry unpublished draws after discovery, a migration or a restore."""
     with db_manager.SessionLocal() as session:
         editions = read_group_editions(session, tuple(GROUP_COMPETITIONS.values()), None, pending_only=True)
     pending = {(e.identity.source_unique_tournament_id, e.season_id) for e in editions
@@ -108,18 +108,23 @@ def sync_all_pending_groups(fetch_tables: Callable[[int, int], list[dict] | None
     logger.info("Pending provider seasons: %s", len(pending))
     success = True
     for family, season_id in sorted(pending):
+        check_execution_budget()
         # A previous request may already have published a linked season (NBA Cup).
-        if not sync_season_groups(fetch_tables, family, season_id, pending_only=True, apply=apply):
+        if not _sync_pending_season(fetch_tables, family, season_id, apply=apply):
             success = False
     return success
 
 
 def sync_pending_groups(client, unique_tournament_id: int, season_id: int) -> None:
+    _sync_pending_season(client.get_standings_response, unique_tournament_id, season_id, apply=True)
+
+
+def _sync_pending_season(fetch_tables, unique_tournament_id: int, season_id: int, *, apply: bool) -> bool:
     """Draw availability must not invalidate already committed events."""
     try:
-        sync_season_groups(client.get_standings_response, unique_tournament_id, season_id,
-                           apply=True, pending_only=True)
+        return sync_season_groups(fetch_tables, unique_tournament_id, season_id, apply=apply, pending_only=True)
     except WorkDeferred:
         raise
     except Exception:
         logger.exception("Group sync failed for family=%s season=%s", unique_tournament_id, season_id)
+        return False

@@ -16,6 +16,7 @@ from modules.jobs.daily_discovery.pipeline import discover_events_for_date
 from modules.jobs.daily_discovery.persistence import DailyWriteSummary, persist_daily_events
 from modules.jobs.discovery.filters import SofascoreEventAdmission
 from modules.sofascore import event_metadata, event_normalizer
+from modules.standings import group_sync
 from modules.sofascore.event_normalizer import normalize_event_payload
 from unittest.mock import Mock
 from modules.sofascore.client import SofaScoreAPI
@@ -25,6 +26,7 @@ from modules.sofascore.exceptions import SofaScoreHttpError, SofaScoreNotFoundEx
 class Provider:
     def __init__(self, count=205, truncated=False):
         self.count, self.truncated = count, truncated
+        self.get_standings_response = Mock(return_value=None)
 
     normalize_event_payload = staticmethod(normalize_event_payload)
     open_scheduled_tournaments = SofaScoreAPI.open_scheduled_tournaments
@@ -69,6 +71,7 @@ def database(tmp_path, monkeypatch):
     )
     Base.metadata.create_all(db.engine)
     monkeypatch.setattr(event_repository, "db_manager", db)
+    monkeypatch.setattr(group_sync, "db_manager", db)
     monkeypatch.setattr(daily_discovery_repository, "db_manager", db)
     monkeypatch.setattr(Config, "SUPPORTED_SPORTS", ["Football"])
     monkeypatch.setattr("modules.jobs.discovery.filters.utc_now", lambda: datetime(2026, 10, 2, tzinfo=timezone.utc))
@@ -97,7 +100,7 @@ def test_real_batches_persist_complete_source_and_mark_sport_complete(database):
         assert session.query(DailyDiscoveryLog).one().status == "completed"
 
 
-def test_daily_draw_requests_include_existing_editions_once_and_skip_playoffs(database):
+def test_daily_pass_retries_stored_draws_without_new_events_and_skips_playoffs(database):
     def event(number, tournament_id, phase):
         return SofascoreEventAdmission(dict(
             id=number, startTimestamp=1791108000, season=dict(id=87913, year="2026", name="LPF 2026"),
@@ -107,10 +110,14 @@ def test_daily_draw_requests_include_existing_editions_once_and_skip_playoffs(da
         ), round_name=phase)
 
     regular = [event(1, 143625, "regular_season"), event(2, 156467, "regular_season")]
-    client = Provider()
-    assert persist_daily_events(client, regular).group_seasons == {(155, 87913)}
-    assert persist_daily_events(client, regular).group_seasons == {(155, 87913)}
-    assert not persist_daily_events(client, [event(3, 169353, "final")]).group_seasons
+    client = Provider(count=0)
+    assert persist_daily_events(client, [event(3, 169353, "final")]).persisted == 1
+    discover_events_for_date("2026-10-03", ["football"], "actualizacion", client=client)
+    client.get_standings_response.assert_not_called()
+    assert persist_daily_events(client, regular).persisted == 2
+    stats = discover_events_for_date("2026-10-03", ["football"], "actualizacion", client=client)
+    assert stats["events_persisted"] == stats["sports_failed"] == 0
+    client.get_standings_response.assert_called_once_with(87913, 155)
 
 
 @pytest.mark.parametrize("body,failed", [

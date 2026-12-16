@@ -21,7 +21,7 @@ from modules.jobs.discovery.summary import (
 from modules.odds_ingestion import MarketOddsIngestionService
 from modules.odds_ingestion.adapters.sofascore_market_adapter import SofaScoreMarketAdapter
 from modules.sofascore import api_client
-from modules.standings.group_sync import sync_pending_groups
+from modules.standings.group_sync import sync_all_pending_groups
 from infrastructure.network.json_document import document_entries
 from shared.batching import chunks
 from shared.execution_context import WorkDeferred, check_execution_budget
@@ -98,7 +98,6 @@ def discover_events_for_date(date, sports=None, run_slot=None, *, client=api_cli
         0,
     )
     total_source_counts = DailySourceCounts()
-    group_seasons = set()
     write_filter_reasons = Counter()
     with DiscoveryRunStore() as store:
         try:
@@ -114,7 +113,6 @@ def discover_events_for_date(date, sports=None, run_slot=None, *, client=api_cli
                         check_execution_budget()
                         check_maintenance_capacity()
                         result = persist_daily_events(client, batch, run_store=store)
-                        group_seasons.update(result.group_seasons)
                         batch_number += 1
                         log_daily_batch(
                             logger, source_counts.since(reported_counts), result,
@@ -160,9 +158,15 @@ def discover_events_for_date(date, sports=None, run_slot=None, *, client=api_cli
                 DailyDiscoveryRepository.update_sport_status(
                     date, run_slot, sport, "failed" if failed else "completed"
                 )
-            for family, season_id in sorted(group_seasons):
-                check_execution_budget()
-                sync_pending_groups(client, family, season_id)
+            # Include older draws that were not available when their events were admitted.
+            check_execution_budget()
+            try:
+                if not sync_all_pending_groups(client.get_standings_response, apply=True):
+                    logger.warning("Some season groups remain pending after discovery for %s", date)
+            except WorkDeferred:
+                raise
+            except Exception:
+                logger.exception("Could not check pending season groups after discovery for %s", date)
             return stats
         finally:
             log_discovery_summary(

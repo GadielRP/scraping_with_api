@@ -19,6 +19,14 @@ La referencia del perfil es 2027. Las fases regulares de 2025 y 2026 conservan s
 
 El año selecciona los resultados y las reglas de la edición. El cálculo utiliza el `season_id` de cada partido incluso con `--season-year`. Un interzonal suma puntos a dos zonas distintas.
 
+## Vigencia de los formatos
+
+En `edition_standings_formats`, cada valor de `effective_from` indica el primer año deportivo al que aplica una revisión. La revisión sigue vigente hasta el siguiente cambio. El año se lee de `seasons.year`, independientemente del reloj del servidor. Por ejemplo, la NHL usa 82 partidos por equipo en 2025 y 84 desde 2026.
+
+Cada revisión enumera sus fases completas. Una fase omitida en la revisión siguiente deja de estar configurada, como los grupos posteriores a la fase regular de la PFL de 2025. Si falta el año, es anterior a la primera revisión o falta la fase, el formato queda en `UNKNOWN`. Observar más participantes de los previstos produce `INCOMPATIBLE`.
+
+El perfil declara en `group_structure` los tamaños por grupo y, si hay divisiones, un tamaño común o tamaños por nombre. El validador comprueba la composición recibida sin consultar los cupos de playoffs. Cambiar el formato deportivo requiere actualizar el perfil. La pertenencia de cada club se obtiene de nuevo para cada temporada.
+
 ## Muestras argentinas comprobadas
 
 Las tres consultas a `/unique-tournament/155/season/{season_id}/standings/total` devolvieron estas tablas de fase regular.
@@ -53,7 +61,7 @@ La AHL conserva los tamaños y cupos de cada edición. En [2025/26](https://thea
 
 ## Flujo
 
-1. [Descubrimiento diario](../../modules/jobs/daily_discovery/pipeline.py) e [ingesta histórica](../../scripts/maintenance/sofascore/sport_seasons_processing.py) sincronizan las ediciones pendientes tras guardar los eventos. [El servicio](../../modules/standings/group_sync.py) hace una petición por familia y temporada fuera de la transacción de eventos. Si falta una fase, se vuelve a consultar cuando se procese de nuevo esa edición.
+1. Al terminar cada pasada del [descubrimiento diario](../../modules/jobs/daily_discovery/pipeline.py), [el servicio](../../modules/standings/group_sync.py) busca todas las ediciones regulares almacenadas sin asignaciones, aunque la pasada no haya incorporado eventos nuevos. Agrupa las consultas por familia y temporada fuera de la transacción de eventos. Si falla una temporada, continúa con las demás y la vuelve a intentar en otra pasada. La [ingesta histórica](../../scripts/maintenance/sofascore/sport_seasons_processing.py) sigue consultando solo la temporada procesada.
 2. [El adaptador](../../modules/sofascore/standings.py) extrae los identificadores externos de cada zona. [La validación](../../modules/competition/competition_group_memberships.py) usa el tamaño del grupo y el formato de edición de los [perfiles deportivos](../../modules/competition/competition_profiles.py). Para 2025 y 2026 son 30 clubes, dos grupos de 15 y 16 partidos por equipo. La [AFA describe el formato de 2025](https://www.afa.com.ar/Sitio/posts/formato-de-los-torneos-de-lpf-para-2025).
 3. [El repositorio](../../infrastructure/persistence/repositories/season_group_repository.py) resuelve los IDs canónicos por proveedor y comprueba que el sorteo incluya a todos los participantes observados. Publica cada fase en una transacción independiente. Una respuesta parcial, un participante duplicado o un ID desconocido dejan intacta la composición anterior.
 4. [El calculador](../../modules/standings/calculator.py) obtiene grupo y división de ambos participantes mediante `LEFT JOIN` al leer los partidos. La clasificación puntual, la serie histórica, los desempates, las plazas y los límites competitivos utilizan esos mismos datos. Las competiciones de tabla única omiten la consulta de grupos.

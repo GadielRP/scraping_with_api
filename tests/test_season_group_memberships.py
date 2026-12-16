@@ -1,5 +1,6 @@
 """Shared and separate provider season IDs must yield independent competition draws."""
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import Mock
 
@@ -11,8 +12,10 @@ from infrastructure.persistence.models import Competition, Event, Participant, S
 from modules.competition import competition_ids as ids
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.competition_profiles import get_competition_profile
+from modules.competition.competition_group_memberships import SeasonGroups, validate_season_groups
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.standings import calculator, group_sync
+from shared.execution_context import WorkDeferred
 
 
 def _table(tournament, name, participants, family=155):
@@ -129,6 +132,33 @@ def test_2027_never_fetches_a_draw(database):
     client = Mock()
     group_sync.sync_pending_groups(client, 155, 87913)
     client.get_standings_response.assert_not_called()
+
+
+def test_failed_season_does_not_block_other_draws_and_only_missing_draw_is_retried(database):
+    tables = [_table(tournament, name, teams) for tournament in (143625, 156467)
+              for name, teams in (("Group A", range(1, 16)), ("Group B", range(16, 31)))]
+    fetch = Mock(side_effect=[TimeoutError(), tables])
+    assert not group_sync.sync_all_pending_groups(fetch, apply=True)
+    assert {key[1] for key in _draws(database)} == {87913}
+    with pytest.raises(WorkDeferred):
+        group_sync.sync_all_pending_groups(Mock(side_effect=WorkDeferred()), apply=True)
+    retry = Mock(return_value=tables)
+    assert group_sync.sync_all_pending_groups(retry, apply=True)
+    retry.assert_called_once_with(70268, 155)
+    assert len(_draws(database)) == 90
+
+
+def test_future_nhl_structure_is_independent_of_playoff_rules():
+    profile = replace(get_competition_profile(ids.NHL, 2028), objectives=None)
+    draw = SeasonGroups(
+        groups={"Eastern": list(range(16)), "Western": list(range(16, 32))},
+        divisions={name: list(range(i, i + 8)) for name, i in
+                   (("Atlantic", 0), ("Metropolitan", 8), ("Central", 16), ("Pacific", 24))},
+    )
+    assert len(validate_season_groups(draw, profile, 2028)) == 32
+    draw.groups["Eastern"].append(draw.groups["Western"].pop())
+    with pytest.raises(ValueError, match="Expected group sizes"):
+        validate_season_groups(draw, profile, 2028)
 
 
 def test_incomplete_sibling_and_invalid_replacements_cannot_erase_a_draw(database):
