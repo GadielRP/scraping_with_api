@@ -14,7 +14,8 @@ from modules.competition import competition_ids, standings_policies
 from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import QualificationDestination, TournamentBerthRule
 from modules.competition.competitive_rules import (
-    CompetitionRules, CompetitiveValue, DisciplineRules, EditionStandingsFormat, ObjectiveRule, QualificationSources, RankSelection,
+    CompetitionRules, CompetitiveValue, DisciplineRules, EditionStandingsFormat, GroupStructure,
+    ObjectiveRule, QualificationSources, RankSelection,
     SeasonAggregateProfile, SeasonAggregateSource, SeasonFormat, FOOTBALL_SCORING, WINS_SCORING,
     NFL_SCORING, NHL_SCORING, HOCKEY_SCORING, CBA_SCORING,
 )
@@ -354,15 +355,16 @@ def _postseason_values(playoffs, play_in=None, *, bye_round=None):
 # LPF, 29 October 2026. The two tournaments still award separate playoff places.
 # https://www.ligaprofesional.ar/notas/institucional/2026/10/29/alternativa-superadora-anual/
 ARGENTINA_REFERENCE_SEASON = 2027
+_ARGENTINA_ZONE_YEARS = range(2025, ARGENTINA_REFERENCE_SEASON)
+_ARGENTINA_ZONE_FORMAT = EditionStandingsFormat(_ARGENTINA_ZONE_YEARS.start, "regular_season", 30, 16)
+_ARGENTINA_GROUPS = GroupStructure((("Group A", 15), ("Group B", 15)))
 _ARGENTINA_ZONES = {
     # liga_profesional_de_argentina_apertura (Dos grupos de 15; 1-8 de cada grupo a octavos)
     # Annual qualification and relegation are declared by the Clausura: the annual table needs both halves.
     # AFA 2026 Primera División regulations, arts. 24 and 27–28.
     competition_ids.ARGENTINA_APERTURA: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 30, 16),
-            EditionStandingsFormat(2026, "regular_season", 30, 16),
-        ),
+        edition_standings_formats=(_ARGENTINA_ZONE_FORMAT,),
+        group_structure=_ARGENTINA_GROUPS,
         competitive_values=_postseason_values(competition_ids.ARGENTINA_APERTURA_PLAYOFFS),
         scoring=FOOTBALL_SCORING,
         objectives=(
@@ -383,10 +385,8 @@ _ARGENTINA_ZONES = {
 
     # liga_profesional_de_argentina_clausura
     competition_ids.ARGENTINA_CLAUSURA: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 30, 16),
-            EditionStandingsFormat(2026, "regular_season", 30, 16),
-        ),
+        edition_standings_formats=(_ARGENTINA_ZONE_FORMAT,),
+        group_structure=_ARGENTINA_GROUPS,
         competitive_values=(*CONMEBOL_VALUES, *_postseason_values(competition_ids.ARGENTINA_CLAUSURA_PLAYOFFS)),
         scoring=FOOTBALL_SCORING,
         objectives=(
@@ -503,8 +503,8 @@ def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
     if sources is not None:
         annual = sources.shared_table
         previous_formats = tuple(
-            SeasonFormat(item.season_year, item.number_of_teams, annual.sources)
-            for item in previous.edition_standings_formats
+            SeasonFormat(year, _ARGENTINA_ZONE_FORMAT.number_of_teams, annual.sources)
+            for year in _ARGENTINA_ZONE_YEARS
         )
         sources = replace(sources, shared_table=replace(
             annual, earlier_formats=(*annual.earlier_formats, *previous_formats),
@@ -514,6 +514,7 @@ def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
         previous,
         edition_standings_formats=(*previous.edition_standings_formats, edition),
         grouping_method=GroupingMethod.LEAGUE_WIDE,
+        group_structure=None,
         objectives=tuple(
             replace(rule, rank_selection=RankSelection(rank_start=1, rank_end=16, reference_rank=16,
                                                        group_size=edition.number_of_teams))
@@ -527,6 +528,7 @@ def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
 
 
 def _ahl_profile(year: int, *, atlantic: int, north: int) -> CompetitionRules:
+    divisions = (("Atlantic", atlantic), ("North", north), ("Central", 7), ("Pacific", 10))
     return CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(year, "regular_season", 32, 72),
@@ -535,7 +537,7 @@ def _ahl_profile(year: int, *, atlantic: int, north: int) -> CompetitionRules:
         objectives=tuple(
             create_phase_qualification_rule(
                 start=1,
-                end=places,
+                end=7 if division == "Pacific" else size - 2,
                 path=AccessPath.DIRECT,
                 note="Calder Cup Playoffs.",
                 scope=RankingScope.DIVISION,
@@ -544,34 +546,31 @@ def _ahl_profile(year: int, *, atlantic: int, north: int) -> CompetitionRules:
                 destination_phase=DestinationPhase.PLAYOFFS,
                 destination_competition_identity=competition_ids.AHL_PLAYOFFS,
             )
-            for division, size, places in (
-                ("Atlantic", atlantic, atlantic - 2), ("North", north, north - 2), ("Central", 7, 5), ("Pacific", 10, 7),
-            )
+            for division, size in divisions
         ),
         standings=standings_policies.AHL,
         scoring=NHL_SCORING,
         grouping_method=GroupingMethod.DIVISION,
+        group_structure=GroupStructure((("Eastern", atlantic + north), ("Western", 17)), division_sizes=divisions),
         note="No relegation or table-based international qualification. Division-specific quotas; no NHL wildcard substitution. Internal round byes are outside this objective.",
     )
 
 
 HISTORICAL_PROFILES = {
-    (identity, edition.season_year): profile
+    (identity, year): profile
     for identity, profile in _ARGENTINA_ZONES.items()
-    for edition in profile.edition_standings_formats
+    for year in _ARGENTINA_ZONE_YEARS
 }
 # https://theahl.com/news/ahl-90th-season-opens
 HISTORICAL_PROFILES[competition_ids.AHL, 2025] = _ahl_profile(2025, atlantic=8, north=7)
 
 
-# One current profile per provider tournament identity. edition_standings_formats declares the size
-# and length of each configured edition and phase.
+# Declare only format changes. Each revision replaces the previous set of phases.
 COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingProxyType({
     # laliga (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
     competition_ids.LALIGA: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 20, 38),
-            EditionStandingsFormat(2026, "regular_season", 20, 38),
         ),
         competitive_values=UEFA_VALUES,
         scoring=FOOTBALL_SCORING,
@@ -625,7 +624,6 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.PREMIER_LEAGUE: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 20, 38),
-            EditionStandingsFormat(2026, "regular_season", 20, 38),
         ),
         competitive_values=UEFA_VALUES,
         scoring=FOOTBALL_SCORING,
@@ -727,7 +725,6 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.BUNDESLIGA: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 18, 34),
-            EditionStandingsFormat(2026, "regular_season", 18, 34),
         ),
         competitive_values=UEFA_VALUES,
         scoring=FOOTBALL_SCORING,
@@ -984,7 +981,6 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         # 306 matches over 34 rounds: https://www.arabnews.com/sport/saudi-pro-league-releases-2025-26-season-fixtures-2611677
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 18, 34),
-            EditionStandingsFormat(2026, "regular_season", 18, 34),
         ),
         competitive_values=AFC_VALUES,
         scoring=FOOTBALL_SCORING,
@@ -1221,7 +1217,6 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.NBA: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 30, 82),
-            EditionStandingsFormat(2026, "regular_season", 30, 82),
         ),
         competitive_values=(
             *_postseason_values(competition_ids.NBA_PLAYOFFS, competition_ids.NBA_PLAY_IN),
@@ -1267,7 +1262,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         standings=standings_policies.NBA,
         scoring=WINS_SCORING,
-        division_size=5,
+        group_structure=GroupStructure((("Eastern", 15), ("Western", 15)), division_sizes=5),
         grouping_method=GroupingMethod.CONFERENCE,
         discipline=DisciplineRules(personal_foul_limit=6),
     ),
@@ -1302,13 +1297,12 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     competition_ids.MLB: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 30, 162),
-            EditionStandingsFormat(2026, "regular_season", 30, 162),
         ),
         protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.MLB_POSTSEASON, bye_round=CompetitionRound.QUARTERFINAL),
         # Confirmed by 18:11 EDT: https://www.cbsnews.com/baltimore/news/orioles-yankees-regular-season-finale-canceled-rain/
         regular_season_cancellations=((2026, "2026-09-27T22:11:00+00:00", 1),),
-        division_size=5,
+        group_structure=GroupStructure((("AL", 15), ("NL", 15)), division_sizes=5),
         objectives=create_division_seeded_playoff_rules(
             scope=RankingScope.LEAGUE, division_winners=3, wild_cards=3, bye_seeds=2,
             bye_round=CompetitionRound.QUARTERFINAL, first_round=CompetitionRound.WILD_CARD_ROUND,
@@ -1325,7 +1319,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
             EditionStandingsFormat(2026, "regular_season", 32, 17),
         ),
         competitive_values=_postseason_values(competition_ids.NFL_PLAYOFFS, bye_round=CompetitionRound.QUARTERFINAL),
-        division_size=4,
+        group_structure=GroupStructure((("AFC", 16), ("NFC", 16)), division_sizes=4),
         division_seeded_table=True,  # NFL.com conference RANK: division leaders 1-4, then the rest.
         objectives=create_division_seeded_playoff_rules(
             scope=RankingScope.CONFERENCE, division_winners=4, wild_cards=3, bye_seeds=1,
@@ -1410,7 +1404,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
         protect_wild_card_fallback=True,
         competitive_values=_postseason_values(competition_ids.NHL_PLAYOFFS),
-        division_size=8,
+        group_structure=GroupStructure((("Eastern", 16), ("Western", 16)), division_sizes=8),
         objectives=(
             create_phase_qualification_rule(
                 start=1,
@@ -1438,6 +1432,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
 
     # mls (Conferencia: 1-7 Round One Best-of-3, 8-9 Wild Card match; sin descenso)
     competition_ids.MLS: CompetitionRules(
+        group_structure=GroupStructure((("Eastern", 15), ("Western", 15))),
         edition_standings_formats=(
             EditionStandingsFormat(2026, "regular_season", 30, 34),
         ),

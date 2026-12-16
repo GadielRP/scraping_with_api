@@ -171,7 +171,7 @@ def _register_team(team_stats, record, side, profile, season_id):
         stats["group"] == "UNKNOWN" or (stats.get(parent_field), stats.get("division")) == (parent, division)
     ):
         return
-    if not group or not parent or (profile.division_size and not division) or stats is not None:
+    if not group or not parent or (profile.has_divisions and not division) or stats is not None:
         logger.warning(
             "Standings group mapping %s for season %s team '%s' competition=%s participant=%s",
             "conflicting" if stats is not None else "missing", record.get("season_id") or season_id, name,
@@ -182,7 +182,7 @@ def _register_team(team_stats, record, side, profile, season_id):
         stats = team_stats[name] = _create_team_stats(group)
     stats["group"] = group
     stats[parent_field] = parent
-    if profile.division_size or method == GroupingMethod.DIVISION:
+    if profile.has_divisions:
         stats["division"] = division
 
 

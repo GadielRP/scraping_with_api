@@ -891,8 +891,9 @@ def test_nhl_wild_cards_skip_clubs_already_in_their_division_top_three():
 
 
 def test_division_winner_objectives_cannot_omit_the_division_grouping():
-    with pytest.raises(ValueError, match="division_size"):
-        replace(COMPETITION_PROFILES[ids.NFL], division_size=None)
+    nfl = COMPETITION_PROFILES[ids.NFL]
+    with pytest.raises(ValueError, match="require divisions"):
+        replace(nfl, group_structure=replace(nfl.group_structure, division_sizes=()))
 
 
 def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():

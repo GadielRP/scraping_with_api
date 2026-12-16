@@ -57,12 +57,12 @@ shared_table: tabla compartida por varios torneos que ordena a los clubes.
 
 Campos de CompetitionRules
 --------------------------
-edition_standings_formats: único catálogo de formatos de tabla por año y fase:
-    población (number_of_teams) y partidos por equipo (games_per_team) cuando se
-    conocen. Ningún módulo lo lee directamente: todo pasa por
-    resolve_standings_format. No se guarda con las evaluaciones; el contexto de
-    P1 guarda solo current_season_format, la resolución de la temporada del
-    evento.
+edition_standings_formats: formatos ordenados por vigencia deportiva. Cada
+    effective_from declara todas las fases de esa revisión, su población y
+    los partidos por equipo cuando se conocen. resolve_standings_format elige
+    la última revisión aplicable. P1 guarda solo la resolución del evento.
+group_structure: tamaños de zonas, conferencias o ligas y, cuando corresponda,
+    de divisiones. Se valida independientemente de los cupos de clasificación.
 scoring: puntos otorgados por resultado, compartidos con tablas y cálculos.
 standings: métrica principal y criterios de orden/desempate de las tablas.
 objectives: reglas de objetivos. None significa cobertura no configurada;

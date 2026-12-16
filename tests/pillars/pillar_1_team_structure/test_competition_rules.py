@@ -230,7 +230,7 @@ def test_canonical_id_resolves_current_profile_independently_of_season_label(lab
     assert original.competitive_rules is None
 
 
-def test_standings_format_comes_from_the_declaration_of_its_own_edition():
+def test_standings_format_uses_the_latest_revision_in_force_at_the_requested_season():
     rules = replace(PROFILES["laliga"], edition_standings_formats=(
         EditionStandingsFormat(2025, "regular_season", 20, 38),
         EditionStandingsFormat(2026, "regular_season", 18, 34),
@@ -238,10 +238,25 @@ def test_standings_format_comes_from_the_declaration_of_its_own_edition():
     current = rules.resolve_standings_format(2026, "regular_season")
     assert (current.status, current.number_of_teams, current.games_per_team) == ("CONFIRMED", 18, 34)
     assert rules.resolve_standings_format(2025, "regular_season").number_of_teams == 20
+    assert rules.resolve_standings_format(2029, "regular_season") == replace(current, season_year=2029)
+    assert rules.resolve_standings_format(None, "regular_season").status == "UNKNOWN"
     unknown = rules.resolve_standings_format(2024, "regular_season")
     assert (unknown.status, unknown.reason, unknown.number_of_teams) == ("UNKNOWN", "EDITION_PHASE_FORMAT_UNCONFIGURED", None)
-    too_many = rules.resolve_standings_format(2026, "regular_season", observed_teams=19)
+    too_many = rules.resolve_standings_format(2029, "regular_season", observed_teams=19)
     assert (too_many.status, too_many.reason) == ("INCOMPATIBLE", "OBSERVED_TEAMS_EXCEED_EDITION_SIZE")
+
+
+def test_future_regular_formats_cover_the_catalogue_without_reviving_removed_phases():
+    for identity, profile in COMPETITION_PROFILES.items():
+        future = get_competition_profile(identity, 2028).resolve_standings_format(2028, "regular_season")
+        latest = profile.resolve_standings_format(reference_year(profile), "regular_season")
+        assert future.status == "CONFIRMED" and future.games_per_team, identity
+        assert future == replace(latest, season_year=2028), identity
+    nhl = COMPETITION_PROFILES[competition_ids.NHL]
+    assert [nhl.resolve_standings_format(y, "regular_season").games_per_team for y in (2025, 2026, 2028)] == [82, 84, 84]
+    pfl = COMPETITION_PROFILES[competition_ids.PFL]
+    assert pfl.resolve_standings_format(2025, "championship_group").number_of_teams == 6
+    assert pfl.resolve_standings_format(2028, "championship_group").status == "UNKNOWN"
 
 
 def test_context_derives_one_name_and_one_provider_identity():

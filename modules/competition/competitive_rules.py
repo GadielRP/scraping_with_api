@@ -331,9 +331,9 @@ class CompetitiveValue:
 
 @dataclass(frozen=True, slots=True)
 class EditionStandingsFormat:
-    """Size and per-team length of a standings population in one edition and phase."""
+    """One phase of a format in force from this season until the next revision."""
 
-    season_year: int
+    effective_from: int
     phase: str
     number_of_teams: int
     games_per_team: int | None = None
@@ -359,6 +359,14 @@ class StandingsFormatResolution:
 
 
 @dataclass(frozen=True, slots=True)
+class GroupStructure:
+    """Expected parent populations and, when present, uniform or named divisions."""
+
+    group_sizes: tuple[tuple[str, int], ...]
+    division_sizes: int | tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class CompetitionRules:
     """The single sporting configuration for a canonical competition.
 
@@ -374,7 +382,7 @@ class CompetitionRules:
     discipline: DisciplineRules | None = None
     qualification_sources: QualificationSources | None = None
     fair_play_carryover: CompetitionIdentity | None = None
-    division_size: int | None = None
+    group_structure: GroupStructure | None = None
     # The published table of each group lists its division leaders first (e.g. NFL conference seeds).
     division_seeded_table: bool = False
     # (season year, effective ISO 8601 instant, permanently cancelled regular-season games)
@@ -383,15 +391,18 @@ class CompetitionRules:
     competitive_values: tuple[CompetitiveValue, ...] = ()
     # Measure losses of a phase place after rerunning the divisional and Wild Card routes.
     protect_wild_card_fallback: bool = False
-    # Format of every configured edition and phase. Only resolve_standings_format reads it; an evaluation
+    # Each revision declares the complete set of phases in force from that season. An evaluation
     # captures the resolution of its own edition (CompetitionContext.current_season_format), not this catalogue.
     edition_standings_formats: tuple[EditionStandingsFormat, ...] = field(default=(), metadata={"captured": False})
 
     def resolve_standings_format(
         self, season_year: int | None, phase: str, *, observed_teams: int | None = None,
     ) -> StandingsFormatResolution:
+        # Select the revision before the phase, so removed phases cannot reappear (PFL 2025/26).
+        revision = max((item.effective_from for item in self.edition_standings_formats
+                        if season_year is not None and item.effective_from <= season_year), default=None)
         edition = next((item for item in self.edition_standings_formats
-                        if item.season_year == season_year and item.phase == phase), None)
+                        if item.effective_from == revision and item.phase == phase), None)
         if edition is None:
             return StandingsFormatResolution(season_year, phase, "UNKNOWN", reason="EDITION_PHASE_FORMAT_UNCONFIGURED",
                                              observed_teams=observed_teams)
@@ -406,10 +417,17 @@ class CompetitionRules:
         declared = [item.destination for item in self.competitive_values]
         if len(declared) != len(set(declared)):
             raise ValueError("a destination can declare only one competitive value")
-        formats = {(item.season_year, item.phase) for item in self.edition_standings_formats}
+        formats = {(item.effective_from, item.phase) for item in self.edition_standings_formats}
         if len(formats) != len(self.edition_standings_formats):
             raise ValueError("an edition and phase can declare only one standings format")
-        if self.division_size is None and (self.division_seeded_table or any(
+        if (self.grouping_method == GroupingMethod.LEAGUE_WIDE) != (self.group_structure is None):
+            raise ValueError("only grouped standings require a group_structure")
+        needs_divisions = self.grouping_method == GroupingMethod.DIVISION or self.division_seeded_table or any(
             rule.rank_selection.selection_method == SelectionMethod.DIVISION_WINNERS for rule in self.objectives or ()
-        )):
-            raise ValueError("division-winner objectives and seeded tables require division_size")
+        )
+        if needs_divisions and not self.has_divisions:
+            raise ValueError("divisional rankings and seeded tables require divisions")
+
+    @property
+    def has_divisions(self) -> bool:
+        return self.group_structure is not None and bool(self.group_structure.division_sizes)
