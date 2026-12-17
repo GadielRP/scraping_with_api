@@ -113,6 +113,10 @@ def _build_team_standing_payload(
     payload["rank"] = position
     payload["gp"] = stats.get("games_played")
     payload["diff"] = stats.get("goal_diff")
+    if payload.pop("missing_regulation_scores", False):
+        for field in ("goals_for", "goals_against", "goal_diff", "diff", "home_goals",
+                      "away_goals", "home_goal_diff", "away_goal_diff"):
+            payload[field] = None
     payload["standings_method"] = profile.standings.name
     payload["ranking_metric"] = profile.standings.primary_metric.name
     payload["group"] = group_name
@@ -199,12 +203,20 @@ def _register_match_record(
     for side in ("home", "away"):
         _register_team(team_stats, record, side, profile, season_id)
 
+    home_score, away_score = record["home_score"], record["away_score"]
+    if profile.standings.regulation_scores_only:
+        home_score, away_score = record.get("regulation_home_score"), record.get("regulation_away_score")
+        if home_score is None or away_score is None:
+            # Keep the decision and game count, but never publish a partial four-quarter total.
+            team_stats[home_team]["missing_regulation_scores"] = True
+            team_stats[away_team]["missing_regulation_scores"] = True
+            home_score = away_score = 0
     _apply_game_result(
         team_stats=team_stats,
         home_team=home_team,
         away_team=away_team,
-        home_score=record["home_score"],
-        away_score=record["away_score"],
+        home_score=home_score,
+        away_score=away_score,
         winner=record["winner"],
         result_subtype=record.get("result_subtype"),
     )

@@ -398,7 +398,7 @@ class CompetitionRules:
     def resolve_standings_format(
         self, season_year: int | None, phase: str, *, observed_teams: int | None = None,
     ) -> StandingsFormatResolution:
-        # Select the revision before the phase, so removed phases cannot reappear (PFL 2025/26).
+        # Select the revision before the phase, so removed phases cannot reappear.
         revision = max((item.effective_from for item in self.edition_standings_formats
                         if season_year is not None and item.effective_from <= season_year), default=None)
         edition = next((item for item in self.edition_standings_formats

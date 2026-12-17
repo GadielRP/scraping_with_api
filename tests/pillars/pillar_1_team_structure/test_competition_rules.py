@@ -254,9 +254,6 @@ def test_future_regular_formats_cover_the_catalogue_without_reviving_removed_pha
         assert future == replace(latest, season_year=2028), identity
     nhl = COMPETITION_PROFILES[competition_ids.NHL]
     assert [nhl.resolve_standings_format(y, "regular_season").games_per_team for y in (2025, 2026, 2028)] == [82, 84, 84]
-    pfl = COMPETITION_PROFILES[competition_ids.PFL]
-    assert pfl.resolve_standings_format(2025, "championship_group").number_of_teams == 6
-    assert pfl.resolve_standings_format(2028, "championship_group").status == "UNKNOWN"
 
 
 def test_context_derives_one_name_and_one_provider_identity():

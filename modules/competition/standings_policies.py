@@ -254,17 +254,25 @@ NHL = _standings(
     percentage_basis="points",
 )
 
+_AHL_WINS = (
+    _metric_criterion(RankingMetric.REGULATION_WINS),
+    _metric_criterion(RankingMetric.REGULATION_OVERTIME_WINS),
+    WINS_CRITERION,
+)
 AHL = _standings(
-    "AHL", StandingsMetric.POINTS, in_season=(_unavailable_criterion(RankingIssue.AHL_IN_SEASON_TIEBREAK_UNCONFIRMED),),
+    "AHL", StandingsMetric.POINTS,
+    in_season=(*_AHL_WINS, _unavailable_criterion(RankingIssue.AHL_IN_SEASON_TIEBREAK_UNCONFIRMED)),
     closing=(
-        _metric_criterion(RankingMetric.REGULATION_WINS), _metric_criterion(RankingMetric.REGULATION_OVERTIME_WINS), WINS_CRITERION,
+        *_AHL_WINS,
         _metric_criterion(RankingMetric.AHL_H2H), GOAL_DIFFERENCE_CRITERION,
         Criterion((RankingMetric.H2H_GOALS_FOR,), only_two=True),
         Criterion((RankingMetric.H2H_GOAL_DIFF,), only_multiple=True),
         _metric_criterion(RankingMetric.AHL_CONFERENCE_POINTS_PERCENTAGE),
     ),
     percentage_basis="points", restart_sequence=RestartSequence.PAIR,
-    note="Division standings; multi-team ties restart when reduced to two. The first in-season tiebreaker is provisional and unconfirmed.",
+    verified=False,
+    note="Provisional RW, ROW, wins order based on the AHL daily standings (2026-12-16). "
+         "Further criteria are documented only for the completed regular season.",
 )
 
 EUROLEAGUE = _standings(
@@ -335,8 +343,4 @@ WNBA = _standings(
     ),
     percentage_basis="wins", verified=False,
     note="Closing: after head-to-head the record against clubs finishing .500 or better needs the final records; point difference in head-to-head games and overall point difference follow it.",
-)
-PFL = _standings(
-    "PFL", StandingsMetric.POINTS, in_season=(_unavailable_criterion(RankingIssue.PFL_TIEBREAK_ORDER_UNCONFIRMED),),
-    closing=SAME_AS_IN_SEASON, verified=False,
 )

@@ -28,7 +28,6 @@ IDENTITIES = {
     554: competition_ids.AHL,
     145: competition_ids.WNBA,
     174: competition_ids.CBA,
-    5151: competition_ids.PFL,
 }
 
 

@@ -58,6 +58,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 season_to_process = [
+    {"season_name": "WNBA 2026", "tournament_id": 486, "season_id": 89004},
     {"season_name": "NBA 26/27", "tournament_id": 132, "season_id": 100772},
     {"season_name": "NBA 25/26", "tournament_id": 132, "season_id": 80229},
     {"season_name": "NBA 24/25", "tournament_id": 132, "season_id": 65360},
@@ -92,6 +93,9 @@ season_to_process = [
     {"season_name": "MLB 2024", "tournament_id": 11205, "season_id": 57577},
     {"season_name": "NHL 2026", "tournament_id": 234, "season_id": 98450},
     {"season_name": "NHL 2025", "tournament_id": 234, "season_id": 78476},
+
+    {"season_name": "Liiga 2026", "tournament_id":134, "season_id": 96425},
+
     {"season_name": "Serie A 2026", "tournament_id": 23, "season_id": 95836},
     {"season_name": "Serie A 2025", "tournament_id": 23, "season_id": 76457},
     {"season_name": "Bundesliga 2026", "tournament_id": 35, "season_id": 97464},
@@ -103,7 +107,6 @@ season_to_process = [
     {"season_name": "Saudi Pro League 2026", "tournament_id": 955, "season_id": 99275},
     {"season_name": "Saudi Pro League 2025", "tournament_id": 955, "season_id": 80443},
     {"season_name": "SHL 2025", "tournament_id": 261, "season_id": 75679},
-    {"season_name": "PFL 2025", "tournament_id": 1654, "season_id": 81520},
     {"season_name": "CBA 2025", "tournament_id": 1566, "season_id": 85375},
     {"season_name": "LPF Argentina 2026", "tournament_id": 155, "season_id": 87913},
     {"season_name": "LPF Argentina Clausura 2025", "tournament_id": 155, "season_id": 77826},

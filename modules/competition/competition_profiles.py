@@ -7,6 +7,7 @@ Sporting boundaries distinguish confirmed rules from pending allocations.
 """
 
 from dataclasses import replace
+from datetime import datetime, timezone
 from types import MappingProxyType
 from typing import Mapping
 
@@ -47,6 +48,7 @@ from modules.competition.rule_terms import (
 # ---------------------------------------------------------------------------
 UEFA_EPS_CHAMPIONS_LEAGUE_FEDERATIONS: Mapping[int, tuple[CompetitionIdentity, ...]] = {
     2025: (competition_ids.PREMIER_LEAGUE, competition_ids.LALIGA),
+    # Projection for 2027/28, pending the final annual association coefficients.
     2026: (competition_ids.PREMIER_LEAGUE, competition_ids.LIGA_PORTUGAL),
 }
 UEFA_EPS_MIN_SEASON_COMPLETION_RATIO = 0.85
@@ -556,11 +558,82 @@ def _ahl_profile(year: int, *, atlantic: int, north: int) -> CompetitionRules:
     )
 
 
+def _portugal_profile(*, direct: int, qualifier: bool) -> CompetitionRules:
+    """Portuguese access list before any annual European Performance Spot."""
+    first_europa = direct + int(qualifier) + 1
+    qualifying = (create_competition_qualification_rule(
+        start=direct + 1,
+        end=direct + 1,
+        path=AccessPath.DIRECT,
+        destination_phase=DestinationPhase.QUALIFICATION_ROUND,
+        destination_round=CompetitionRound.THIRD_QUALIFYING_ROUND,
+        destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE_QUALIFICATION,
+    ),) if qualifier else ()
+    return CompetitionRules(
+        edition_standings_formats=(
+            EditionStandingsFormat(2025, "regular_season", 18, 34),
+        ),
+        competitive_values=UEFA_VALUES,
+        scoring=FOOTBALL_SCORING,
+        objectives=(
+            create_competition_qualification_rule(
+                start=1,
+                end=direct,
+                path=AccessPath.DIRECT,
+                destination_phase=DestinationPhase.LEAGUE_PHASE,
+                destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE,
+            ),
+            *qualifying,
+            create_competition_qualification_rule(
+                start=first_europa,
+                end=first_europa,
+                path=AccessPath.DIRECT,
+                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
+                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
+                destination_competition_identity=competition_ids.UEFA_EUROPA_LEAGUE_QUALIFICATION,
+            ),
+            create_competition_qualification_rule(
+                start=first_europa + 1,
+                end=first_europa + 1,
+                path=AccessPath.DIRECT,
+                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
+                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
+                destination_competition_identity=competition_ids.UEFA_CONFERENCE_LEAGUE_QUALIFICATION,
+            ),
+            create_division_retention_rule(
+                start=16, end=16,
+                safe_rank=15,
+                relegation_path=AccessPath.PLAYOFF,
+            ),
+            create_division_retention_rule(
+                start=17, end=18,
+                safe_rank=15,
+            ),
+        ),
+        standings=standings_policies.LIGA_PORTUGAL,
+        qualification_sources=QualificationSources(
+            tournament_berths=(
+                create_cup_berth(
+                    competition_ids.TACA_DE_PORTUGAL,
+                    before_table_slot=first_europa,
+                    destination_competition_identity=competition_ids.UEFA_EUROPA_LEAGUE,
+                    destination_phase=DestinationPhase.LEAGUE_PHASE,
+                    sources=(
+                        "https://www.ligaportugal.pt/opiniao/1033/o-sexto-lugar-no-ranking-uefa",
+                        "https://documents.uefa.com/r/Regulations-of-the-UEFA-Europa-League-2026/27/Article-3-Entries-for-the-competition-Online",
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 HISTORICAL_PROFILES = {
     (identity, year): profile
     for identity, profile in _ARGENTINA_ZONES.items()
     for year in _ARGENTINA_ZONE_YEARS
 }
+HISTORICAL_PROFILES[competition_ids.LIGA_PORTUGAL, 2025] = _portugal_profile(direct=1, qualifier=True)
 # https://theahl.com/news/ahl-90th-season-opens
 HISTORICAL_PROFILES[competition_ids.AHL, 2025] = _ahl_profile(2025, atlantic=8, north=7)
 
@@ -840,71 +913,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
     ),
 
-    # liga portugal (1-2 Champions League, 3 Europa League, 4-5 Conference League; 16 Playoff, 17-18 Descenso directo)
-    competition_ids.LIGA_PORTUGAL: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2026, "regular_season", 18, 34),
-        ),
-        competitive_values=UEFA_VALUES,
-        scoring=FOOTBALL_SCORING,
-        objectives=(
-            create_competition_qualification_rule(
-                start=1,
-                end=2,
-                path=AccessPath.DIRECT,
-                destination_phase=DestinationPhase.LEAGUE_PHASE,
-                destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE,
-            ),
-            create_competition_qualification_rule(
-                start=3,
-                end=3,
-                path=AccessPath.DIRECT,
-                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
-                destination_round=CompetitionRound.THIRD_QUALIFYING_ROUND,
-                destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE_QUALIFICATION,
-            ),
-            create_competition_qualification_rule(
-                start=4,
-                end=4,
-                path=AccessPath.DIRECT,
-                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
-                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
-                destination_competition_identity=competition_ids.UEFA_EUROPA_LEAGUE_QUALIFICATION,
-            ),
-            create_competition_qualification_rule(
-                start=5,
-                end=5,
-                path=AccessPath.DIRECT,
-                destination_phase=DestinationPhase.QUALIFICATION_ROUND,
-                destination_round=CompetitionRound.SECOND_QUALIFYING_ROUND,
-                destination_competition_identity=competition_ids.UEFA_CONFERENCE_LEAGUE_QUALIFICATION,
-            ),
-            create_division_retention_rule(
-                start=16, end=16,
-                safe_rank=15,
-                relegation_path=AccessPath.PLAYOFF,
-            ),
-            create_division_retention_rule(
-                start=17, end=18,
-                safe_rank=15,
-            ),
-        ),
-        standings=standings_policies.LIGA_PORTUGAL,
-        qualification_sources=QualificationSources(
-            tournament_berths=(
-                create_cup_berth(
-                    competition_ids.TACA_DE_PORTUGAL,
-                    before_table_slot=4,
-                    destination_competition_identity=competition_ids.UEFA_EUROPA_LEAGUE,
-                    destination_phase=DestinationPhase.LEAGUE_PHASE,
-                    sources=(
-                        "https://www.ligaportugal.pt/competition/854/liga-portugal-betclic/round/20262027?tab=standings",
-                        "https://documents.uefa.com/r/Regulations-of-the-UEFA-Europa-League-2026/27/Article-3-Entries-for-the-competition-Online",
-                    ),
-                ),
-            ),
-        ),
-    ),
+    # From 2027/28 the sixth association receives two direct places and one qualifier.
+    competition_ids.LIGA_PORTUGAL: _portugal_profile(direct=2, qualifier=True),
 
     # Eredivisie 2026/27. The domestic playoff decides one Conference League berth.
     competition_ids.EREDIVISIE: CompetitionRules(
@@ -1570,20 +1580,27 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         scoring=CBA_SCORING,
     ),
 
-    # pfl philippines football league (2026/27: objetivos incompletos)
-    competition_ids.PFL: CompetitionRules(
-        edition_standings_formats=(
-            EditionStandingsFormat(2025, "regular_season", 11, 20),
-            EditionStandingsFormat(2025, "championship_group", 6),
-            EditionStandingsFormat(2025, "classification_group", 5),
-            EditionStandingsFormat(2026, "regular_season", 10, 20),
-        ),
-        objectives=None,
-        standings=standings_policies.PFL,
-        scoring=FOOTBALL_SCORING,
-        note="PFF publishes ten participants for 2026/27, confirmed with 20 regular-season games per club; phase boundaries and international allocations remain unconfirmed.",
-    ),
 })
+
+
+def european_access_at(
+    identity: CompetitionIdentity,
+    profile: CompetitionRules,
+    season_year: int | None,
+    completion: float | None,
+    cutoff: datetime,
+) -> CompetitionRules:
+    """Apply dated access adjustments independently of the annual EPS forecast."""
+    # Aston Villa qualified domestically, promoting Sporting's existing berth.
+    # RTP/Lusa published confirmation on 24 May 2026 at 18:23 Lisbon time.
+    # https://www.rtp.pt/noticias/sporting/vitoria-de-aston-villa-garante-acesso-direto-de-sporting-a-liga-dos-campeoes_d1743224
+    if (
+        identity == competition_ids.LIGA_PORTUGAL
+        and season_year == 2025
+        and cutoff >= datetime(2026, 5, 24, 17, 23, tzinfo=timezone.utc)
+    ):
+        return _portugal_profile(direct=2, qualifier=False)
+    return apply_european_performance_spot(identity, profile, season_year, completion)
 
 
 def _validate_eps_federations() -> None:

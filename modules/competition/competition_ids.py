@@ -61,7 +61,6 @@ WNBA: Final[CompetitionIdentity] = CompetitionIdentity(486, 591, "sofascore", co
 WNBA_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(486, 11419, "sofascore", competition_name="WNBA, Playoffs")  # competition_id=331
 CBA: Final[CompetitionIdentity] = CompetitionIdentity(1566, 10233, "sofascore", competition_name="China CBA")  # competition_id=174
 CBA_PLAYOFFS: Final[CompetitionIdentity] = CompetitionIdentity(1566, 33232, "sofascore", competition_name="China CBA, Playoffs")  # competition_id=175
-PFL: Final[CompetitionIdentity] = CompetitionIdentity(1654, 19822, "sofascore", competition_name="Philippines Football League")  # competition_id=5151
 
 # Destinos externos y copas que podrán otorgar plazas.
 UEFA_CHAMPIONS_LEAGUE: Final[CompetitionIdentity] = CompetitionIdentity(7, 138314, "sofascore", competition_name="UEFA Champions League")  # competition_id=348

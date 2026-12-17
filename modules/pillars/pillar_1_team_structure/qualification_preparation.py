@@ -20,7 +20,7 @@ from modules.competition.berth_allocation_engine.models import BerthAllocation
 from modules.competition.berth_allocation_engine.phase_standings import allocate_phase_berths_from_standings
 from modules.competition.berth_allocation_engine.relegation_engine import resolve_relegation
 from modules.competition.final_outcome import ParticipantIdentity
-from modules.competition.competition_profiles import apply_european_performance_spot
+from modules.competition.competition_profiles import european_access_at
 from modules.competition.qualification_rules import build_qualification_rules
 from modules.competition.rule_terms import (
     AggregationScope,
@@ -99,17 +99,15 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         return replace(competition, berth_allocation=None)
 
     profile_identity = competition.provider_identity
-    with_eps = apply_european_performance_spot(
-        profile_identity, profile, season_year, _season_completion_ratio(streak),
-    )
-    if with_eps is not profile:
-        profile, rules = with_eps, build_qualification_rules(with_eps)
-        competition = replace(competition, competitive_rules=profile)
-
     # Freeze the evaluation instant. A retrospective evaluation may use evidence
     # already available now, even when it was persisted after the event kickoff.
     now = utc_now()
     cutoff = as_utc(as_of or now)
+    adjusted = european_access_at(profile_identity, profile, season_year, _season_completion_ratio(streak), cutoff)
+    if adjusted is not profile:
+        profile, rules = adjusted, build_qualification_rules(adjusted)
+        competition = replace(competition, competitive_rules=profile)
+
     config = profile.qualification_sources
     shared_table = config.shared_table if config is not None else None
     current_standings = getattr(streak, "current_standings", None)

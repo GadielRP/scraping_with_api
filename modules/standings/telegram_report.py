@@ -27,7 +27,7 @@ def _format_standing_line(team_name: str, stats: Dict) -> str:
     draws = stats.get("draws", 0)
     losses = stats.get("losses", 0)
     gd = stats.get("diff", 0)
-    gd_str = f"+{gd}" if gd > 0 else str(gd)
+    gd_str = "?" if gd is None else f"+{gd}" if gd > 0 else str(gd)
     games = stats.get("gp", 0)
     pct = stats.get("pct")
     metric = stats.get("ranking_metric")
@@ -36,6 +36,8 @@ def _format_standing_line(team_name: str, stats: Dict) -> str:
 
     gf = stats.get("goals_for", 0)
     ga = stats.get("goals_against", 0)
+    if gf is None or ga is None:
+        gf = ga = "?"
 
     if pct is not None and metric in {"WIN_PERCENTAGE", "WINS"}:
         record = f"{wins}W-{losses}L" + (f"-{ties}T" if ties else "")

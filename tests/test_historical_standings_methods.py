@@ -237,6 +237,9 @@ def test_euroleague_compares_regulation_quarters_even_when_the_view_reports_regu
     standings = _compute(monkeypatch=monkeypatch, season_id=1, rows=rows, sport="Basketball", competition_id=429)
     assert standings["Team B"]["position"] == 1
     assert standings["Team A"]["position"] == 2
+    assert standings["Team A"]["goals_for"] == 86 + 80
+    assert standings["Team A"]["goals_against"] == 86 + 82
+    assert standings["Team A"]["diff"] == -2
 
 
 def test_euroleague_without_period_scores_cannot_use_the_score_differential_but_wins_still_count(monkeypatch):
@@ -246,6 +249,8 @@ def test_euroleague_without_period_scores_cannot_use_the_score_differential_but_
     ]
     standings = _compute(monkeypatch=monkeypatch, season_id=1, rows=rows, sport="Basketball", competition_id=429)
     # A wins both meetings: the head-to-head wins decide before any score differential is needed.
+    assert standings["Team A"]["goals_for"] is None
+    assert standings["Team A"]["diff"] is None
     assert (standings["Team A"]["position"], standings["Team B"]["position"]) == (1, 2)
     assert standings["Team A"]["ranking_status"] == "RESOLVED"
 

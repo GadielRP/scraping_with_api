@@ -18,7 +18,7 @@ from modules.competition import competition_ids as ids
 from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths
 from modules.competition.berth_allocation_engine.models import BerthAllocation, BerthResolution
 from modules.competition.competition_identity import CompetitionIdentity
-from modules.competition.competition_profiles import COMPETITION_PROFILES
+from modules.competition.competition_profiles import COMPETITION_PROFILES, european_access_at, get_competition_profile
 from modules.competition.competitive_rules import QualificationSources
 from modules.competition.final_outcome import TournamentFinalEvidence, ParticipantIdentity, decisive_winner
 from modules.competition.qualification_rules import build_qualification_rules
@@ -512,6 +512,27 @@ def test_closed_brasileirao_table_settles_outside_champion_and_reports_relegatio
     report = format_berth_allocation_for_telegram(after, "Brasileirão", relegated=table_rows(standings)[16:])
     assert "sin plaza · CONMEBOL Sudamericana (Boca Juniors)" in report
     assert report.endswith("<b>DESCENSO</b>\n#17 Club 17\n#18 Club 18\n#19 Club 19\n#20 Club 20\n")
+
+
+@pytest.mark.parametrize("year,completion,cutoff,direct,qualifier,europa,conference", [
+    (2025, 1.0, "2026-05-23", [1], [2], 3, 4),
+    (2025, 1.0, "2026-05-25", [1, 2], [], 3, 4),
+    (2026, 0.408, "2026-12-16", [1, 2], [3], 4, 5),
+    (2026, 0.85, "2027-05-01", [1, 2, 3], [4], 5, 6),
+])
+def test_portugal_access_and_eps_by_edition(year, completion, cutoff, direct, qualifier, europa, conference):
+    identity = ids.LIGA_PORTUGAL
+    base = get_competition_profile(identity, year)
+    assert base.resolve_standings_format(year, "regular_season").games_per_team == 34
+    profile = european_access_at(identity, base, year, completion, datetime.fromisoformat(cutoff).replace(tzinfo=timezone.utc))
+    final = replace(cup(99, ids.TACA_DE_PORTUGAL), season_year=year)
+    result = allocate_berths(build_qualification_rules(profile), table_rows(table()), season_year=year,
+                             profile_identity=identity, tournament_evidence=(final,))
+    assert ranks_for(result, ids.UEFA_CHAMPIONS_LEAGUE) == direct
+    assert ranks_for(result, ids.UEFA_CHAMPIONS_LEAGUE_QUALIFICATION) == qualifier
+    assert ranks_for(result, ids.UEFA_EUROPA_LEAGUE) == [99]
+    assert ranks_for(result, ids.UEFA_EUROPA_LEAGUE_QUALIFICATION) == [europa]
+    assert ranks_for(result, ids.UEFA_CONFERENCE_LEAGUE_QUALIFICATION) == [conference]
 
 
 def test_table_objectives_allocate_with_no_tournament_sources(monkeypatch):

@@ -517,12 +517,6 @@ def test_mls_closing_orders_by_discipline_per_game_without_head_to_head():
     assert {p["ranking_status"] for p in positions.values()} == {"SHARED_POSITION"}
 
 
-def test_pfl_leaves_ties_pending_instead_of_inventing_a_tiebreak():
-    for policy in ("in_season", "closing_projection"):
-        _, positions = _rank(5151, standings_policy=policy)
-        assert positions["A"]["ranking_status"] == "UNRESOLVED"
-
-
 def test_cba_scores_two_points_per_win_and_one_per_ordinary_loss():
     profile = get_competition_profile(174)
     assert profile.standings.primary_metric == "points"
@@ -609,7 +603,15 @@ def test_mlb_and_nfl_in_season_keep_exhausted_ties_shared_while_closing_waits_fo
     assert {p["ranking_status"] for p in closing.values()} == {"UNRESOLVED"}
 
 
-def test_ahl_in_season_leaves_the_provisional_tiebreak_pending():
+@pytest.mark.parametrize("metric", ["regulation_wins", "regulation_overtime_wins", "wins"])
+def test_ahl_in_season_prioritizes_wins_over_games_in_hand(metric):
+    a = _stats(games_played=26, regulation_wins=13, regulation_overtime_wins=15, wins=16)
+    b = dict(a, games_played=24)
+    b[metric] -= 1
+    assert _rank(554, a, b, standings_policy="in_season")[1]["A"]["position"] == 1
+
+
+def test_ahl_in_season_leaves_further_tiebreaks_pending():
     _, in_season = _rank(554, standings_policy="in_season")
     assert in_season["A"]["ranking_reason"] == "AHL_IN_SEASON_TIEBREAK_UNCONFIRMED"
 
