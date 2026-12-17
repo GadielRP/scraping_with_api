@@ -168,7 +168,7 @@ def test_runtime_recovers_sofascore_before_fixture_reconciliation(monkeypatch):
     from app.runtime import ApplicationRuntime
 
     calls = []
-    monkeypatch.setattr(import_module("modules.jobs.daily_discovery"), "run_daily_discovery_job", lambda: calls.append("sofascore") or {"events_inserted": 1})
+    monkeypatch.setattr(import_module("modules.jobs.daily_discovery"), "run_daily_discovery_job", lambda **_: calls.append("sofascore") or {"events_inserted": 1})
     runtime = ApplicationRuntime.__new__(ApplicationRuntime)
     runtime.fixtures = SimpleNamespace(retry_due=lambda: calls.append("fixtures"))
     assert runtime._run_daily_discovery() == {"events_inserted": 1}

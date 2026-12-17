@@ -94,6 +94,19 @@ class EventRepository:
         return blocked
 
     @staticmethod
+    def release_discards(source, source_event_ids) -> int:
+        """Allow these identities again; the caller has confirmed their current status."""
+        from infrastructure.persistence.event_identity_lock import lock_event_identities
+        from .event_discard_repository import EventDiscardRepository
+
+        ids = [str(value) for value in source_event_ids]
+        if not ids:
+            return 0
+        with db_manager.get_session() as session:
+            lock_event_identities(session, [(source, sid) for sid in ids])
+            return EventDiscardRepository.release(session, source, ids)
+
+    @staticmethod
     def batch_upsert_events(
         events,
         source="sofascore",

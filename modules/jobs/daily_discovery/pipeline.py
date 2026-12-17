@@ -14,6 +14,7 @@ from infrastructure.runtime.resource_budget import check_maintenance_capacity
 from infrastructure.settings import discovery as settings
 from infrastructure.settings.job_execution import JobExecutionSettings
 from modules.competition.tracked_competitions import tracked_competition_ids
+from modules.jobs.discovery.admitted_events import AdmittedWriteSummary, persist_admitted_events
 from modules.jobs.discovery.filters import load_tracked_source_competitions, sofascore_discovery_sport_slugs
 from modules.jobs.discovery.summary import (
     log_daily_filter_summary, log_discovery_configuration, log_discovery_summary,
@@ -28,7 +29,6 @@ from shared.execution_context import WorkDeferred, check_execution_budget
 
 from .event_source import iter_sport_events
 from .observability import DailySourceCounts, log_daily_batch
-from .persistence import DailyWriteSummary, persist_daily_events
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ def discover_events_for_date(date, sports=None, run_slot=None, *, client=api_cli
                     for batch in chunks(source, limits.event_read_batch_size):
                         check_execution_budget()
                         check_maintenance_capacity()
-                        result = persist_daily_events(client, batch, run_store=store)
+                        result = persist_admitted_events(client, batch, run_store=store)
                         batch_number += 1
                         log_daily_batch(
                             logger, source_counts.since(reported_counts), result,
@@ -149,7 +149,7 @@ def discover_events_for_date(date, sports=None, run_slot=None, *, client=api_cli
                     if (remaining.totals or remaining.event_filter_reasons
                         or remaining.tournament_filter_reasons or remaining.tournament_skip_reasons):
                         log_daily_batch(
-                            logger, remaining, DailyWriteSummary(), date=date,
+                            logger, remaining, AdmittedWriteSummary(), date=date,
                             run_slot=run_slot, sport=sport, batch_number=batch_number + 1,
                             phase="incomplete" if remaining.totals["events_admitted"] else "admission",
                         )

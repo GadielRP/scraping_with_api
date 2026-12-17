@@ -1,4 +1,4 @@
-"""Normalize one filtered daily batch before opening event write transactions."""
+"""Normalize one admitted batch before opening event write transactions."""
 
 from collections import Counter
 from dataclasses import dataclass, field
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class DailyWriteSummary:
+class AdmittedWriteSummary:
     persisted: int = 0
     inserted: int = 0
     updated: int = 0
@@ -26,14 +26,20 @@ class DailyWriteSummary:
         return sum(self.filter_reasons.values())
 
 
-def persist_daily_events(client, events: list[SofascoreEventAdmission], run_store=None):
-    """Normalize an admitted batch, rechecking only elapsed kickoff time."""
+def persist_admitted_events(
+    client, events: list[SofascoreEventAdmission], run_store=None,
+    *, policy=None, discovery_source="daily_discovery",
+):
+    """Normalize an admitted batch, rechecking only elapsed kickoff time.
+
+    ``policy`` is the one that admitted the batch; omitted, the SofaScore daily policy.
+    """
     check_execution_budget()
-    summary = DailyWriteSummary()
+    summary = AdmittedWriteSummary()
     eligible = []
     current = utc_now()
     for admission in events:
-        reason = sofascore_start_time_filter_reason(admission.raw_event, now=current)
+        reason = sofascore_start_time_filter_reason(admission.raw_event, policy=policy, now=current)
         if reason:
             summary.filter_reasons[reason] += 1
         elif not admission.raw_event.get("id"):
@@ -61,7 +67,7 @@ def persist_daily_events(client, events: list[SofascoreEventAdmission], run_stor
             continue
         try:
             data = client.normalize_event_payload(
-                raw, discovery_source="daily_discovery", resolved_round=admission.round_name,
+                raw, discovery_source=discovery_source, resolved_round=admission.round_name,
             )
             if not data:
                 raise ValueError("Invalid normalized event")
@@ -69,7 +75,7 @@ def persist_daily_events(client, events: list[SofascoreEventAdmission], run_stor
         except WorkDeferred:
             raise
         except Exception:
-            logger.exception("Cannot normalize daily event %s", raw["id"])
+            logger.exception("Cannot normalize %s event %s", discovery_source, raw["id"])
             summary.failed += 1
     if not normalized:
         return summary

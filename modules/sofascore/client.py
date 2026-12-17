@@ -10,7 +10,7 @@ import time
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Literal, Optional, Tuple
 
 from curl_cffi import requests
 from curl_cffi.const import CurlECode
@@ -826,6 +826,18 @@ class SofaScoreAPI:
         self, unique_tournament_id: int | str, date: str
     ) -> AbstractContextManager[JsonDocument]:
         return open_json_document(self, f"/unique-tournament/{unique_tournament_id}/scheduled-events/{date}")
+
+    def open_tournament_seasons(self, unique_tournament_id: int | str) -> AbstractContextManager[JsonDocument]:
+        return open_json_document(self, f"/unique-tournament/{unique_tournament_id}/seasons")
+
+    def open_season_events(
+        self, unique_tournament_id: int | str, season_id: int | str,
+        direction: Literal["next", "last"], page: int = 0,
+    ) -> AbstractContextManager[JsonDocument]:
+        """Nearest upcoming (``next``) or latest played (``last``) events; pages start at zero."""
+        return open_json_document(
+            self, f"/unique-tournament/{unique_tournament_id}/season/{season_id}/events/{direction}/{page}"
+        )
 
     def open_scheduled_odds(self, date: str, sport: str) -> AbstractContextManager[JsonDocument]:
         return open_json_document(self, f"/sport/{sport}/odds/1/{date}")

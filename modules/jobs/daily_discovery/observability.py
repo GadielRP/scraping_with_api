@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from shared.runtime_observability import get_rss_mb
 
 if TYPE_CHECKING:
-    from .persistence import DailyWriteSummary
+    from modules.jobs.discovery.admitted_events import AdmittedWriteSummary
 
 
 @dataclass(slots=True)
@@ -54,7 +54,7 @@ class DailySourceCounts:
 
 
 def log_daily_batch(
-    logger, source: DailySourceCounts, written: DailyWriteSummary,
+    logger, source: DailySourceCounts, written: AdmittedWriteSummary,
     *, date, run_slot, sport, batch_number, phase="persistence",
 ) -> None:
     counts = source.log_fields()

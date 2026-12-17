@@ -30,6 +30,8 @@ class ApplicationRuntime:
         from modules.jobs.oddspapi.prematch_odds_recovery import (
             recover_prematch_odds_for_finished_fixtures,
         )
+        from modules.jobs.tracked_discovery import run_tracked_discovery_job
+        from modules.jobs.tracked_recovery import run_tracked_recovery_job
         from modules.jobs.view_refresh.run_view_refresh import run_view_refresh
         from modules.jobs.results_collection_job import run_results_collection
 
@@ -40,6 +42,8 @@ class ApplicationRuntime:
             midnight=run_midnight_sync_job,
             oddspapi_prematch_odds_recovery=recover_prematch_odds_for_finished_fixtures,
             daily=self._run_daily_discovery,
+            tracked_discovery=run_tracked_discovery_job,
+            tracked_recovery=run_tracked_recovery_job,
             results=run_results_collection,
             results_all=run_results_collection,
             results_date=run_results_collection,
@@ -63,9 +67,21 @@ class ApplicationRuntime:
     def _run_daily_discovery(self):
         from modules.jobs.daily_discovery import run_daily_discovery_job
 
-        result = run_daily_discovery_job()
+        result = run_daily_discovery_job(on_pass_finished=self._queue_tracked_discovery)
         self.fixtures.retry_due()
         return result
+
+    def _queue_tracked_discovery(self, daily_pass, day):
+        """Follow a daily pass as a separate job; manual commands run without a scheduler."""
+        from infrastructure.settings.discovery import TRACKED_DISCOVERY
+        from infrastructure.scheduler.contracts import JobRequest
+        from shared.temporal import utc_now
+
+        if self.scheduler is None or not TRACKED_DISCOVERY.runs_after(daily_pass, day):
+            return
+        self.scheduler.dispatch(JobRequest(
+            "tracked_discovery", self.jobs["tracked_discovery"], utc_now(), Priority.MAINTENANCE,
+        ))
 
     def run(self, name, **kwargs):
         if name == "fixtures":
@@ -113,6 +129,17 @@ class ApplicationRuntime:
         elif name == "midnight":
             target = local.date() - timedelta(days=1)
             action, key = partial(action, target_date=target), f"midnight:{target}"
+            from infrastructure.settings.discovery import TRACKED_RECOVERY
+
+            if TRACKED_RECOVERY.runs_after_midnight(local.date()):
+                # Follow the sync itself: its duration varies and it can be deferred.
+                def sync_then_enqueue_recovery(sync=action):
+                    sync()
+                    self.scheduler.dispatch(JobRequest(
+                        "tracked_recovery", self.jobs["tracked_recovery"], utc_now(), Priority.MAINTENANCE,
+                    ))
+
+                action = sync_then_enqueue_recovery
             if not Config.ENABLE_ODDSPAPI_PRE_START_HISTORICAL and Config.ODDSPAPI_HISTORY_RECOVERY_FROM_UTC:
                 def sync_then_enqueue_odds_recovery(sync=action):
                     sync()

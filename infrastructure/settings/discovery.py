@@ -7,6 +7,7 @@ instances below pin discovery values from the supplied 2026-10-06 server snapsho
 """
 
 from dataclasses import dataclass, field
+from datetime import date
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,6 +296,59 @@ class OddspapiDiscoverySettings:
                 raise ValueError(f"{name} must be positive")
 
 
+DAILY_PASSES = frozenset({"anticipada", "actualizacion"})
+
+
+def _is_due(day: date, interval_days: int) -> bool:
+    """Count calendar days, so restarting the process does not shift the frequency."""
+    return day.toordinal() % interval_days == 0
+
+
+@dataclass(frozen=True, slots=True)
+class TrackedDiscoverySettings:
+    """Upcoming events of tracked competitions, read after Daily Discovery passes."""
+
+    enabled: bool = True
+    # Daily passes that trigger a run; their opening times live in SofascoreDiscoverySettings.
+    after_daily_passes: frozenset[str] = DAILY_PASSES
+    interval_days: int = 1  # 1 = every day, 2 = every other day.
+    pages: int = 1  # Provider pages of nearest upcoming events per season, about 30 events each.
+    filters: DiscoveryFilters = field(default_factory=DiscoveryFilters)
+
+    def __post_init__(self):
+        for name in ("interval_days", "pages"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be positive")
+        if not self.after_daily_passes or not self.after_daily_passes <= DAILY_PASSES:
+            raise ValueError(f"after_daily_passes must be a non-empty subset of {sorted(DAILY_PASSES)}")
+
+    def runs_after(self, daily_pass: str, day: date) -> bool:
+        return self.enabled and daily_pass in self.after_daily_passes and _is_due(day, self.interval_days)
+
+
+@dataclass(frozen=True, slots=True)
+class TrackedRecoverySettings:
+    """Played events of tracked competitions that are missing or have no result.
+
+    Runs after the midnight sync, which collects results and can delete events.
+    """
+
+    enabled: bool = True
+    interval_days: int = 1  # 1 = every day, 2 = every other day.
+    pages: int = 2  # Provider pages of latest played events per season, about 30 events each.
+    filters: DiscoveryFilters = field(default_factory=lambda: DiscoveryFilters(future_only=False))
+
+    def __post_init__(self):
+        for name in ("interval_days", "pages"):
+            if getattr(self, name) < 1:
+                raise ValueError(f"{name} must be positive")
+        if self.filters.future_only:
+            raise ValueError("Recovery reads played events and requires future_only=False")
+
+    def runs_after_midnight(self, day: date) -> bool:
+        return self.enabled and _is_due(day, self.interval_days)
+
+
 def _validate_times(times):
     from datetime import datetime
 
@@ -339,4 +393,18 @@ ODDSPAPI = OddspapiDiscoverySettings(
         exclude_categories=True,
         exclude_competitions=True,
     ),
+)
+# Both jobs cover only modules/competition/tracked_competitions.py.
+TRACKED_DISCOVERY = TrackedDiscoverySettings(
+    enabled=True,
+    after_daily_passes=frozenset({"actualizacion"}),
+    interval_days=2,
+    pages=1,
+    filters=DiscoveryFilters(),
+)
+TRACKED_RECOVERY = TrackedRecoverySettings(
+    enabled=True,
+    interval_days=2,
+    pages=1,
+    filters=DiscoveryFilters(future_only=False),
 )

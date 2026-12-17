@@ -64,6 +64,8 @@ The application is driven by main.py, which delegates to app/cli.py. cli.py defi
 | oddspapi-prematch-odds-recovery --date YYYY-MM-DD | Replays OddsPapi historical recovery for a local date and writes eligible openings and snapshots to existing quotes. |
 | results-all | Attempts collection for sufficiently old events with incomplete results. |
 | daily-discovery | Runs daily sports discovery – extracts today’s events and odds for each sport. |
+| tracked-discovery [--pages N] | Discovers the nearest upcoming events of tracked competitions. |
+| tracked-recovery [--pages N] | Recovers played events of tracked competitions that are missing or have no result. |
 | backfill-results --limit N | Backfills missing results history up to N events. |
 | status | Prints database and scheduler status information. |
 | events --limit N | Displays a summary of recently discovered events. |
@@ -86,6 +88,7 @@ The application runtime dispatches jobs to separate pre-start, closing and maint
 
 clean_league_cache/ – clears stale OddsPortal league cache rows before the day’s discovery.
 daily_discovery/ – runs an advance pass at 17:07 and an update at 08:07, with fixed UTC target dates and per-sport retries every 30 minutes, including overnight. It maintains progress via `DailyDiscoveryRepository`. See [`docs/jobs/daily-discovery.md`](docs/jobs/daily-discovery.md).
+tracked_discovery/ & tracked_recovery/ – keep tracked competitions complete: upcoming events after each daily pass, and missing played events or results after the midnight sync. See [tracked competition jobs](docs/jobs/discovery-tracked-competitions.md).
 discover_dropping_odds/ & discover_secondary_sources/ – run the A and B discovery paths. Secondary sources include high‑value streaks, team streaks, H2H, winning odds and optimisation filters.
 midnight_sync_job/ – runs at 04:00 in `Config.TIMEZONE`, collects results and updates prediction logs.
 discovery/ – implements bounded provider fetching, admission policy and audit logging. See the [discovery guide](docs/jobs/daily-discovery.md).

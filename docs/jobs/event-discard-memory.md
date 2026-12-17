@@ -24,6 +24,9 @@ fechas de observación y descarte, versión de política y un snapshot JSON con
 en null ni modifica sus valores originales.
 
 La memoria bloquea esa identidad incluso si discovery muestra otro estado.
+La excepción son las competiciones trackeadas: sus jobs consultan `/event/{id}` y
+liberan el descarte si el estado actual ya no es descartable, por ejemplo tras
+reprogramar un partido. Ver [jobs de competiciones trackeadas](discovery-tracked-competitions.md).
 No bloquea IDs iguales de otro proveedor ni interpreta sus estados.
 Los encuentros posteriores no renuevan `discarded_at`. No recupera descartes
 históricos ni elimina retroactivamente los eventos recreados antes de instalarla.

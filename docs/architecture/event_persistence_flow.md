@@ -7,7 +7,7 @@
 | `app/runtime.py` | Compose dependencies once, bind occurrence date/deadline and dispatch the use case to its worker |
 | `infrastructure/scheduler/schedules.py` | Configure the same calendar for execution and status; no provider work or persistence |
 | `modules/jobs/daily_discovery/event_source.py` | Incremental tournament/event acquisition, sport/scope filtering and tournament deduplication |
-| `modules/jobs/daily_discovery/persistence.py` | Normalize a filtered batch and count committed event writes |
+| `modules/jobs/discovery/admitted_events.py` | Normalize a filtered batch and count committed event writes |
 | `modules/jobs/discovery/fetching.py` | Bounded concurrent nearest-event and odds requests |
 | `modules/jobs/discovery/persistence.py` | Explicit event admission policies and bounded event/odds writes |
 | `modules/jobs/discovery/summary.py` | Format the committed calendar audit without owning storage lifecycle |

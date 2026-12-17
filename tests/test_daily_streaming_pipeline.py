@@ -13,7 +13,7 @@ from infrastructure.persistence.repositories import event_repository, daily_disc
 from infrastructure.settings import Config
 from infrastructure.settings import discovery as settings
 from modules.jobs.daily_discovery.pipeline import discover_events_for_date
-from modules.jobs.daily_discovery.persistence import DailyWriteSummary, persist_daily_events
+from modules.jobs.discovery.admitted_events import AdmittedWriteSummary, persist_admitted_events
 from modules.jobs.discovery.filters import SofascoreEventAdmission
 from modules.sofascore import event_metadata, event_normalizer
 from modules.standings import group_sync
@@ -75,7 +75,7 @@ def database(tmp_path, monkeypatch):
     monkeypatch.setattr(daily_discovery_repository, "db_manager", db)
     monkeypatch.setattr(Config, "SUPPORTED_SPORTS", ["Football"])
     monkeypatch.setattr("modules.jobs.discovery.filters.utc_now", lambda: datetime(2026, 10, 2, tzinfo=timezone.utc))
-    monkeypatch.setattr("modules.jobs.daily_discovery.persistence.utc_now", lambda: datetime(2026, 10, 2, tzinfo=timezone.utc))
+    monkeypatch.setattr("modules.jobs.discovery.admitted_events.utc_now", lambda: datetime(2026, 10, 2, tzinfo=timezone.utc))
     monkeypatch.setattr(Config, "EVENT_WRITE_BATCH_SIZE", 100)
     monkeypatch.setattr(
         import_module("modules.jobs.daily_discovery.pipeline"),
@@ -111,10 +111,10 @@ def test_daily_pass_retries_stored_draws_without_new_events_and_skips_playoffs(d
 
     regular = [event(1, 143625, "regular_season"), event(2, 156467, "regular_season")]
     client = Provider(count=0)
-    assert persist_daily_events(client, [event(3, 169353, "final")]).persisted == 1
+    assert persist_admitted_events(client, [event(3, 169353, "final")]).persisted == 1
     discover_events_for_date("2026-10-03", ["football"], "actualizacion", client=client)
     client.get_standings_response.assert_not_called()
-    assert persist_daily_events(client, regular).persisted == 2
+    assert persist_admitted_events(client, regular).persisted == 2
     stats = discover_events_for_date("2026-10-03", ["football"], "actualizacion", client=client)
     assert stats["events_persisted"] == stats["sports_failed"] == 0
     client.get_standings_response.assert_called_once_with(87913, 155)
@@ -225,8 +225,8 @@ def test_tournament_404_preserves_partial_batch_and_continues_but_503_fails(data
 def test_event_write_failures_have_separate_event_and_sport_counts(database, monkeypatch):
     pipeline = import_module("modules.jobs.daily_discovery.pipeline")
     monkeypatch.setattr(
-        pipeline, "persist_daily_events",
-        lambda *_args, **_kwargs: DailyWriteSummary(failed=2),
+        pipeline, "persist_admitted_events",
+        lambda *_args, **_kwargs: AdmittedWriteSummary(failed=2),
     )
     stats = discover_events_for_date("2026-10-03", ["football"], "actualizacion", client=Provider(count=2))
     assert stats["events_failed"] == 2
@@ -236,7 +236,7 @@ def test_event_write_failures_have_separate_event_and_sport_counts(database, mon
 
 
 def test_batch_and_final_logs_include_filters_and_rejected_tail_without_more_writes(database, monkeypatch, caplog):
-    from modules.jobs.daily_discovery import persistence
+    from modules.jobs.discovery import admitted_events as persistence
 
     monkeypatch.setattr(settings, "SOFASCORE", replace(
         settings.SOFASCORE, round_filter_enabled=True,
@@ -296,7 +296,7 @@ def test_batch_and_final_logs_include_filters_and_rejected_tail_without_more_wri
 
 
 def test_batch_and_final_logs_distinguish_discard_memory_from_filter_rejections(database, monkeypatch, caplog):
-    from modules.jobs.daily_discovery import persistence
+    from modules.jobs.discovery import admitted_events as persistence
 
     discard_lookup = Mock(return_value={"1"})
     monkeypatch.setattr(persistence.EventRepository, "discarded_source_ids", discard_lookup)
@@ -328,7 +328,7 @@ def test_daily_future_toggle_rejects_before_normalization_and_can_persist_backfi
 
 
 def test_daily_rechecks_only_time_when_an_admitted_batch_expires(database, monkeypatch):
-    from modules.jobs.daily_discovery import persistence
+    from modules.jobs.discovery import admitted_events as persistence
 
     classifier = Mock(wraps=event_metadata.classify_event_round)
     monkeypatch.setattr(event_metadata, "classify_event_round", classifier)

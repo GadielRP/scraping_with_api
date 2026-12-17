@@ -41,6 +41,18 @@ def _sofascore_mapping_columns(session):
     return source_id, mapping_count
 
 
+def _has_complete_result(session):
+    return (
+        session.query(Result.event_id)
+        .filter(
+            Result.event_id == Event.id,
+            Result.home_score.isnot(None),
+            Result.away_score.isnot(None),
+        )
+        .exists()
+    )
+
+
 @dataclass(frozen=True)
 class ResultCandidate:
     id: int
@@ -86,13 +98,7 @@ class ResultRepository:
                         eligible,
                         Event.id > after_id,
                         Event.id <= upper_id,
-                        ~session.query(Result.event_id)
-                        .filter(
-                            Result.event_id == Event.id,
-                            Result.home_score.isnot(None),
-                            Result.away_score.isnot(None),
-                        )
-                        .exists(),
+                        ~_has_complete_result(session),
                     )
                     .order_by(Event.id)
                     .limit(read_size)
@@ -103,6 +109,24 @@ class ResultRepository:
                 break
             after_id = batch[-1].id
             yield batch
+
+    @staticmethod
+    def pending_for_sofascore_ids(source_event_ids) -> list[ResultCandidate]:
+        """Stored events among these provider IDs that still lack a complete result."""
+        with db_manager.get_session() as session:
+            _, mapping_count = _sofascore_mapping_columns(session)
+            rows = (
+                session.query(Event.id, Event.sport, EventSourceMapping.source_event_id, mapping_count)
+                .join(EventSourceMapping, EventSourceMapping.event_id == Event.id)
+                .filter(
+                    EventSourceMapping.source == "sofascore",
+                    EventSourceMapping.source_event_id.in_([str(value) for value in source_event_ids]),
+                    ~_has_complete_result(session),
+                )
+                .order_by(Event.id)
+                .all()
+            )
+        return [ResultCandidate(*row) for row in rows]
 
     @staticmethod
     def batch_upsert_results(results_data):

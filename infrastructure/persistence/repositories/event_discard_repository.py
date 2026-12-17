@@ -39,6 +39,16 @@ class EventDiscardRepository:
         return len(inserted)  # Count actual inserts, including ON CONFLICT omissions.
 
     @staticmethod
+    def release(session, source, ids) -> int:
+        """Forget discards that the provider has since contradicted."""
+        if not ids:
+            return 0
+        return session.query(EventDiscardMemory).filter(
+            EventDiscardMemory.source == source,
+            EventDiscardMemory.source_event_id.in_(ids),
+        ).delete(synchronize_session=False)
+
+    @staticmethod
     def cleanup(session, settings, *, now=None):
         if not settings.cleanup_enabled:
             return 0

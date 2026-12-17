@@ -42,7 +42,9 @@ def daily_discovery_passes(now: datetime) -> list[tuple[datetime, str, str]]:
     return sorted(passes)
 
 
-def run_daily_discovery_job() -> dict | None:
+def run_daily_discovery_job(*, on_pass_finished=None) -> dict | None:
+    """``on_pass_finished`` receives the slot and opening day of each pass that did work,
+    even with failed sports."""
     logger.info("Starting daily discovery heartbeat")
     run_event_discard_cleanup()
     try:
@@ -64,6 +66,8 @@ def run_daily_discovery_job() -> dict | None:
             target, slot, occurrence.isoformat(), pending,
         )
         result = discover_events_for_date(date=target, sports=pending, run_slot=slot)
+        if on_pass_finished is not None:
+            on_pass_finished(slot, occurrence.date())
         for name, count in result.items():
             if isinstance(count, dict):
                 reasons = stats.setdefault(name, {})

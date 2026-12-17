@@ -117,6 +117,8 @@ def _build_parser():
             "results-date",
             "results-all",
             "daily-discovery",
+            "tracked-discovery",
+            "tracked-recovery",
             "oddspapi-fixture-discovery",
             "oddspapi-prematch-odds-recovery",
             "backfill-results",
@@ -128,6 +130,7 @@ def _build_parser():
         help="Command to run",
     )
     parser.add_argument("--limit", type=int, default=None, help="Event limit (discipline defaults to 200; display to 10)")
+    parser.add_argument("--pages", type=int, help="Season feed pages for tracked-discovery / tracked-recovery; defaults to settings")
     parser.add_argument("--event-id", type=int, help="Canonical event ID for discipline")
     parser.add_argument("--competition-id", type=int, help="Canonical competition ID")
     parser.add_argument("--season-id", type=int, help="Internal season ID")
@@ -174,6 +177,8 @@ def _run_command(args):
         target_date = date.fromisoformat(args.date)
     if args.command == "oddspapi-prematch-odds-recovery" and args.dry_run:
         raise ValueError("oddspapi-prematch-odds-recovery writes to the database and does not support --dry-run")
+    if args.pages is not None and args.pages < 1:
+        raise ValueError("--pages must be positive")
     if not initialize_system():
         raise RuntimeError("Failed to initialize system")
 
@@ -190,6 +195,11 @@ def _run_command(args):
         _run_discipline(args, discipline_selection)
     elif args.command in jobs:
         ApplicationRuntime().run(jobs[args.command])
+    elif args.command in {"tracked-discovery", "tracked-recovery"}:
+        summary = ApplicationRuntime().run(args.command.replace("-", "_"), pages=args.pages)
+        print(json.dumps(summary))
+        if summary["incomplete_tournaments"]:
+            raise RuntimeError("Some tracked tournaments are incomplete; inspect summary and logs")
     elif args.command == "results-date":
         ApplicationRuntime().run("results_date", target_date=target_date)
     elif args.command == "oddspapi-prematch-odds-recovery":

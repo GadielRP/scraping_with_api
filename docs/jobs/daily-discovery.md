@@ -34,7 +34,7 @@ scheduled-events 404 responses. Calendar-page failures, malformed documents,
 rate limits, connection errors and server failures still leave the sport
 retryable.
 
-`pipeline.py` groups events with `shared/batching.chunks`. The existing identity/discard-aware event batch writer performs persistence; `modules/jobs/daily_discovery/persistence.py` owns normalization and confirmed-write counters; the incremental source owns sport and competition filtering. There is no second event upsert implementation.
+`pipeline.py` groups events with `shared/batching.chunks`. The existing identity/discard-aware event batch writer performs persistence; `modules/jobs/discovery/admitted_events.py`, shared with the [tracked competition jobs](discovery-tracked-competitions.md), owns normalization and confirmed-write counters; the incremental source owns sport and competition filtering. There is no second event upsert implementation.
 
 Confirmed canonical IDs, source associations, final kickoff/sport metadata and tournament deduplication live in a temporary SQLite store with a bounded page cache. It accepts multiple source IDs for one canonical event. Calendar counts use SQL grouping and only confirmed writes. The store is closed at the end of the run. Startup removes abandoned discovery directories older than 24 hours only after acquiring their OS ownership lock; active runs are preserved.
 

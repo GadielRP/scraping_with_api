@@ -1,7 +1,7 @@
 import logging
 import re
 from typing import Optional
-from infrastructure.persistence.models import Season
+from infrastructure.persistence.models import Competition, Event, Season
 from infrastructure.persistence.database import db_manager
 from modules.sports.catalog import canonical_sport_label
 
@@ -56,6 +56,25 @@ class SeasonRepository:
             logger.warning(f"Could not parse year string: {year_str}")
             return None
     
+    @staticmethod
+    def latest_season_ids(source: str, unique_tournament_id: int) -> set[int]:
+        """Seasons of the most recent year with stored events; editions can share a year."""
+        with db_manager.get_session() as session:
+            rows = (
+                session.query(Season.id, Season.year)
+                .join(Event, Event.season_id == Season.id)
+                .join(Competition, Competition.competition_id == Event.competition_id)
+                .filter(
+                    Competition.source == source,
+                    Competition.source_unique_tournament_id == unique_tournament_id,
+                    Season.year.isnot(None),
+                )
+                .distinct()
+                .all()
+            )
+        latest = max((year for _, year in rows), default=None)
+        return {season_id for season_id, year in rows if year == latest}
+
     @staticmethod
     def get_or_create_season(season_id: int, name: str, year: int, sport: str) -> Optional[Season]:
         """
