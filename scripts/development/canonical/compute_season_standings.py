@@ -46,7 +46,7 @@ from infrastructure.settings import Config
 from shared.temporal import local_day_bounds_utc
 from modules.standings.season_aggregate import calculate_season_aggregate_standings
 from modules.standings.calculator import standings_calculator
-from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
+from modules.competition.berth_allocation_engine.relegation_engine import division_retention_table_zones
 from modules.competition.rule_terms import GroupingMethod, RankingIssue, RankingMetric
 from modules.pillars.context import EventIdentity, build_competition_context
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import resolve_p1_competition_context
@@ -207,7 +207,7 @@ def main():
     send_telegram_message(
         format_berth_allocation_for_telegram(
             competition_context.berth_allocation, title,
-            relegated=direct_relegation_table_rows(profile, streak.current_standings),
+            retention_zones=division_retention_table_zones(profile, streak.current_standings),
             relegation_projected=completion_ratio != 1.0,
         ),
         os.environ["PERSONAL_CHAT_ID"],

@@ -34,25 +34,49 @@ class RelegationOutcome:
     issue: RelegationIssue | None = None
 
 
+def division_retention_table_zones(
+    profile: CompetitionRules, standings: Mapping[str, dict] | None,
+) -> tuple[tuple[str, tuple[TableRow, ...]], ...]:
+    """Return every configured global rank-range retention zone and its current occupants."""
+    rows = table_rows(standings) or ()
+    zones = []
+    for rule in profile.objectives or ():
+        selection = rule.rank_selection
+        if (
+            rule.objective_type != ObjectiveType.DIVISION_RETENTION
+            or rule.status != RuleStatus.CONFIGURED
+            or selection.selection_method != SelectionMethod.RANK_RANGE
+            or selection.aggregation_scope != AggregationScope.TOURNAMENT
+            or selection.ranking_scope != RankingScope.GLOBAL
+            or selection.rank_start is None
+            or selection.rank_end is None
+        ):
+            continue
+        if rule.relegation_path == AccessPath.PLAYOFF:
+            label = "PLAYOFF DE DESCENSO"
+        elif rule.relegation_path == AccessPath.DIRECT:
+            label = "DESCENSO DIRECTO"
+        else:
+            label = f"RETENCIÓN · {rule.relegation_path or 'SIN VÍA DEFINIDA'}"
+        occupants = tuple(
+            row for row in rows
+            if row.rank is not None and selection.rank_start <= row.rank <= selection.rank_end
+        )
+        if occupants:
+            zones.append((label, occupants))
+    return tuple(zones)
+
+
 def direct_relegation_table_rows(
     profile: CompetitionRules, standings: Mapping[str, dict] | None,
 ) -> tuple[TableRow, ...]:
-    """Select direct relegation positions from a single tournament's global table."""
-    ranks = {
-        rank
-        for rule in profile.objectives or ()
-        if rule.objective_type == ObjectiveType.DIVISION_RETENTION
-        and rule.relegation_path == AccessPath.DIRECT
-        and rule.status == RuleStatus.CONFIGURED
-        and rule.rank_selection.selection_method == SelectionMethod.RANK_RANGE
-        and rule.rank_selection.aggregation_scope == AggregationScope.TOURNAMENT
-        and rule.rank_selection.ranking_scope == RankingScope.GLOBAL
-        and rule.rank_selection.rank_start is not None
-        for rank in range(rule.rank_selection.rank_start, rule.rank_selection.rank_end + 1)
-    }
-    if not ranks:
-        return ()
-    return tuple(row for row in table_rows(standings) or () if row.rank in ranks)
+    """Keep the direct-relegation view used by standings scripts and older callers."""
+    return tuple(
+        row
+        for label, rows in division_retention_table_zones(profile, standings)
+        if label == "DESCENSO DIRECTO"
+        for row in rows
+    )
 
 
 def resolve_relegation(

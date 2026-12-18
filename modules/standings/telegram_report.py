@@ -9,7 +9,7 @@ from typing import Dict, List, Sequence
 from infrastructure.network.telegram import send_telegram_message
 from infrastructure.settings import Config
 from modules.competition.berth_allocation_engine.models import BerthAllocation
-from modules.competition.berth_allocation_engine.relegation_engine import direct_relegation_table_rows
+from modules.competition.berth_allocation_engine.relegation_engine import division_retention_table_zones
 from modules.competition.competitive_rules import CompetitionRules
 from modules.competition.rule_terms import BerthResolution, BerthType, TournamentFinalStatus
 from modules.competition.season_aggregate import SeasonStanding
@@ -180,7 +180,7 @@ def format_annual_standings_table_for_telegram(
 
 
 def format_berth_allocation_for_telegram(
-    allocation, title: str, *, relegated=(), relegation_projected: bool = False,
+    allocation, title: str, *, retention_zones=(), relegated=(), relegation_projected: bool = False,
 ) -> str:
     """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
     by_destination: Dict[str, List[tuple[int | None, str]]] = {}
@@ -241,13 +241,15 @@ def format_berth_allocation_for_telegram(
         for label, rows in sections.items():
             ordered = sorted(rows, key=lambda row: (row[0] is None, row[0]))
             message += f"\n<b>{label}</b>\n" + "\n".join(line for _, line in ordered) + "\n"
-    if relegated:
-        heading = "DESCENSO (proyección)" if relegation_projected else "DESCENSO"
-        message += f"\n<b>{heading}</b>\n"
-        for row in relegated:
-            club = row.participant
-            name = html.escape(club.source_participant_name or f"#{club.source_participant_id}")
-            message += f"#{row.rank} {name}\n"
+    if retention_zones or relegated:
+        suffix = " (proyección)" if relegation_projected else ""
+        zones = retention_zones or (("DESCENSO DIRECTO", relegated),)
+        for label, rows in zones:
+            message += f"\n<b>{html.escape(label)}{suffix}</b>\n"
+            for row in rows:
+                club = row.participant
+                name = html.escape(club.source_participant_name or f"#{club.source_participant_id}")
+                message += f"#{row.rank} {name}\n"
     return message
 
 
@@ -271,7 +273,7 @@ def send_berth_allocation_debug(
     completion_label = format_completion_ratio(completion)
     message = format_berth_allocation_for_telegram(
         allocation, f"{title} | completion={completion_label}",
-        relegated=direct_relegation_table_rows(profile, current_standings) if profile is not None else (),
+        retention_zones=division_retention_table_zones(profile, current_standings) if profile is not None else (),
         relegation_projected=current_completion != 1.0,
     )
     send_telegram_message(message, os.environ["PERSONAL_CHAT_ID"])

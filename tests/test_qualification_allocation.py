@@ -17,6 +17,7 @@ from infrastructure.persistence.repositories.tournament_final_repository import 
 from modules.competition import competition_ids as ids
 from modules.competition.berth_allocation_engine.berth_allocation_engine import allocate_berths
 from modules.competition.berth_allocation_engine.models import BerthAllocation, BerthResolution
+from modules.competition.berth_allocation_engine.relegation_engine import division_retention_table_zones
 from modules.competition.competition_identity import CompetitionIdentity
 from modules.competition.competition_profiles import COMPETITION_PROFILES, european_access_at, get_competition_profile
 from modules.competition.competitive_rules import QualificationSources
@@ -511,7 +512,8 @@ def test_closed_brasileirao_table_settles_outside_champion_and_reports_relegatio
     assert after.berths_by_source[ids.COPA_DO_BRASIL].resolution == BerthResolution.CONFIRMED
     report = format_berth_allocation_for_telegram(after, "Brasileirão", relegated=table_rows(standings)[16:])
     assert "sin plaza · CONMEBOL Sudamericana (Boca Juniors)" in report
-    assert report.endswith("<b>DESCENSO</b>\n#17 Club 17\n#18 Club 18\n#19 Club 19\n#20 Club 20\n")
+    assert report.endswith("<b>DESCENSO DIRECTO</b>\n#17 Club 17\n#18 Club 18\n#19 Club 19\n#20 Club 20\n")
+    assert "playoff" not in report.lower()
 
 
 @pytest.mark.parametrize("year,completion,cutoff,direct,qualifier,europa,conference", [
@@ -960,3 +962,21 @@ def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
         "#5 Chicago White Sox · sembrado 6 ✓",
         "#6 Houston Astros · sembrado 3 ✓",
     ]
+
+
+@pytest.mark.parametrize("identity_, expected, absent", [
+    (ids.SERIE_A, ["DESCENSO DIRECTO (proyección)</b>\n#18 Club 18\n#19 Club 19\n#20 Club 20\n"], "PLAYOFF"),
+    (ids.BUNDESLIGA, ["PLAYOFF DE DESCENSO (proyección)</b>\n#16 Club 16\n", "DESCENSO DIRECTO (proyección)</b>\n#17 Club 17\n#18 Club 18\n"], None),
+])
+def test_relegation_zones_only_listed_when_profile_defines_them(identity_, expected, absent):
+    profile = get_competition_profile(identity_, 2026)
+    standings = table()
+    zones = division_retention_table_zones(profile, standings)
+    allocation = BerthAllocation(destination_season_year=2027, berths=(), table=table_rows(standings))
+    report = format_berth_allocation_for_telegram(
+        allocation, "Liga", retention_zones=zones, relegation_projected=True,
+    )
+    for text in expected:
+        assert text in report
+    if absent:
+        assert absent not in report

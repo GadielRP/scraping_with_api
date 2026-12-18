@@ -743,7 +743,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         ),
     ),
 
-    # serie_a (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
+    # serie a (1-4 Champions League, 5 Europa League, 6 Conference League; 18-20 Descenso directo, seguro 17)
     competition_ids.SERIE_A: CompetitionRules(
         edition_standings_formats=(
             EditionStandingsFormat(2026, "regular_season", 20, 38),
