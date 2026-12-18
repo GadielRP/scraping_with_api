@@ -96,7 +96,9 @@ SELECT
     e.competition,
 	e.round,
     e.home_team,
+    e.home_participant_id,
     e.away_team,
+    e.away_participant_id,
     e.sport,
     e.competition_id,
     e.season_id

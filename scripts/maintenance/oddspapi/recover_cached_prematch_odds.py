@@ -15,7 +15,10 @@ Deleted snapshots cannot be restored: take a backup first
 With --cache-from-debug, each selected event that has a saved T-5 /odds debug
 response (<event_id>_<fixture>_t_5_odds_*.json) first gets its mainline cache
 rebuilt from it with the current line selection, as the T-5 job would have
-built it. Quotes of newly cached lines are created and become the main line;
+built it. Events given with --event-id need no cache beforehand when it is rebuilt from debug
+responses or from a cache file. With --include-t1, a saved T-1 response (..._t_1_odds_*.json) is used
+exactly the same way (captured one minute before kickoff) for events without a
+T-5 one. Quotes of newly cached lines are created and become the main line;
 events without a debug file keep their current cache.
 
 The debug responses only exist locally. --save-cache FILE writes the rebuilt
@@ -32,6 +35,7 @@ Without --commit it only lists the selected fixtures (no requests, no writes).
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --event-id 123 --commit
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --event-id 123 --commit --save-debug-response
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-11-01 --to 2026-11-20 --cache-from-debug --commit
+    python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-08-01 --to 2026-08-31 --cache-from-debug --include-t1 --commit
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-09-01 --to 2026-11-30 --cache-from-debug --save-cache exports/cache_c.json
     python -m scripts.maintenance.oddspapi.recover_cached_prematch_odds --from 2026-09-01 --to 2026-11-30 --cache-from-file cache_c.json --commit
 """
@@ -76,19 +80,23 @@ from shared.temporal import local_day_bounds_utc, utc_now  # noqa: E402
 REPORT_DIRECTORY = REPOSITORY_ROOT / "data" / "backfills" / "oddspapi_prematch_odds"
 DEBUG_ODDS_DIRECTORY = REPOSITORY_ROOT / "debug" / "oddspapi" / "odds_responses"
 CACHE_CAPTURE_MINUTES = 5
+T1_CAPTURE_MINUTES = 1
 
 
-def select_cached_rows(*, from_date=None, to_date=None, event_ids=(), limit=None):
+def select_cached_rows(*, from_date=None, to_date=None, event_ids=(), limit=None, require_cache=True):
+    """Past events with an oddspapi fixture and a pre-kickoff cache; with require_cache=False the
+    cache is optional (its bookmaker is then None), for events whose cache is about to be rebuilt."""
     mapping, cache = EventSourceMapping, OddspapiMainlineOutcomeCache
     with database.db_manager.get_session() as session:
         query = (
             session.query(Event.id, mapping.source_event_id, Event.starts_at, mapping.source_sport_id, cache.bookmaker_slug)
             .select_from(Event)
             .join(mapping, and_(mapping.event_id == Event.id, mapping.source == "oddspapi"))
-            .join(cache, and_(cache.event_id == Event.id, cache.fixture_id == mapping.source_event_id,
-                              cache.captured_at < Event.starts_at))
-            .filter(Event.starts_at <= utc_now())
         )
+        query = (query.join if require_cache else query.outerjoin)(
+            cache, and_(cache.event_id == Event.id, cache.fixture_id == mapping.source_event_id,
+                        cache.captured_at < Event.starts_at))
+        query = query.filter(Event.starts_at <= utc_now())
         if from_date:
             query = query.filter(Event.starts_at >= local_day_bounds_utc(from_date, Config.TIMEZONE)[0])
         if to_date:
@@ -102,29 +110,34 @@ def select_cached_rows(*, from_date=None, to_date=None, event_ids=(), limit=None
     return rows
 
 
-def debug_odds_payloads(fixtures, root):
-    """Map (event_id, fixture_id) to its saved T-5 /odds response, when there is one."""
+def debug_odds_payloads(fixtures, root, minutes=(CACHE_CAPTURE_MINUTES,)):
+    """Map (event_id, fixture_id) to (response, capture minutes before kickoff) of its saved /odds
+    response, trying each of `minutes` in order."""
     payloads = {}
     for (event_id, fixture_id, _kickoff, _sport), _books in fixtures:
-        for path in sorted(Path(root).rglob(f"{event_id}_*_t_{CACHE_CAPTURE_MINUTES}_odds_*.json")):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(payload, dict) and str(payload.get("fixtureId")) == str(fixture_id):
-                payloads[(event_id, fixture_id)] = payload
+        for capture_minutes in minutes:
+            for path in sorted(Path(root).rglob(f"{event_id}_*_t_{capture_minutes}_odds_*.json")):
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                if isinstance(payload, dict) and str(payload.get("fixtureId")) == str(fixture_id):
+                    payloads[(event_id, fixture_id)] = (payload, capture_minutes)
+                    break
+            if (event_id, fixture_id) in payloads:
                 break
     return payloads
 
 
 def caches_from_debug(fixtures, payloads):
-    """Each event's mainline cache from its T-5 /odds, selected as the T-5 job does."""
+    """Each event's mainline cache from its saved /odds, selected as the pre-start job does."""
     index = MarketMappingRepository.build_index(source="oddspapi", enabled_only=True)
     caches = []
     for (event_id, fixture_id, kickoff, sport), _books in fixtures:
-        payload = payloads.get((event_id, fixture_id))
-        if payload is None:
+        found = payloads.get((event_id, fixture_id))
+        if found is None:
             continue
+        payload, capture_minutes = found
         sport = payload.get("sportId", sport)
         outcomes = OddspapiMainlineOutcomeExtractor.extract(
             payload,
@@ -137,7 +150,7 @@ def caches_from_debug(fixtures, payloads):
             caches.append({
                 "event_id": event_id, "fixture_id": fixture_id,
                 "source_sport_id": None if sport is None else str(sport),
-                "captured_at": (kickoff - timedelta(minutes=CACHE_CAPTURE_MINUTES)).isoformat(),
+                "captured_at": (kickoff - timedelta(minutes=capture_minutes)).isoformat(),
                 "outcomes": outcomes,
             })
     return caches
@@ -145,7 +158,7 @@ def caches_from_debug(fixtures, payloads):
 
 def write_cache_file(caches, path):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"captured_minutes_before_kickoff": CACHE_CAPTURE_MINUTES, "events": caches}),
+    path.write_text(json.dumps({"events": caches}),
                     encoding="utf-8")
 
 
@@ -216,6 +229,9 @@ def main(argv=None):
                                    "(default debug/oddspapi/odds_responses)")
     cache_source.add_argument("--cache-from-file", type=Path, metavar="FILE",
                               help="Rebuild the mainline cache from a --save-cache file")
+    parser.add_argument("--include-t1", action="store_true",
+                        help="With --cache-from-debug, also use saved T-1 /odds responses (_t_1_odds_) "
+                             "for events without a T-5 one")
     parser.add_argument("--save-cache", type=Path, metavar="FILE",
                         help="With --cache-from-debug, write the rebuilt cache to FILE for --cache-from-file")
     parser.add_argument("--save-debug-response", action="store_true",
@@ -223,21 +239,26 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.save_cache and not args.cache_from_debug:
         parser.error("--save-cache requires --cache-from-debug")
+    if args.include_t1 and not args.cache_from_debug:
+        parser.error("--include-t1 requires --cache-from-debug")
     setup_logging()
 
-    def select():
-        rows = select_cached_rows(from_date=args.from_date, to_date=args.to_date,
-                                  event_ids=args.event_ids, limit=args.limit)
-        return rows, [(key, sorted({row[4] for row in group})) for key, group in groupby(rows, key=lambda row: row[:4])]
+    def select(require_cache=True):
+        rows = select_cached_rows(from_date=args.from_date, to_date=args.to_date, event_ids=args.event_ids,
+                                  limit=args.limit, require_cache=require_cache)
+        return rows, [(key, sorted({row[4] for row in group if row[4]}))
+                      for key, group in groupby(rows, key=lambda row: row[:4])]
 
-    rows, fixtures = select()
+    # Explicit events whose cache comes from debug responses or a cache file need none beforehand.
+    rows, fixtures = select(require_cache=not (args.event_ids and (args.cache_from_debug or args.cache_from_file)))
     for (event_id, fixture_id, kickoff, _sport), books in fixtures:
         print(f"event={event_id} fixture={fixture_id} kickoff={kickoff.isoformat()} cached_bookmakers={','.join(books)}")
     print(f"{len(fixtures)} fixture(s) selected")
     caches = []
     if args.cache_from_debug:
-        caches = caches_from_debug(fixtures, debug_odds_payloads(fixtures, args.cache_from_debug))
-        print(f"{len(caches)} fixture(s) with a cache from a T-{CACHE_CAPTURE_MINUTES} debug /odds response; "
+        minutes = (CACHE_CAPTURE_MINUTES, T1_CAPTURE_MINUTES) if args.include_t1 else (CACHE_CAPTURE_MINUTES,)
+        caches = caches_from_debug(fixtures, debug_odds_payloads(fixtures, args.cache_from_debug, minutes))
+        print(f"{len(caches)} fixture(s) with a cache from a {'/'.join(f'T-{m}' for m in minutes)} debug /odds response; "
               f"{len(fixtures) - len(caches)} keep their current cache")
     elif args.cache_from_file:
         caches = caches_from_file(fixtures, args.cache_from_file)
@@ -252,7 +273,7 @@ def main(argv=None):
         return 0
     if caches:
         print(f"{save_caches(caches)} mainline cache(s) rebuilt")
-        rows, fixtures = select()
+    rows, fixtures = select()
     if args.save_debug_response:
         # Debug mode saves every retained response only when the "save /odds
         # responses only" policy is off; this run requests /historical-odds.

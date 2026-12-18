@@ -117,6 +117,64 @@ def test_cache_from_debug_rebuilds_cache_before_recovery(tmp_path, monkeypatch):
     assert sorted(row[0] for row in received[0]) == sorted([with_debug, without_debug])
 
 
+def test_include_t1_uses_t1_debug_like_t5(tmp_path, monkeypatch):
+    from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as cache_module
+
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 't1.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(database, "db_manager", manager)
+    monkeypatch.setattr(cache_module, "db_manager", manager)
+    past = utc_now() - timedelta(days=2)
+    with manager.get_session() as session:
+        event_id = seed(session, "debug", past, past - timedelta(hours=1))
+    debug_dir = tmp_path / "debug"
+    debug_dir.mkdir()
+    (debug_dir / f"{event_id}_fx-debug_t_1_odds_pinnacle.json").write_text(
+        json.dumps({"fixtureId": "fx-debug", "sportId": 10, "bookmakerOdds": {}}), encoding="utf-8")
+    monkeypatch.setattr(script.MarketMappingRepository, "build_index", lambda **_: None)
+    monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
+        {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows, **_: None)
+    cache_file = tmp_path / "cache.json"
+
+    script.main(["--cache-from-debug", str(debug_dir), "--save-cache", str(cache_file)])
+    assert json.loads(cache_file.read_text(encoding="utf-8"))["events"] == []
+
+    script.main(["--cache-from-debug", str(debug_dir), "--include-t1", "--save-cache", str(cache_file)])
+    [cache] = json.loads(cache_file.read_text(encoding="utf-8"))["events"]
+    assert cache["event_id"] == event_id
+    assert cache["captured_at"] == (past - timedelta(minutes=1)).isoformat()
+
+
+def test_explicit_event_without_cache_is_rebuilt_from_debug(tmp_path, monkeypatch):
+    from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as cache_module
+
+    manager = DatabaseManager(f"sqlite:///{tmp_path / 'nocache.db'}")
+    manager.create_tables()
+    monkeypatch.setattr(database, "db_manager", manager)
+    monkeypatch.setattr(cache_module, "db_manager", manager)
+    past = utc_now() - timedelta(days=2)
+    with manager.get_session() as session:
+        event_id = seed(session, "debug", past, None)
+    debug_dir = tmp_path / "debug"
+    debug_dir.mkdir()
+    (debug_dir / f"{event_id}_fx-debug_t_5_odds_pinnacle.json").write_text(
+        json.dumps({"fixtureId": "fx-debug", "sportId": 10, "bookmakerOdds": {}}), encoding="utf-8")
+    monkeypatch.setattr(script.MarketMappingRepository, "build_index", lambda **_: None)
+    monkeypatch.setattr(script.OddspapiMainlineOutcomeExtractor, "extract", lambda *_a, **_k: [
+        {"bookmaker_slug": "pinnacle", "source_market_id": "1074", "source_outcome_id": "1075"}])
+    received = []
+    monkeypatch.setattr(script, "recover_prematch_odds", lambda rows, **_: received.append(list(rows)))
+    cache_file = tmp_path / "cache.json"
+
+    script.main(["--event-id", str(event_id), "--cache-from-debug", str(debug_dir), "--save-cache", str(cache_file)])
+    assert [c["event_id"] for c in json.loads(cache_file.read_text(encoding="utf-8"))["events"]] == [event_id]
+
+    # Server: no cache and no debug; the file alone selects the event and rebuilds its cache.
+    script.main(["--event-id", str(event_id), "--cache-from-file", str(cache_file), "--commit"])
+    assert [(row[0], row[4]) for row in received[0]] == [(event_id, "pinnacle")]
+
+
 def test_saved_cache_file_rebuilds_cache_without_debug(tmp_path, monkeypatch):
     from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as cache_module
 

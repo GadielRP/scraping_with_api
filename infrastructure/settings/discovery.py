@@ -403,7 +403,7 @@ TRACKED_DISCOVERY = TrackedDiscoverySettings(
     filters=DiscoveryFilters(),
 )
 TRACKED_RECOVERY = TrackedRecoverySettings(
-    enabled=True,
+    enabled=False,
     interval_days=2,
     pages=1,
     filters=DiscoveryFilters(future_only=False),
