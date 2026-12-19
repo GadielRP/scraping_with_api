@@ -110,7 +110,7 @@ def test_records_exposed_to_consumers_do_not_leak_the_availability_instant(monke
     )
 
     assert bundle["league_totals_context"]["cutoff_rule"] == "available_at < cutoff_dt"
-    assert all("available_at" not in record for record in bundle["match_records"])
+    assert all("available_at" not in record for record in bundle["league_totals_context"]["matches"])
 
 
 def test_nba_standings_report_tracks_season_ids_of_counted_results(monkeypatch):
@@ -132,7 +132,7 @@ def test_nba_standings_report_tracks_season_ids_of_counted_results(monkeypatch):
     assert "v.competition_id = :competition_id" in query
     assert "v.season_year = :season_year" in query
     assert params == {"cutoff_dt": CUTOFF, "competition_id": 176, "season_year": 2026}
-    assert [record["event_id"] for record in bundle["match_records"]] == [1, 2]
+    assert [record["event_id"] for record in bundle["league_totals_context"]["matches"]] == [1, 2]
     assert bundle["season_ids"] == (100772, 106877)
     title = format_season_standings_title("NBA", 2026, bundle["season_ids"])
     assert "NBA | year=2026 | season_ids=100772, 106877" in format_standings_table_for_telegram(

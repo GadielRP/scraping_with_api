@@ -11,7 +11,7 @@ from tests.pillars.test_structural_target_selection import _event_context
 
 def test_pillar_1_team_structure_with_captured_style_inputs():
     context = _event_context()
-    standings = {
+    context.competition.current_standings = {
         "Home" if rank == 1 else "Away" if rank == 2 else f"Team {rank}": {
             "rank": rank, "points": 20 - rank, "games_played": 7,
             "goals_for": 21 - rank, "goals_against": rank,
@@ -21,9 +21,6 @@ def test_pillar_1_team_structure_with_captured_style_inputs():
     analysis = SimpleNamespace(
         home_team_results=[{"team_score": 2, "opponent_score": 1} for _ in range(10)],
         away_team_results=[{"team_score": 1, "opponent_score": 2} for _ in range(10)],
-        current_standings=standings,
-        home_team_current_standing=standings["Home"],
-        away_team_current_standing=standings["Away"],
         h2h_matchup_matches=[{"home_score": 2, "away_score": 1}],
         h2h_matchup_matches_analyzed=1,
     )

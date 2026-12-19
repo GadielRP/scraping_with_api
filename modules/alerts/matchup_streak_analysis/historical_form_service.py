@@ -364,6 +364,10 @@ class HistoricalFormService:
                 competition_id=competition_id,
                 season_year=season_year,
                 progress_by_cutoff=progress_by_cutoff,
+                # Each past game reads only its two clubs; whole tables for a long season cost megabytes.
+                teams_by_cutoff={
+                    row.starts_at.timestamp(): {row.home_team, row.away_team} for row in applicable_rows
+                },
             )
 
             results = []

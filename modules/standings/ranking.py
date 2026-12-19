@@ -380,6 +380,8 @@ def rank_standings(items, profile, match_records, *, standings_policy):
                      else (names, key, reason, fallback) for names, key, reason, fallback in found]
         clusters.extend(found)
         place += len(group)
+    # It refers to itself: without this, the match records and summaries of every cut wait for the collector.
+    del separate
 
     ordered, positions, offset = [], {}, 1
     for names, key, reason, fallback in clusters:

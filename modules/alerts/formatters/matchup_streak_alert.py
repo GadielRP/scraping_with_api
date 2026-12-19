@@ -236,8 +236,9 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
             for line in overall_streak_lines:
                 message += f"{line}\n"
 
-        home_standing = getattr(streak, "home_team_current_standing", None)
-        away_standing = getattr(streak, "away_team_current_standing", None)
+        standings = (event_context.competition.current_standings if event_context else None) or {}
+        home_standing = standings.get(streak.home_team_name)
+        away_standing = standings.get(streak.away_team_name)
         if home_standing or away_standing:
             message += "\n🏆 Standings Snapshot:\n"
 

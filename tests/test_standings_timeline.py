@@ -152,6 +152,13 @@ def test_timeline_matches_per_cutoff_standings_with_single_fetch(monkeypatch):
             f"Timeline standings diverged at cutoff {cutoff}"
         )
 
+    # Only the requested clubs are kept at a listed cutoff; the others keep the whole table.
+    first, last = cutoffs[-2], cutoffs[-1]
+    trimmed = timeline_calculator.calculate_standings_timeline(
+        SEASON_ID, [first, last], competition_id=174, season_year=2026, teams_by_cutoff={first: {"Hawks"}},
+    )
+    assert trimmed == {first: {"Hawks": expected[first]["Hawks"]}, last: expected[last]}
+
 
 @pytest.mark.parametrize("season_year,teams,expected", [
     (2025, 4, (0.25, None)),
@@ -430,7 +437,6 @@ def test_unresolved_historical_rank_stays_missing_and_aborts_m7(caplog):
     result["opponent_final_real_ranking"] = 12
     analysis = SimpleNamespace(
         home_team_results=[result], away_team_results=[],
-        current_standings={"Valencia": {"rank": 12}},
     )
     event = SimpleNamespace(
         event_id=21080, participants_label="Villarreal vs Sevilla",
@@ -711,6 +717,7 @@ def test_matchup_orchestrator_passes_competition_and_debug_to_standings(monkeypa
     monkeypatch.setattr(runner, "standings_calculator", se.HistoricalStandingsCalculator())
     with caplog.at_level(logging.INFO, logger=se.__name__):
         for _ in range(2):  # Both a fresh calculation and a cache hit respect debug_mode.
+            competition = SimpleNamespace(competition_id=174)
             result = runner.build_matchup_streak_context(
                 event_id=99, event_custom_id="test", event_start_time=SEASON_START + timedelta(days=9),
                 sport="Basketball", discovery_source="test", source_unique_tournament_id=1562,
@@ -718,10 +725,13 @@ def test_matchup_orchestrator_passes_competition_and_debug_to_standings(monkeypa
                 season_id=SEASON_ID, season_name="2026", season_year=2026,
                 participants="Hawks vs Bulls", home_team_name="Hawks", away_team_name="Bulls",
                 matchup_events=[], minutes_until_start=5,
-                competition_context=SimpleNamespace(competition_id=174), debug_mode=debug_mode,
+                competition_context=competition, debug_mode=debug_mode,
             )
             assert result is not None
-            assert result.current_standings["Hawks"]["games_played"] == 4
+            # The table and its cutoff live in the competition context, not in the streak.
+            assert competition.current_standings["Hawks"]["games_played"] == 4
+            assert competition.current_standings_cutoff == SEASON_START + timedelta(days=9)
+            assert not hasattr(result, "current_standings")
     standings_logs = [r for r in caplog.records if r.name == se.__name__ and "STANDINGS:" in r.message]
     assert len(standings_logs) == (2 if debug_mode else 0)
     assert len(fake_db.execute_calls) == 1

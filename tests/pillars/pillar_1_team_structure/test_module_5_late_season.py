@@ -71,7 +71,9 @@ def _calculate_m5(analysis, event=None):
             patch.object(qualification_preparation, "read_tournament_finals", lambda *_a, **_k: ()), \
             patch.object(qualification_preparation, "read_semifinal_finalists", lambda *_a, **_k: None), \
             patch.object(qualification_preparation, "read_tournament_eliminations", lambda *_a, **_k: ()):
-        competition = qualification_preparation.prepare_qualification(identity, event.competition, analysis)
+        competition = qualification_preparation.prepare_qualification(
+            identity, replace(event.competition, current_standings=analysis.current_standings), analysis,
+        )
     return m5_engine.calculate_contextual_competitive_cost_engine(analysis, identity, competition)
 
 
@@ -308,7 +310,7 @@ def test_joint_side_execution_keeps_other_module_results_and_shared_inputs(monke
     before = deepcopy(analysis.current_standings)
     event = _event()
     result = side_engine.calculate_p1_side(
-        analysis, event.to_identity(), event.competition
+        analysis, event.to_identity(), replace(event.competition, current_standings=analysis.current_standings),
     )
     expected = [side_engine._serialize_module_result(module) for module in modules if module.module_id != "M5"]
     actual = [module for module in result["modules"] if module["module_id"] != "M5"]

@@ -376,7 +376,6 @@ def _build_league_totals_context(
     source_tournament_id: Optional[int],
     match_records: List[Dict[str, object]],
     team_stats: Dict[str, Dict[str, object]],
-    standings: Dict[str, Dict],
 ) -> Dict[str, Any]:
     teams: Dict[str, Dict[str, Any]] = {}
 
@@ -394,7 +393,6 @@ def _build_league_totals_context(
             ),
             "game_totals": [],
             "results": [],
-            "standing": standings.get(team_name, {}),
         }
 
     matches: List[Dict[str, Any]] = []
@@ -474,31 +472,6 @@ def _build_league_totals_context(
         "matches": matches,
         "teams": teams,
     }
-
-
-def _serialize_match_records(match_records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return a public-safe copy of match records without datetime objects."""
-    serialized_records: List[Dict[str, Any]] = []
-    for record in match_records:
-        serialized_records.append({
-            "event_id": record["event_id"],
-            "startTimestamp": record["startTimestamp"],
-            "home_team": record["home_team"],
-            "away_team": record["away_team"],
-            "home_score": record["home_score"],
-            "away_score": record["away_score"],
-            "winner": record["winner"],
-            "result_subtype": record.get("result_subtype"),
-            "game_total": record["game_total"],
-            **{key: record[key] for key in ("matchday", "home_group", "away_group", "home_division", "away_division")
-               if key in record},
-            **{f"{side}_participant_identity": record[f"{side}_participant_identity"]
-               for side in ("home", "away") if f"{side}_participant_identity" in record},
-            **{f"{side}_{stat}": record[f"{side}_{stat}"]
-               for side in ("home", "away") for stat, _ in (*FOOTBALL_CARD_STATS, SECOND_YELLOW_CARD_STAT)
-               if f"{side}_{stat}" in record},
-        })
-    return serialized_records
 
 
 def _match_record_from_row(row, regulation_scores_only: bool) -> Dict[str, Any]:
@@ -722,14 +695,9 @@ class HistoricalStandingsCalculator:
         )
         if cache_key in self._cache:
             cached_bundle = self._cache[cache_key]
-            # Cached bundles are always stored normalized; return a copy so
-            # callers cannot mutate the cached payload.
             if send_debug_standings:
                 logger.info(format_standings_table_for_telegram(cached_bundle["standings"], "Current standings"))
-            return {
-                **cached_bundle,
-                "match_records": _serialize_match_records(cached_bundle.get("match_records", [])),
-            }
+            return cached_bundle
 
         try:
             bundle = self._calculate_standings_bundle_internal(
@@ -741,10 +709,6 @@ class HistoricalStandingsCalculator:
                 competition_id=competition_id,
                 season_year=season_year,
             )
-            bundle = {
-                **bundle,
-                "match_records": _serialize_match_records(bundle.get("match_records", [])),
-            }
             if send_debug_standings:
                 logger.info(format_standings_table_for_telegram(bundle["standings"], "Current standings"))
             if not any(row.get("ranking_reason") == RankingIssue.MISSING_GROUP_MEMBERSHIP
@@ -755,7 +719,6 @@ class HistoricalStandingsCalculator:
             logger.error("Error computing standings for season %s: %s", season_id, exc)
             return {
                 "standings": {},
-                "match_records": [],
                 "league_totals_context": None,
                 "status": "ERROR",
                 "error": str(exc),
@@ -771,6 +734,7 @@ class HistoricalStandingsCalculator:
         season_year: Optional[int] = None,
         *,
         progress_by_cutoff: dict[float, SeasonProgress] | None = None,
+        teams_by_cutoff: dict[float, set[str]] | None = None,
     ) -> Dict[float, Dict[str, Dict]]:
         """Compute standings snapshots for many cutoffs with one league fetch.
 
@@ -778,7 +742,8 @@ class HistoricalStandingsCalculator:
         standings payload that calculate_standings_bundle_at()["standings"] would produce for that
         cutoff, but performing a single league-wide SQL query instead of one
         per cutoff. An optional mapping receives the progress each snapshot was ranked with,
-        including zero-result cuts, only after a successful calculation.
+        including zero-result cuts, only after a successful calculation. ``teams_by_cutoff`` names
+        the only rows to keep at a cutoff; a cutoff it does not list keeps the whole table.
         On failure every cutoff maps to an empty dict.
         """
         unique_cutoffs = sorted({float(cutoff) for cutoff in cutoff_timestamps})
@@ -792,6 +757,7 @@ class HistoricalStandingsCalculator:
                 source_unique_tournament_id=source_unique_tournament_id,
                 competition_id=competition_id,
                 season_year=season_year,
+                teams_by_cutoff=teams_by_cutoff or {},
             )
             if progress_by_cutoff is not None:
                 progress_by_cutoff.update(progress)
@@ -807,6 +773,8 @@ class HistoricalStandingsCalculator:
         source_unique_tournament_id: Optional[int],
         competition_id: Optional[int] = None,
         season_year: Optional[int] = None,
+        *,
+        teams_by_cutoff: dict[float, set[str]],
     ) -> Tuple[Dict[float, Dict[str, Dict]], Dict[float, SeasonProgress]]:
         profile = get_competition_profile_for_local_id(competition_id, season_year, season_id)
         if profile is None:
@@ -854,9 +822,13 @@ class HistoricalStandingsCalculator:
             ]
             # The successful result fetch and strict cutoff also establish zero available results.
             progress = progress_by_cutoff[cutoff] = _cut_progress(profile, edition_year, cutoff_dt, team_stats)
-            snapshots[cutoff] = _finalize_standings_snapshot(
+            snapshot = _finalize_standings_snapshot(
                 team_stats, profile, snapshot_matches, progress, carryover, previous_ranks,
             )
+            kept = teams_by_cutoff.get(cutoff)
+            snapshots[cutoff] = snapshot if kept is None else {
+                team: row for team, row in snapshot.items() if team in kept
+            }
 
         return snapshots, progress_by_cutoff
 
@@ -904,14 +876,12 @@ class HistoricalStandingsCalculator:
             source_tournament_id=source_tournament_id,
             match_records=match_records,
             team_stats=team_stats,
-            standings=standings,
         )
 
         return {
             "standings": standings,
             "season_ids": tuple(sorted({record["season_id"] for record in match_records
                                         if record.get("season_id") is not None})),
-            "match_records": match_records,
             "league_totals_context": league_totals_context,
             "status": "ACTIVE",
             "error": None,

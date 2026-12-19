@@ -146,8 +146,8 @@ class MarketMiningAdapter:
                     "starts_at": getattr(event_context, "starts_at", None),
                 }
             ),
-            inputs=to_json_value(result["inputs"]),
-            output_payload=to_json_value(output),
+            inputs=to_json_value(result["inputs"], copy_containers=False),
+            output_payload=to_json_value(output, copy_containers=False),
             diagnostics=to_json_value(result["diagnostics"]),
             units=tuple(units),
         )

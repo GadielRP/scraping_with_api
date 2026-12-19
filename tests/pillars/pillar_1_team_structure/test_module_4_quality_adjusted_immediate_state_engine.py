@@ -102,7 +102,6 @@ def _build_streak_analysis(
     *,
     home_team_results,
     away_team_results,
-    current_standings=None,
     home_team_name: str = "Celta Vigo",
     away_team_name: str = "Levante UD",
     event_id: int = 999,
@@ -114,13 +113,11 @@ def _build_streak_analysis(
         away_team_name=away_team_name,
         home_team_results=home_team_results,
         away_team_results=away_team_results,
-        current_standings=current_standings,
     )
 
 
 def test_m4_celta_levante_blueprint_exact_values():
     streak_analysis = _build_streak_analysis(
-        current_standings={str(index): {} for index in range(20)},
         home_team_results=[
             _match(
                 event_id=101,

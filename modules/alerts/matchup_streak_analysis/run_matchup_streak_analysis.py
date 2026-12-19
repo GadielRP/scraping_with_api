@@ -78,14 +78,6 @@ class MatchupStreakContext:
     # Final real rankings (average of batch real rankings)
     home_team_final_real_ranking: float = 0  # Final real ranking for home team
     away_team_final_real_ranking: float = 0  # Final real ranking for away team
-    # Standings snapshots
-    home_team_current_standing: Optional[Dict] = None
-    away_team_current_standing: Optional[Dict] = None
-    home_team_current_rank: Optional[int] = None # home team standing as of starting time of event
-    away_team_current_rank: Optional[int] = None # away team standing as of starting time of event
-    current_standings: Optional[Dict[str, Dict]] = None
-    current_standings_cutoff_timestamp: Optional[float] = None
-    current_standings_source: Optional[str] = None
     # League-wide totals payload built from the DB standings bundle at the
     # current event cutoff. Structure:
     # {
@@ -131,7 +123,6 @@ class MatchupStreakContext:
     #                   "team_result_code": "1" | "2" | "X",
     #               }
     #           ],
-    #           "standing": Dict[str, Any],
     #       }
     #   }
     # }
@@ -169,12 +160,12 @@ def build_matchup_streak_context(
     away_team_name: str,
     matchup_events: List[Dict],
     minutes_until_start: int,
+    competition_context,
     season_year: Optional[int] = None,
     observations: Optional[List[Dict]] = None,
     home_team_id: int = None,
     away_team_id: int = None,
     event_odds: Optional[Any] = None,
-    competition_context=None,
     debug_mode: bool = False,
 ) -> Optional[MatchupStreakContext]:
     """
@@ -199,6 +190,7 @@ def build_matchup_streak_context(
         away_team_name: Upcoming event away team name
         matchup_events: Raw H2H event list from the API
         minutes_until_start: Minutes until the event starts
+        competition_context: CompetitionContext of the event; receives the standings at kickoff
         season_year: Optional season year for fallback filtering
         observations: Optional list of observation dicts
         home_team_id: Home team ID for form retrieval
@@ -289,7 +281,7 @@ def build_matchup_streak_context(
             logger.info(f"📅 Using season year filtering: {target_season_year} (fallback enabled: {ENABLE_SEASON_YEAR_FILTERING})")
 
         event_start_ts = event_start_time.timestamp() if event_start_time else None
-        resolved_competition_id = getattr(competition_context, "competition_id", None)
+        resolved_competition_id = competition_context.competition_id
 
         def _load_team_results(team_id, team_name):
             return get_team_last_results_by_id(
@@ -400,12 +392,6 @@ def build_matchup_streak_context(
         # -----------------------------------------------------------------
         # Standings snapshot
         # -----------------------------------------------------------------
-        home_team_current_standing = None
-        away_team_current_standing = None
-        home_team_current_rank = None
-        away_team_current_rank = None
-        current_standings_cutoff_timestamp = None
-        current_standings_source = None
         sofascores_snapshot_home_team_ranking = None
         sofascores_snapshot_away_team_ranking = None
         current_standings = None
@@ -438,39 +424,19 @@ def build_matchup_streak_context(
                         participants,
                         bundle_error,
                     )
-                    current_standings = None
-                    league_totals_context = None
-                    current_standings_cutoff_timestamp = None
-                    current_standings_source = None
                 else:
                     current_standings = standings_bundle.get("standings") or {}
                     league_totals_context = standings_bundle.get("league_totals_context")
-                    current_standings_cutoff_timestamp = event_start_ts
-                    current_standings_source = "db_standings_calculator"
-                    home_team_current_standing = current_standings.get(home_team_name)
-                    away_team_current_standing = current_standings.get(away_team_name)
-
-                    if home_team_current_standing:
-                        home_team_current_rank = (
-                            home_team_current_standing.get("rank")
-                            or home_team_current_standing.get("position")
-                        )
-
-                    if away_team_current_standing:
-                        away_team_current_rank = (
-                            away_team_current_standing.get("rank")
-                            or away_team_current_standing.get("position")
-                        )
-
-                    if home_team_current_standing or away_team_current_standing:
+                    home_standing = current_standings.get(home_team_name)
+                    away_standing = current_standings.get(away_team_name)
+                    if home_standing or away_standing:
                         logger.info(
-                            "Current standings resolved for event %s: home=%s rank=%s away=%s rank=%s source=%s",
+                            "Current standings resolved for event %s: home=%s rank=%s away=%s rank=%s",
                             event_id,
                             home_team_name,
-                            home_team_current_rank,
+                            (home_standing or {}).get("rank"),
                             away_team_name,
-                            away_team_current_rank,
-                            current_standings_source,
+                            (away_standing or {}).get("rank"),
                         )
                     if not current_standings and league_totals_context is None:
                         logger.warning(
@@ -495,6 +461,10 @@ def build_matchup_streak_context(
                 )
                 current_standings = None
                 league_totals_context = None
+            competition_context.current_standings = current_standings
+            competition_context.current_standings_cutoff = (
+                event_start_time if current_standings is not None else None
+            )
 
         if observations:
             rankings_obs = next(
@@ -539,13 +509,6 @@ def build_matchup_streak_context(
         return MatchupStreakContext(
             sofascores_snapshot_home_team_ranking=sofascores_snapshot_home_team_ranking,
             sofascores_snapshot_away_team_ranking=sofascores_snapshot_away_team_ranking,
-            home_team_current_standing=home_team_current_standing,
-            away_team_current_standing=away_team_current_standing,
-            home_team_current_rank=home_team_current_rank,
-            away_team_current_rank=away_team_current_rank,
-            current_standings=current_standings,
-            current_standings_cutoff_timestamp=current_standings_cutoff_timestamp,
-            current_standings_source=current_standings_source,
             league_totals_context=league_totals_context,
             raw_h2h_matchup_event_count=len(matchup_events),
             h2h_matchup_matches_analyzed=total,

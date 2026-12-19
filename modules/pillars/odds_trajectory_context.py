@@ -213,7 +213,7 @@ def _sort_choice_minute_maps_descending(
                             choice.odds_values.update(ordered_odds)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OddsPointMeta:
     snapshot_id: Optional[int]
     collected_at: Optional[datetime]
@@ -225,7 +225,7 @@ class OddsPointMeta:
     exchange_size: Optional[Decimal] = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OddsSnapshotPoint:
     """One price point positioned on the provider's precise timeline."""
 
@@ -239,7 +239,7 @@ class OddsSnapshotPoint:
     exchange_size: Optional[Decimal] = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ChoiceOddsTrajectory:
     choice_name: str
     choice_id: Optional[int]
@@ -251,7 +251,7 @@ class ChoiceOddsTrajectory:
     snapshots: List[OddsSnapshotPoint] = field(default_factory=list)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BookieOddsTrajectory:
     bookie_id: Optional[int]
     bookie_name: str
@@ -262,7 +262,7 @@ class BookieOddsTrajectory:
     market_id: Optional[int] = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MarketLineOddsTrajectory:
     market_id: Optional[int]
     market_name: str
@@ -275,7 +275,7 @@ class MarketLineOddsTrajectory:
     is_live: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OddsTrajectoryContext:
     available: bool
     event_id: Optional[int]

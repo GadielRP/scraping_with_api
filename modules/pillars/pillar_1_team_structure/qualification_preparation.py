@@ -119,11 +119,9 @@ def _aggregate_inputs(session, profile, annual):
     return relegation, roster, roster is None, records
 
 
-def _season_completion_ratio(streak):
+def _season_completion_ratio(standings):
     """Progress of the whole competition, as stamped on its current standings rows."""
-    standings = getattr(streak, "current_standings", None)
-    rows = standings.values() if isinstance(standings, dict) else standings or ()
-    return next((row.get("season_completion_ratio") for row in rows if isinstance(row, dict)), None)
+    return next((row.get("season_completion_ratio") for row in (standings or {}).values()), None)
 
 
 def prepare_qualification(event, competition, streak, *, as_of=None):
@@ -138,14 +136,15 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
     # already available now, even when it was persisted after the event kickoff.
     now = utc_now()
     cutoff = as_utc(as_of or now)
-    adjusted = european_access_at(profile_identity, profile, season_year, _season_completion_ratio(streak), cutoff)
+    current_standings = competition.current_standings
+    completion_ratio = _season_completion_ratio(current_standings)
+    adjusted = european_access_at(profile_identity, profile, season_year, completion_ratio, cutoff)
     if adjusted is not profile:
         profile, rules = adjusted, build_qualification_rules(adjusted)
         competition = replace(competition, competitive_rules=profile)
 
     config = profile.qualification_sources
     shared_table = config.shared_table if config is not None else None
-    current_standings = getattr(streak, "current_standings", None)
     phases = allocate_phase_berths_from_standings(
         rules.phase_berths, profile, profile_identity, current_standings,
         (getattr(streak, "league_totals_context", None) or {}).get("matches"),
@@ -176,7 +175,7 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
             membership_complete = (
                 competition.current_season_format is not None
                 and len(standings or ()) == competition.current_season_format.number_of_teams
-                and _season_completion_ratio(streak) == 1.0
+                and completion_ratio == 1.0
             )
             ranking_scopes = {
                 rule.rank_selection.ranking_scope for rule in rules.table_berths

@@ -39,7 +39,7 @@ class EvaluationSnapshot:
             raise ValueError("evaluation identity is required")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PillarMiningMetric:
     """One scalar, statistically queryable value produced by a mining unit."""
 
@@ -49,7 +49,7 @@ class PillarMiningMetric:
     group: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PillarMiningUnit:
     """One evaluable node within a pillar result hierarchy."""
 

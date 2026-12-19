@@ -167,15 +167,6 @@ def _maintain_recently_started_events(
         result_freshness_candidates
     )
     logger.info("🔄✅ Intraday result freshness completed: %s", freshness_stats)
-    if (
-        freshness_stats.get("results_upserted", 0) > 0
-        or freshness_stats.get("deleted_events", 0) > 0
-    ):
-        standings_calculator.clear_cache()
-        logger.info(
-            "Cleared standings calculator cache after intraday result changes"
-        )
-
 
 
 def _ingest_provider_odds(
@@ -379,13 +370,17 @@ def run_pre_start_odds_moments(
     # evaluation reads only the DB; its OddsPortal barrier waits for the async
     # worker's post-persistence completion signal.
     if evaluate_key_moments:
-        evaluate_pre_start_key_moments(
-            runtime,
-            event_plan,
-            oddsportal_context,
-            debug_mode=debug_mode,
-            tracked_ids=tracked_ids,
-        )
+        try:
+            evaluate_pre_start_key_moments(
+                runtime,
+                event_plan,
+                oddsportal_context,
+                debug_mode=debug_mode,
+                tracked_ids=tracked_ids,
+            )
+        finally:
+            # Only events with the same kickoff share a cached table; no later run asks for it again.
+            standings_calculator.clear_cache()
     return event_plan
 
 

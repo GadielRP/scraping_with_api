@@ -55,15 +55,14 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `team_result_code`, `team_result` | Resultado desde la perspectiva del equipo: victoria, empate o derrota. Los módulos traducen los códigos que admiten a una lectura común. |
 | `opponent_name`, `opponent_ranking` | Identidad y posición del rival en la tabla de toda la liga, aunque la competición se ordene por conferencias, divisiones o zonas. Un puesto 1 es mejor que un puesto 20. |
 | `event_id`, `startTimestamp` | Identidad y fecha del partido histórico. Permiten reconocerlo y ordenar la historia. |
-| `home_team_current_standing`, `away_team_current_standing` | Fila de clasificación actual de cada participante. |
-| `current_standings` | Clasificación conjunta, consultable por nombre de equipo. |
+| `competition_context.current_standings` | Clasificación conjunta al inicio del encuentro, consultable por nombre de equipo. Es la única copia: la fila de cada participante se lee de aquí. |
 | `standing`, `opponent_standing` dentro de un partido | Clasificaciones asociadas al equipo y a su rival en ese registro. |
 | `wins`, `games_played`, `goal_diff` en clasificación | Victorias, partidos disputados y diferencia de anotación acumulada. No confundir esta diferencia de temporada con la de un solo encuentro. |
 | `points`, `rank` o `position` | Puntos de clasificación y puesto. Los puntos de tabla son distintos de los puntos o goles del marcador. |
 | `h2h_matchup_matches` | Partidos previos entre los dos participantes actuales. |
 | `home_score`, `away_score` en H2H | Marcadores ya orientados al local y visitante del próximo encuentro. |
 | `hist_home`, `hist_away`, `hist_home_score`, `hist_away_score` | Identidades y marcadores según la localía que existió en el encuentro histórico. |
-| `current_standings_source`, `current_standings_cutoff_timestamp` | Procedencia de la clasificación y fecha de corte. Explican qué información se utilizó. |
+| `competition_context.current_standings_cutoff` | Fecha de corte de la clasificación: solo cuentan los resultados disponibles antes. |
 | `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Sirven como referencia de anotación. |
 | `league_totals_context.teams` | Historias por equipo de la liga, con resultados y series de totales. Sirven para referencias de tendencia y variabilidad. |
 | `current_season_format.number_of_teams` | Tamaño de la edición del evento. M1 y M4 lo utilizan de formas distintas; M7 lo informa como formato del candidato. |
@@ -137,7 +136,7 @@ M1 responde: **¿qué ventaja general muestra cada equipo en resultados y márge
 
 ### 4.1. Registro de temporada y procedencia
 
-Para cada equipo construye un registro con `wins` —victorias—, `games_played` —partidos jugados— y `goal_diff` —diferencia acumulada—. Prioriza su clasificación actual directa, después la fila correspondiente en `current_standings` y después clasificaciones incorporadas a sus resultados. Si no dispone de un registro utilizable, reconstruye una aproximación desde la lista de partidos.
+Para cada equipo construye un registro con `wins` —victorias—, `games_played` —partidos jugados— y `goal_diff` —diferencia acumulada—. Prioriza la fila correspondiente en `current_standings` y después clasificaciones incorporadas a sus resultados. Si no dispone de un registro utilizable, reconstruye una aproximación desde la lista de partidos.
 
 La reconstrucción cuenta las entradas como partidos, cuenta como victoria el código `"1"` y suma las diferencias numéricas disponibles. Su procedencia queda identificada; no se presenta como una clasificación oficial completa.
 

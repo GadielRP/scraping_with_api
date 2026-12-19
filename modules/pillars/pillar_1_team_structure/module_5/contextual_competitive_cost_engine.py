@@ -210,16 +210,6 @@ def _find_standing_by_team(current_standings: Any, team_name: Optional[str]) -> 
     return None
 
 
-def _resolve_team_standing(
-    current_standings: Any,
-    team_name: Optional[str],
-    direct_standing: Any,
-) -> Optional[Dict[str, Any]]:
-    if isinstance(direct_standing, dict) and _standing_is_valid(direct_standing):
-        return direct_standing
-    return _find_standing_by_team(current_standings, team_name)
-
-
 def _calculate_urgency_factor(gap: Optional[float], horizon: Optional[float]) -> float:
     """Share of the horizon still open: 1 at a level gap, 0 once the gap cannot be closed."""
     if horizon is None or horizon <= 0:
@@ -461,15 +451,10 @@ def calculate_contextual_competitive_cost_engine(
     competition_slug = competition_context.slug or competition_context.unique_slug
     season_id = event_identity.season_id
     season_name = event_identity.season_name
-    current_standings = getattr(streak_analysis, "current_standings", None)
+    current_standings = competition_context.current_standings
 
-    home_direct_standing = getattr(streak_analysis, "home_team_current_standing", None)
-    away_direct_standing = getattr(streak_analysis, "away_team_current_standing", None)
-    home_rank_direct = getattr(streak_analysis, "home_team_current_rank", None)
-    away_rank_direct = getattr(streak_analysis, "away_team_current_rank", None)
-
-    home_standing = _resolve_team_standing(current_standings, home_team, home_direct_standing)
-    away_standing = _resolve_team_standing(current_standings, away_team, away_direct_standing)
+    home_standing = _find_standing_by_team(current_standings, home_team)
+    away_standing = _find_standing_by_team(current_standings, away_team)
 
     rules = competition_context.competitive_rules
     points_per_win = rules.scoring.maximum_per_game if rules else None
@@ -530,8 +515,8 @@ def calculate_contextual_competitive_cost_engine(
         "current_standings_count": n_league,
         "home_team_current_standing": home_standing,
         "away_team_current_standing": away_standing,
-        "home_team_current_rank": home_rank_direct,
-        "away_team_current_rank": away_rank_direct,
+        "home_team_current_rank": (home_standing or {}).get("rank"),
+        "away_team_current_rank": (away_standing or {}).get("rank"),
         "current_standings": current_standings,
     }
 

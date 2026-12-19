@@ -621,6 +621,8 @@ class EventPillarProcessor:
                             selected_inputs[fingerprint] = to_json_value(point)
                 snapshot.inputs["selected_inputs"] = selected_inputs
                 self.mining_service.writer.append_evaluation(snapshot, session=session)
+                # Stored: release the copied inputs before the runs, the memory peak of the event.
+                del snapshot, selected_inputs
                 registrations = {
                     "pillar_1": "pillar_1_team_structure_side",
                     "pillar_1_totals": "pillar_1_team_structure_totals",
@@ -650,10 +652,9 @@ class EventPillarProcessor:
             competition = event_context.competition
             allocation = competition.berth_allocation
             annual_table = allocation.table if allocation is not None else None
-            current_standings = getattr(event_context.streak_analysis, "current_standings", None)
             if annual_table is not None and competition.provider_identity == ARGENTINA_CLAUSURA:
                 send_argentina_standings_debug(
-                    current_standings=current_standings,
+                    current_standings=competition.current_standings,
                     annual_table=annual_table,
                     kickoff=identity.starts_at,
                     season_year=identity.season_year,
@@ -665,7 +666,7 @@ class EventPillarProcessor:
                 )
                 send_berth_allocation_debug(
                     allocation, title, season_year=identity.season_year, profile=competition.competitive_rules,
-                    current_standings=current_standings,
+                    current_standings=competition.current_standings,
                 )
             _save_pillar_debug_snapshots(
                 event_identity=identity,

@@ -20,7 +20,7 @@ class OddsTrajectoryLoadError(RuntimeError):
     """Raised when the trajectory read fails before producing a valid result."""
 
 
-@dataclass
+@dataclass(slots=True)
 class OddsTrajectoryPoint:
     event_id: int
     market_id: Optional[int]

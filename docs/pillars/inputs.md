@@ -58,7 +58,7 @@ Definido en [context.py](../../modules/pillars/context.py). Puede completarse du
 | Campo | Significado |
 |---|---|
 | `observations` | Datos adicionales del encuentro, como superficie o recinto. |
-| `streak_analysis` | Historia deportiva preparada: resultados, enfrentamientos, clasificación y referencias de liga. Es la entrada deportiva de P1. |
+| `streak_analysis` | Historia deportiva preparada: resultados, enfrentamientos y referencias de liga. Es la entrada deportiva de P1. |
 | `dual_report` | Reporte del análisis de alertas de doble proceso, cuando existe. |
 | `competition_metadata_resolved` | Indica si ya se intentó completar metadatos de competición. |
 | `success` | Si se pudo preparar el expediente para continuar. |
@@ -100,7 +100,17 @@ El orquestador aplica un mínimo del 10 % de la temporada regular una vez por ev
 | `name`, `provider_identity` (derivados, no se serializan) | Nombre a mostrar (`display_name`, si no `canonical_name`) e identidad del proveedor con la que se busca el perfil. |
 | `competitive_rules` | Copia del perfil deportivo vigente con el que se calculó todo: formato, puntuación, desempates, objetivos y fuentes de plazas. `None` si la competición no tiene perfil. Es la fuente de la agrupación (`grouping_method`). El catálogo de formatos por temporada (`edition_standings_formats`) se queda en el perfil y no se guarda aquí. |
 | `current_season_format` | Formato de la temporada del evento, resuelto una sola vez al ligar el perfil con `resolve_standings_format`: `season_year`, `phase`, `status`, `number_of_teams`, `games_per_team`, `reason` y `observed_teams`. Tamaño y duración quedan en `None` si la temporada no está configurada. Es el único lugar donde P1 lee el tamaño (M1, M4, plazas) y la duración (M5, P1 Totales) de la edición. Una edición sin formato confirmado deja ambos en `None`, y cada módulo sigue su camino de dato faltante sin usar el perfil de otra edición. `None` si no hay perfil. |
+| `current_standings` | Clasificación de la competición al inicio del encuentro: una fila por nombre de equipo, con puesto, puntos, partidos, criterio de desempate aplicado y progreso de la temporada. Es la única copia; M1, M5, la asignación de plazas y los informes la leen aquí. `None` si no pudo calcularse o el deporte no tiene tabla. La tabla anual de Argentina está en `berth_allocation.table`. |
+| `current_standings_cutoff` | Instante de corte de `current_standings`: el inicio del encuentro. |
 | `berth_allocation` | Único resultado de clasificación: las plazas resueltas en orden de prioridad, cada una con destino, titular, puesto, resolución, complicación y la final que la decidió, más la tabla compartida cuando existe (Argentina). `None` si el perfil no asigna plazas. |
+
+En modo depuración el contexto se guarda como `debug/pillar_pipeline_objects/<deporte>/<competición>/<evento>/<id>_competition_context.json`. Ese archivo basta para repetir los mensajes de clasificación y plazas sin leer la base de datos:
+
+```powershell
+python -m scripts.development.canonical.compute_season_standings --competition-context <ruta del archivo>
+```
+
+Con `--standings-json` imprime la clasificación en JSON en lugar de enviar mensajes, y con `--annual` usa la tabla anual. Los archivos guardados antes de que el contexto incluyera `current_standings` no sirven: hay que evaluar el evento de nuevo.
 
 ## 4. EventIdentity: ficha breve para P2–P5
 

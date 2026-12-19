@@ -304,7 +304,6 @@ def test_profile_is_the_only_competition_format_source():
     assert previous.competition.current_season_format.games_per_team == 82
     assert not hasattr(event.competition, "number_of_teams")
     assert asdict(event.competition)["competitive_rules"]["scoring"]["regulation_win"] == 2
-    assert not hasattr(event.competition, "current_standings")
 
 
 def test_input_capture_serializes_competition_rules_without_mutating_the_snapshot():
@@ -314,14 +313,12 @@ def test_input_capture_serializes_competition_rules_without_mutating_the_snapsho
     captured = to_json_value({
         "event_identity": event.to_identity(),
         "competition_context": event.competition,
-        "streak_analysis": {"current_standings": {"Home": {"rank": 1}}},
     })
     event.competition = replace(event.competition, competitive_rules=None)
     assert captured["competition_context"]["current_season_format"]["games_per_team"] == 84
     # The profile's catalogue of seasons stays in the profile; only the event's own season is captured.
     assert "edition_standings_formats" not in captured["competition_context"]["competitive_rules"]
     assert {"category_name", "updated_at", "source_tournament_name"}.isdisjoint(captured["competition_context"])
-    assert "current_standings" not in captured["competition_context"]
 
 
 def test_provider_identity_distinguishes_variants_even_with_different_local_keys():
@@ -357,7 +354,7 @@ def test_pipeline_resolves_once_before_history_even_when_metadata_is_complete(mo
     processor = object.__new__(pipeline.EventPillarProcessor)
     processor.debug_mode = debug_mode
     calls = []
-    streak = SimpleNamespace(current_standings={})
+    streak = SimpleNamespace()
 
     def resolve(identity, competition):
         calls.append(identity.event_id)

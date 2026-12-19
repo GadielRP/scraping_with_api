@@ -43,6 +43,10 @@ class CompetitionContext:
     # Size and length of the event's own season, resolved once from the profile: the one place P1 modules
     # read them. The profile's catalogue of other seasons is not part of the context.
     current_season_format: StandingsFormatResolution | None = None
+    # The competition's table, by club name, with the results available before ``current_standings_cutoff``
+    # (the event's kickoff). The only copy: every consumer reads its rows here.
+    current_standings: dict[str, dict] | None = None
+    current_standings_cutoff: datetime | None = None
     berth_allocation: BerthAllocation | None = None
 
     @property

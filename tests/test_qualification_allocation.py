@@ -187,7 +187,7 @@ def test_mls_qualification_keeps_conference_leaders_and_reallocates_overlaps(
     )
     event = SimpleNamespace(event_id=1000, season_year=2026, starts_at=NOW)
     outcome = qualification_preparation.prepare_qualification(
-        event, competition, SimpleNamespace(current_standings=standings), as_of=NOW,
+        event, replace(competition, current_standings=standings), None, as_of=NOW,
     ).berth_allocation
 
     assert outcome.destination_season_year == 2027
@@ -543,18 +543,17 @@ def test_closed_brasileirao_table_settles_outside_champion_and_reports_relegatio
         _configured_event("laliga").competition,
         source_unique_tournament_id=ids.BRASILEIRAO.source_unique_tournament_id,
         source_tournament_id=ids.BRASILEIRAO.source_tournament_id,
-        competitive_rules=profile,
+        competitive_rules=profile, current_standings=standings,
     )
     event = SimpleNamespace(event_id=1000, season_year=2026, starts_at=NOW)
-    streak = SimpleNamespace(current_standings=standings)
-    before = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    before = qualification_preparation.prepare_qualification(event, competition, None, as_of=NOW).berth_allocation
     # A continental champion from another league is known as such before the table closes.
     assert before.berths_by_source[ids.CONMEBOL_SUDAMERICANA].resolution == BerthResolution.UNAWARDED
     assert "sin plaza · CONMEBOL Sudamericana (Boca Juniors)" in format_berth_allocation_for_telegram(before, "Brasileirão", season_year=2026)
 
     for row in standings.values():
         row["season_completion_ratio"] = 1.0
-    after = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    after = qualification_preparation.prepare_qualification(event, competition, None, as_of=NOW).berth_allocation
     assert after.berths_by_source[ids.CONMEBOL_SUDAMERICANA].resolution == BerthResolution.UNAWARDED
     assert after.berths_by_source[ids.COPA_DO_BRASIL].resolution == BerthResolution.CONFIRMED
     report = format_berth_allocation_for_telegram(after, "Brasileirão", season_year=2026, relegated=table_rows(standings)[16:])
@@ -584,7 +583,7 @@ def test_prepare_takes_early_finalists_from_semifinals_ended_by_the_event(monkey
     )
     event = SimpleNamespace(event_id=1000, season_year=2026, starts_at=NOW)
     outcome = qualification_preparation.prepare_qualification(
-        event, competition, SimpleNamespace(current_standings=table(games=38)), as_of=NOW,
+        event, replace(competition, current_standings=table(games=38)), None, as_of=NOW,
     ).berth_allocation
 
     assert calls == [(ids.COPA_DO_BRASIL, 2026, NOW)]
@@ -675,11 +674,10 @@ def test_table_objectives_allocate_with_no_tournament_sources(monkeypatch):
         _configured_event("laliga").competition,
         source_unique_tournament_id=ids.CBA.source_unique_tournament_id,
         source_tournament_id=ids.CBA.source_tournament_id,
-        competitive_rules=cba,
+        competitive_rules=cba, current_standings=table(),
     )
     event = SimpleNamespace(event_id=100, season_year=2026, starts_at=NOW)
-    streak = SimpleNamespace(current_standings=table())
-    report = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    report = qualification_preparation.prepare_qualification(event, competition, None, as_of=NOW).berth_allocation
     assert report.destination_season_year == 2026
     assert [(b.table_rank, b.destination.destination_round) for b in report.berths] == [
         (rank, "quarterfinal" if rank <= 4 else "round_of_16") for rank in range(1, 13)
@@ -687,7 +685,7 @@ def test_table_objectives_allocate_with_no_tournament_sources(monkeypatch):
 
     # The same club can earn a domestic phase and an external berth.
     competition.competitive_rules = replace(cba, objectives=(*cba.objectives, BASE.objectives[0]))
-    mixed = qualification_preparation.prepare_qualification(event, competition, streak, as_of=NOW).berth_allocation
+    mixed = qualification_preparation.prepare_qualification(event, competition, None, as_of=NOW).berth_allocation
     assert mixed.destination_season_year == 2027
     assert {b.berth_type.value for b in mixed.berths if b.participant == identity(1)} == {"TABLE", "PHASE"}
     assert "FASES DE ESTA TEMPORADA" in format_berth_allocation_for_telegram(mixed, "Liga", season_year=2026)
@@ -876,9 +874,7 @@ def test_missing_final_result_exposes_local_event_id_only_after_settlement(sessi
 
 
 def test_participant_identity_survives_standings_calculation():
-    from modules.standings.calculator import (
-        _cut_progress, _register_match_record, _finalize_standings_snapshot, _serialize_match_records,
-    )
+    from modules.standings.calculator import _cut_progress, _register_match_record, _finalize_standings_snapshot
     from datetime import datetime, timezone
     record = {"event_id": 10, "startTimestamp": 1, "home_team": "Club 1", "away_team": "Club 2",
               "home_score": 1, "away_score": 0, "winner": "1", "game_total": 1,
@@ -889,7 +885,6 @@ def test_participant_identity_survives_standings_calculation():
     standings = _finalize_standings_snapshot(stats, BASE, [record], progress)
     assert standings["Club 1"]["participant_identity"] == asdict(identity(1))
     assert standings["Club 2"]["participant_identity"] == asdict(identity(2))
-    assert _serialize_match_records([record])[0]["home_participant_identity"] == asdict(identity(1))
 
 
 def test_profiles_without_tournament_berths_do_not_read_cup_evidence(monkeypatch):
@@ -930,8 +925,8 @@ def test_pipeline_captures_allocation_after_standings_and_before_calculation(ses
     standings = table()
     event = replace(_configured_event("laliga"), season_year=2026, starts_at=NOW + timedelta(minutes=5),
                     round="regular_season", success=True)
-    event.streak_analysis = SimpleNamespace(current_standings=standings,
-                                           to_dict=lambda: {"current_standings": standings})
+    event.competition = replace(event.competition, current_standings=standings)
+    event.streak_analysis = SimpleNamespace(to_dict=dict)
     monkeypatch.setattr(pipeline, "resolve_matchup_streak_analysis", lambda context, **_: context.streak_analysis)
     processor = pipeline.EventPillarProcessor(enabled_pillars={f"pillar_{n}": n == 1 for n in range(1, 6)})
     original_calculate = processor._calculate_p1
@@ -947,6 +942,8 @@ def test_pipeline_captures_allocation_after_standings_and_before_calculation(ses
     try:
         output = processor.process_event(event)
         stored = PillarMiningRepository.get_evaluation(output["evaluation_id"])
+        # The table lives once, in the competition context that the debug JSON also serializes.
+        assert stored["inputs"]["p1"]["competition_context"]["current_standings"] == to_json_value(table())
         allocation = stored["inputs"]["p1"]["competition_context"]["berth_allocation"]
         cup_berth = next(b for b in allocation["berths"] if b["source"] and b["source"]["competition_name"] == "Copa del Rey")
         assert cup_berth["berth_type"] == "TOURNAMENT"
@@ -1077,10 +1074,10 @@ def test_mlb_seeds_division_winners_before_the_wild_cards_in_each_league():
         source_unique_tournament_id=11205, source_tournament_id=None,
         display_name="MLB", canonical_name="MLB",
     )
-    context = replace(build_competition_context(competition), competitive_rules=COMPETITION_PROFILES[ids.MLB])
+    context = replace(build_competition_context(competition), competitive_rules=COMPETITION_PROFILES[ids.MLB],
+                      current_standings=standings)
     event = SimpleNamespace(season_year=2026)
-    streak = SimpleNamespace(current_standings=standings)
-    outcome = qualification_preparation.prepare_qualification(event, context, streak, as_of=NOW)
+    outcome = qualification_preparation.prepare_qualification(event, context, None, as_of=NOW)
     berths = outcome.berth_allocation.berths
     assert {b.resolution for b in berths} == {BerthResolution.CONFIRMED}
     assert [(b.seed, b.participant.source_participant_name) for b in berths if b.ranking_group == "al"] == [
