@@ -422,6 +422,9 @@ class CompetitionRules:
     # Each revision declares the complete set of phases in force from that season. An evaluation
     # captures the resolution of its own edition (CompetitionContext.current_season_format), not this catalogue.
     edition_standings_formats: tuple[EditionStandingsFormat, ...] = field(default=(), metadata={"captured": False})
+    # Every edition is played in the calendar year after its season opened, so a provider
+    # year of 2027 means season year 2026. Ingestion applies it to the whole unique tournament.
+    played_after_opening_year: bool = field(default=False, metadata={"captured": False})
 
     def resolve_standings_format(
         self, season_year: int | None, phase: str, *, observed_teams: int | None = None,

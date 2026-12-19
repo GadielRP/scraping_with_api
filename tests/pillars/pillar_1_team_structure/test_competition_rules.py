@@ -19,6 +19,7 @@ from modules.pillars.pillar_1_team_structure import qualification_preparation
 from modules.pillars.pillar_1_team_structure.competition_context_resolver import (
     resolve_p1_competition_context,
 )
+from modules.sofascore.event_normalizer import normalize_event_payload
 from tests.pillars.pillar_1_team_structure.test_module_5_late_season import (
     _calculate_m5, _event, participant,
 )
@@ -262,6 +263,25 @@ def test_liga_mx_halves_share_the_opening_year_format():
         for year in (2025, 2026):
             resolved = get_competition_profile(identity, year).resolve_standings_format(year, "regular_season")
             assert (resolved.status, resolved.number_of_teams, resolved.games_per_team) == ("CONFIRMED", 18, 17)
+
+
+@pytest.mark.parametrize("identity, provider_year, expected", [
+    (competition_ids.LIGA_MX_CLAUSURA, "26/27", 2026),
+    (competition_ids.LIGA_MX_CLAUSURA, "2027", 2026),
+    (competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS, "2027", 2026),
+    (competition_ids.LIGA_MX_APERTURA, "26/27", 2026),
+    (competition_ids.LIGA_MX_APERTURA, "2026", 2026),
+    (competition_ids.ARGENTINA_CLAUSURA, "2025", 2025),
+])
+def test_ingested_season_year_is_the_opening_one(identity, provider_year, expected):
+    payload = normalize_event_payload({
+        "id": 1,
+        "tournament": {
+            "id": identity.source_tournament_id, "uniqueTournament": {"id": identity.source_unique_tournament_id},
+        },
+        "season": {"id": 2, "name": "Season", "year": provider_year},
+    })
+    assert payload["event"]["season_year"] == expected
 
 
 def test_context_derives_one_name_and_one_provider_identity():

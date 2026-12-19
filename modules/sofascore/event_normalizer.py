@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Dict
 
 from infrastructure.persistence.repositories import SeasonRepository
+from modules.competition.competition_profiles import TOURNAMENTS_PLAYED_AFTER_OPENING_YEAR
 from .event_metadata import (
     UNRESOLVED_ROUND,
     build_competition_ref,
@@ -35,6 +37,18 @@ def get_gender(home_team: Dict, away_team: Dict) -> str:
 
     logger.info("Gender mismatch detected: %s != %s", gender_home_team, gender_away_team)
     return "mixed"
+
+
+def resolve_season_year(season: Dict, unique_tournament_id: int | None) -> int | None:
+    """Return the year the season opened, whether the provider sends ``26/27`` or a single year."""
+    raw_year = season.get("year")
+    year = SeasonRepository._parse_year(raw_year)
+    if (
+        ("sofascore", unique_tournament_id) in TOURNAMENTS_PLAYED_AFTER_OPENING_YEAR
+        and re.fullmatch(r"\d{4}", str(raw_year).strip())
+    ):
+        return year - 1
+    return year
 
 
 def normalize_event_payload(
@@ -69,8 +83,7 @@ def normalize_event_payload(
         if season_name or unique_tournament_name:
             season_name = normalize_season_name(season_name, unique_tournament_name)
 
-        season_year_raw = season_data.get("year")
-        season_year = SeasonRepository._parse_year(season_year_raw) if season_year_raw is not None else None
+        season_year = resolve_season_year(season_data, unique_tournament.get("id"))
 
         competition = build_competition_text(event)
         competition_ref = build_competition_ref(event)

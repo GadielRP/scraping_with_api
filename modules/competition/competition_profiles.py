@@ -1153,6 +1153,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Liga MX Clausura closes the same aggregate as Apertura.
     # Its season year is the opening one: Clausura 2026 belongs to 2025.
     competition_ids.LIGA_MX_CLAUSURA: CompetitionRules(
+        played_after_opening_year=True,
         edition_standings_formats=(
             EditionStandingsFormat(2025, "regular_season", 18, 17),
         ),
@@ -1656,6 +1657,13 @@ def _validate_eps_federations() -> None:
 
 
 _validate_eps_federations()
+
+
+# (source, unique tournament) whose single-year editions belong to the season opened the year before.
+TOURNAMENTS_PLAYED_AFTER_OPENING_YEAR = frozenset(
+    (identity.source, identity.source_unique_tournament_id)
+    for identity, rules in COMPETITION_PROFILES.items() if rules.played_after_opening_year
+)
 
 
 def get_competition_profile(

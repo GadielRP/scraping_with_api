@@ -7,11 +7,11 @@ import logging
 from typing import Dict, List, Optional
 
 from infrastructure.settings import Config
-from infrastructure.persistence.repositories import EventRepository, SeasonRepository, EventSourceMappingRepository
+from infrastructure.persistence.repositories import EventRepository, EventSourceMappingRepository
 from modules.observations import sport_observation_service
 from modules.observations.sofascore_extractor import extract_observations_from_sofascore_response
 
-from .event_normalizer import normalize_event_payload
+from .event_normalizer import normalize_event_payload, resolve_season_year
 from .exceptions import SofaScoreNotFoundException, SofaScoreRateLimitException
 from .results_parser import ParsedEventResult, parse_event_result
 from modules.events.discards.contracts import DeletionBatch
@@ -199,8 +199,7 @@ def _extract_metadata_snapshot(response: Dict) -> Optional[Dict]:
         unique_tournament = tournament.get("uniqueTournament", {})
         season_data = event_data.get("season", {})
 
-        season_year_raw = season_data.get("year")
-        season_year = SeasonRepository._parse_year(season_year_raw) if season_year_raw is not None else None
+        season_year = resolve_season_year(season_data, unique_tournament.get("id"))
 
         observations = extract_observations_from_response(response) or []
         if not any(observation.get("type") == "rankings" for observation in observations):
