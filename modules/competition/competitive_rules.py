@@ -12,8 +12,10 @@ from modules.competition.berth_allocation_engine.models import (
 )
 from .rule_terms import (
     AggregationScope,
+    CompetitionRound,
     CompetitiveValueCategory,
     FairPlayMetric,
+    Finalist,
     IncompleteMeetingsAction,
     RankingIssue,
     RankingMetric,
@@ -271,6 +273,20 @@ class SeasonAggregateProfile:
 
 
 @dataclass(frozen=True, slots=True)
+class KnockoutFormat:
+    """How a tournament decides its ties, from ``effective_from`` until its next declaration.
+
+    Every round is single-match unless listed in ``two_leg_rounds``. With a ``seeding_table``,
+    a tie before the final that ends level on aggregate goes to the club placed higher in it.
+    """
+
+    competition: CompetitionIdentity
+    two_leg_rounds: tuple[CompetitionRound, ...]
+    effective_from: int = 0
+    seeding_table: SeasonAggregateProfile | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class QualificationSources:
     """Where qualification berths come from besides this competition's own table.
 
@@ -283,14 +299,26 @@ class QualificationSources:
     destination_season_offset: int = 1
     shared_table: SeasonAggregateProfile | None = None
     early_resolution_tournaments: tuple[CompetitionIdentity, ...] = ()
+    knockout_formats: tuple[KnockoutFormat, ...] = ()
+
+    def knockout_formats_in(self, season_year: int) -> dict[CompetitionIdentity, KnockoutFormat]:
+        """The declaration in force for each tournament in this edition."""
+        return {
+            item.competition: item for item in sorted(self.knockout_formats, key=lambda item: item.effective_from)
+            if item.effective_from <= season_year
+        }
 
     def __post_init__(self) -> None:
         routes = [(rule.competition, rule.destination.destination_competition_identity, finalist)
                   for rule in self.tournament_berths for finalist in rule.finalists]
         if len(routes) != len(set(routes)):
             raise ValueError("a tournament finalist can grant only one berth per destination")
-        if set(self.early_resolution_tournaments) - {rule.competition for rule in self.tournament_berths}:
-            raise ValueError("early resolution requires a configured tournament berth")
+        if set(self.early_resolution_tournaments) - {
+            rule.competition for rule in self.tournament_berths if Finalist.RUNNER_UP in rule.finalists
+        }:
+            raise ValueError("early resolution requires a tournament whose runner-up can also take a berth")
+        if {item.competition for item in self.knockout_formats} - {rule.competition for rule in self.tournament_berths}:
+            raise ValueError("a knockout format requires a configured tournament berth")
 
 
 @dataclass(frozen=True, slots=True)

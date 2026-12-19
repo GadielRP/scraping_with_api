@@ -3,9 +3,11 @@
 
 import logging
 from dataclasses import replace
+from functools import partial
 
 from infrastructure.persistence.database import db_manager
 from infrastructure.persistence.repositories.tournament_final_repository import (
+    read_semifinal_finalists,
     read_tournament_eliminations,
     read_tournament_finals,
 )
@@ -49,6 +51,39 @@ def _usable_finals(finals, event_starts_at, cutoff):
             and as_utc(item.starts_at) < bound
         )
     )
+
+
+def _seeding_ranks(session, seeding_table, season_year, cutoff):
+    """Positions of the finished table that decides level ties; empty while results are missing."""
+    table = calculate_season_aggregate_standings(
+        session, seeding_table, season_year=season_year, kickoff_cutoff=cutoff,
+    )
+    if table.season_completion_ratio != 1.0:
+        return {}
+    return {row.participant: row.rank for row in table.standings}
+
+
+def _with_semifinal_finalists(session, rules, finals, season_year, event_starts_at, cutoff, read_at, knockout_formats):
+    """Early-resolution tournaments without usable finalists take them from semifinals ended by the event."""
+    bound = min(cutoff, as_utc(event_starts_at))
+    for competition in rules.early_resolution_tournaments:
+        current = next((item for item in finals if item.competition == competition), None)
+        if current is not None and not (
+            current.status == TournamentFinalStatus.FINAL_ABSENT
+            or current.status in (TournamentFinalStatus.FINAL_FUTURE, TournamentFinalStatus.FINAL_UNFINISHED)
+            and current.finalists_known_at is None
+        ):
+            continue
+        knockout_format = knockout_formats.get(competition)
+        seeding_table = knockout_format.seeding_table if knockout_format is not None else None
+        semifinal = read_semifinal_finalists(
+            session, competition, season_year, cutoff, read_at=read_at, knockout_format=knockout_format,
+            seeding_ranks=partial(_seeding_ranks, session, seeding_table, season_year, bound)
+            if seeding_table is not None else None,
+        )
+        if semifinal is not None and semifinal.finalists_known_at <= bound:
+            finals = (*(item for item in finals if item.competition != competition), semifinal)
+    return finals
 
 
 def _aggregate_inputs(session, profile, annual):
@@ -168,13 +203,20 @@ def prepare_qualification(event, competition, streak, *, as_of=None):
         if not standings:
             return replace(competition, berth_allocation=phase_allocation)
         competitions = tuple(dict.fromkeys(rule.competition for rule in rules.tournament_berths))
+        knockout_formats = config.knockout_formats_in(season_year) if config is not None else {}
         finals = _usable_finals(
-            read_tournament_finals(session, competitions, season_year, cutoff, read_at=now),
+            read_tournament_finals(
+                session, competitions, season_year, cutoff, read_at=now, knockout_formats=knockout_formats,
+            ),
             event.starts_at, cutoff,
+        )
+        finals = _with_semifinal_finalists(
+            session, rules, finals, season_year, event.starts_at, cutoff, now, knockout_formats,
         )
         eliminations = {
             rule.competition: read_tournament_eliminations(
                 session, rule.competition, season_year, rule.replacement_rounds, cutoff, read_at=now,
+                knockout_format=knockout_formats.get(rule.competition),
             )
             for rule in rules.tournament_berths if rule.replacement_rounds
         }

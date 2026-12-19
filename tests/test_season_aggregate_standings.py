@@ -254,7 +254,7 @@ def test_pre_start_prepares_annual_standings_for_capture(monkeypatch, season_dat
     assert berths[ids.ARGENTINA_APERTURA_PLAYOFFS.source_unique_tournament_id]["issue"] == "final_absent"
 
 
-def test_annual_completion_settles_outside_champion_independently_of_zone_standings(season_data, monkeypatch):
+def test_outside_continental_champion_leaves_no_berth_before_the_annual_table_closes(season_data, monkeypatch):
     session, profile, year, cutoff = season_data
     monkeypatch.setattr(qualification_preparation.db_manager, "get_session", lambda: nullcontext(session))
     event = _configured_event("liga_profesional_de_argentina_clausura")
@@ -273,7 +273,7 @@ def test_annual_completion_settles_outside_champion_independently_of_zone_standi
         prepared = qualification_preparation.prepare_qualification(identity, competition, None, as_of=at)
         return prepared.berth_allocation.berths_by_source[ids.CONMEBOL_LIBERTADORES].resolution
 
-    assert resolution(cutoff - timedelta(days=2)) == BerthResolution.UNRESOLVED
+    assert resolution(cutoff - timedelta(days=2)) == BerthResolution.UNAWARDED
     assert resolution(cutoff) == BerthResolution.UNAWARDED
 
 

@@ -16,7 +16,7 @@ from .competition_identity import CompetitionIdentity
 from modules.competition.berth_allocation_engine.models import QualificationDestination, TournamentBerthRule
 from modules.competition.competitive_rules import (
     CompetitionRules, CompetitiveValue, DisciplineRules, EditionStandingsFormat, GroupStructure,
-    ObjectiveRule, QualificationSources, RankSelection,
+    KnockoutFormat, ObjectiveRule, QualificationSources, RankSelection,
     SeasonAggregateProfile, SeasonAggregateSource, SeasonFormat, FOOTBALL_SCORING, WINS_SCORING,
     NFL_SCORING, NHL_SCORING, HOCKEY_SCORING, CBA_SCORING,
 )
@@ -220,6 +220,7 @@ def create_tournament_berth(
     finalists: tuple[Finalist, ...] = (Finalist.WINNER,),
     replacement_rounds: tuple[tuple[CompetitionRound, int], ...] = (),
     reallocate_to_table: bool = False,
+    multi_league: bool = False,
     sources: tuple[str, ...] = (),
 ) -> TournamentBerthRule:
     """Berth awarded to a title holder, playoff winner or cup finalist."""
@@ -234,6 +235,7 @@ def create_tournament_berth(
         finalists=finalists,
         replacement_rounds=replacement_rounds,
         reallocate_to_table=reallocate_to_table,
+        multi_league=multi_league,
         sources=sources,
     )
 
@@ -459,16 +461,20 @@ _ARGENTINA_ZONES = {
                     ),
                 ),
             ),
+            # The runner-up takes the berth when the champion already holds another one.
+            early_resolution_tournaments=(competition_ids.COPA_ARGENTINA,),
             tournament_berths=(
                 create_tournament_berth(
                     competition_ids.CONMEBOL_LIBERTADORES,
                     destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
                     destination_phase=DestinationPhase.GROUP_STAGE,
+                    multi_league=True,
                 ),
                 create_tournament_berth(
                     competition_ids.CONMEBOL_SUDAMERICANA,
                     destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
                     destination_phase=DestinationPhase.GROUP_STAGE,
+                    multi_league=True,
                 ),
                 create_tournament_berth(
                     competition_ids.ARGENTINA_APERTURA_PLAYOFFS,
@@ -526,6 +532,20 @@ def _single_table_profile(previous: CompetitionRules) -> CompetitionRules:
         standings=replace(previous.standings, name="ARGENTINA_REGULAR"),
         qualification_sources=sources,
         note="One table per tournament, top 16 to the round of 16. The annual table spans 30 rounds.",
+    )
+
+
+def _liguilla_format(playoffs, league, standings) -> KnockoutFormat:
+    """Liga MX: a level semifinal goes to the better regular-season club; the final has extra time and penalties."""
+    return KnockoutFormat(
+        playoffs,
+        (CompetitionRound.SEMIFINAL, CompetitionRound.FINAL),
+        seeding_table=SeasonAggregateProfile(
+            number_of_teams=18,
+            sources=(SeasonAggregateSource(competition=league, games_per_team=17),),
+            scoring=FOOTBALL_SCORING,
+            standings=standings,
+        ),
     )
 
 
@@ -1066,16 +1086,23 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         standings=standings_policies.BRASILEIRAO,
         qualification_sources=QualificationSources(
             early_resolution_tournaments=(competition_ids.COPA_DO_BRASIL,),
+            # The 2026 edition introduced the single-match final.
+            knockout_formats=(
+                KnockoutFormat(competition_ids.COPA_DO_BRASIL, (CompetitionRound.SEMIFINAL, CompetitionRound.FINAL)),
+                KnockoutFormat(competition_ids.COPA_DO_BRASIL, (CompetitionRound.SEMIFINAL,), effective_from=2026),
+            ),
             tournament_berths=(
                 create_tournament_berth(
                     competition_ids.CONMEBOL_LIBERTADORES,
                     destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
                     destination_phase=DestinationPhase.GROUP_STAGE,
+                    multi_league=True,
                 ),
                 create_tournament_berth(
                     competition_ids.CONMEBOL_SUDAMERICANA,
                     destination_competition_identity=competition_ids.CONMEBOL_LIBERTADORES,
                     destination_phase=DestinationPhase.GROUP_STAGE,
+                    multi_league=True,
                 ),
                 create_cup_berth(
                     competition_ids.COPA_DO_BRASIL,
@@ -1105,7 +1132,7 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     # Liga MX Apertura: top eight to Liguilla; Clausura owns the shared season sources.
     competition_ids.LIGA_MX_APERTURA: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2026, "regular_season", 18, 17),
+            EditionStandingsFormat(2025, "regular_season", 18, 17),
         ),
         competitive_values=_postseason_values(competition_ids.LIGA_MX_APERTURA_PLAYOFFS),
         scoring=FOOTBALL_SCORING,
@@ -1124,9 +1151,10 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
     ),
 
     # Liga MX Clausura closes the same aggregate as Apertura.
+    # Its season year is the opening one: Clausura 2026 belongs to 2025.
     competition_ids.LIGA_MX_CLAUSURA: CompetitionRules(
         edition_standings_formats=(
-            EditionStandingsFormat(2027, "regular_season", 18, 17),
+            EditionStandingsFormat(2025, "regular_season", 18, 17),
         ),
         competitive_values=(*CONCACAF_VALUES, *_postseason_values(competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS)),
         scoring=FOOTBALL_SCORING,
@@ -1170,6 +1198,16 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
                 ),
                 scoring=FOOTBALL_SCORING,
                 standings=standings_policies.LIGA_MX_ANNUAL,
+            ),
+            # Concacaf regulations 5.1.5: champion and runner-up of each tournament qualify.
+            early_resolution_tournaments=(
+                competition_ids.LIGA_MX_APERTURA_PLAYOFFS, competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS,
+            ),
+            knockout_formats=(
+                _liguilla_format(competition_ids.LIGA_MX_APERTURA_PLAYOFFS, competition_ids.LIGA_MX_APERTURA,
+                                 standings_policies.LIGA_MX_APERTURA),
+                _liguilla_format(competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS, competition_ids.LIGA_MX_CLAUSURA,
+                                 standings_policies.LIGA_MX_CLAUSURA),
             ),
             tournament_berths=(
                 create_tournament_berth(
@@ -1491,6 +1529,8 @@ COMPETITION_PROFILES: Mapping[CompetitionIdentity, CompetitionRules] = MappingPr
         standings=standings_policies.MLS,
         grouping_method=GroupingMethod.CONFERENCE,
         qualification_sources=QualificationSources(
+            # Concacaf regulations 5.1.6: the runner-up takes the berth when the champion already holds another one.
+            early_resolution_tournaments=(competition_ids.US_OPEN_CUP,),
             tournament_berths=(
                 create_tournament_berth(
                     competition_ids.MLS_PLAYOFFS, # MLS Cup champion

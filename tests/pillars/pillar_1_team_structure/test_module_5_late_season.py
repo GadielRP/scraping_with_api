@@ -69,6 +69,7 @@ def _calculate_m5(analysis, event=None):
     identity = event.to_identity()
     with patch.object(qualification_preparation, "db_manager", SimpleNamespace(get_session=lambda: nullcontext(None))), \
             patch.object(qualification_preparation, "read_tournament_finals", lambda *_a, **_k: ()), \
+            patch.object(qualification_preparation, "read_semifinal_finalists", lambda *_a, **_k: None), \
             patch.object(qualification_preparation, "read_tournament_eliminations", lambda *_a, **_k: ()):
         competition = qualification_preparation.prepare_qualification(identity, event.competition, analysis)
     return m5_engine.calculate_contextual_competitive_cost_engine(analysis, identity, competition)

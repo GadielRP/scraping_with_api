@@ -138,7 +138,7 @@ def _resolve_tournament_candidate(
             continue  # a club holds one berth only: try the next finalist, then the replacement rounds
         if club in eligible or (club not in ranks and rule.open_to_outsiders):
             return club, None
-        if club not in ranks and not membership_complete:
+        if club not in ranks and not membership_complete and not rule.multi_league:
             return None, BerthIssue.FINALIST_ELIGIBILITY_UNKNOWN
 
     for round_name, expected_matches in rule.replacement_rounds:
@@ -205,7 +205,30 @@ def allocate_berths(
             assumed.get(final.competition, final) if final.season_year == season_year else final
             for final in tournament_evidence
         )).berths)
-    return replace(baseline, berths=_merge_final_scenarios(baseline.berths, scenarios, finals))
+    return replace(baseline, berths=_merge_final_scenarios(
+        baseline.berths, _clear_contested_rounds(scenarios), finals,
+    ))
+
+
+def _clear_contested_rounds(scenarios):
+    """Drop the entry round of clubs whose berth is the same in every scenario except for it."""
+    entries = [
+        {(berth.participant, replace(berth.destination, destination_round=None), berth.source):
+         berth.destination.destination_round for berth in scenario if berth.participant is not None}
+        for scenario in scenarios
+    ]
+    contested = {
+        key for key in set(entries[0]).intersection(*entries[1:])
+        if len({scenario[key] for scenario in entries}) > 1
+    }
+
+    def clear(berth):
+        destination = replace(berth.destination, destination_round=None)
+        if (berth.participant, destination, berth.source) in contested:
+            return replace(berth, destination=destination)
+        return berth
+
+    return [tuple(clear(berth) for berth in scenario) for scenario in scenarios]
 
 
 def _assignment(berth: AllocatedBerth):

@@ -1,10 +1,11 @@
 """Read the matching tournament edition and evidence known at the evaluation cutoff."""
 
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import datetime
+from types import MappingProxyType
 
-from modules.competition import competition_ids
-from modules.competition.rule_terms import TournamentFinalStatus, CompetitionRound
+from modules.competition.rule_terms import CompetitionRound, TournamentFinalDecision, TournamentFinalStatus
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, aliased
@@ -13,6 +14,7 @@ from infrastructure.persistence.models import (
     Competition, Event, EventOutcomeObservation, Participant, Result, Season,
 )
 from modules.competition.competition_identity import CompetitionIdentity
+from modules.competition.competitive_rules import KnockoutFormat
 from modules.competition.final_outcome import (
     TournamentFinalEvidence, ParticipantIdentity, decisive_winner,
 )
@@ -93,7 +95,7 @@ def _read_match_outcome(row, evidence, as_of, *, historical_cutoff, read_at, dec
     evaluation_time = min(as_of, as_utc(read_at))
     evidence = replace(evidence, event_id=event.id, season_id=season.id,
                        starts_at=event.starts_at, home=_participant_identity(home), away=_participant_identity(away))
-    if decide_match and evidence.home and evidence.away and evidence.home != evidence.away:
+    if evidence.home and evidence.away and evidence.home != evidence.away:
         # The current fixture fields are safe to use only once this row version existed.
         known_at = event.updated_at or event.created_at
         if known_at is not None and as_utc(known_at) <= evaluation_time < as_utc(event.starts_at):
@@ -133,8 +135,8 @@ def _read_match_outcome(row, evidence, as_of, *, historical_cutoff, read_at, dec
                    result=dict(result), winner=winner, decision=decision)
 
 
-def _read_two_leg_final(matches, evidence, cutoff, *, historical_cutoff, read_at):
-    """Resolve both legs with the same cutoff and score evidence as single games."""
+def _read_two_leg_tie(matches, evidence, cutoff, *, historical_cutoff, read_at):
+    """Decide two legs on aggregate, then on the second leg's extra time and penalties."""
     if len(matches) < 2:
         return replace(evidence, status=TournamentFinalStatus.FINAL_UNFINISHED)
     if len(matches) > 2:
@@ -144,10 +146,10 @@ def _read_two_leg_final(matches, evidence, cutoff, *, historical_cutoff, read_at
                             read_at=read_at, decide_match=False)
         for row in sorted(matches, key=lambda row: as_utc(row[0].starts_at))
     ]
-    finalists = {games[0].home, games[0].away}
-    if None in finalists:
+    clubs = {games[0].home, games[0].away}
+    if None in clubs:
         return replace(evidence, status=TournamentFinalStatus.MISSING_PARTICIPANT_IDENTITY)
-    if len(finalists) != 2 or any({game.home, game.away} != finalists for game in games):
+    if len(clubs) != 2 or any({game.home, game.away} != clubs for game in games):
         return replace(evidence, status=TournamentFinalStatus.FINAL_AMBIGUOUS)
     first_leg, second_leg = games
     for game in games:
@@ -184,6 +186,7 @@ def read_tournament_finals(
     as_of: datetime | None = None,
     *,
     read_at: datetime | None = None,
+    knockout_formats: Mapping[CompetitionIdentity, KnockoutFormat] = MappingProxyType({}),
 ) -> tuple[TournamentFinalEvidence, ...]:
     """Find the finals in one query, preserving each competition's evidence status."""
     if not competitions:
@@ -205,10 +208,9 @@ def read_tournament_finals(
             identity, season_year, TournamentFinalStatus.FINAL_AMBIGUOUS if len(matches) > 1 else TournamentFinalStatus.FINAL_ABSENT,
             candidate_event_ids=tuple(sorted(row[0].id for row in matches)),
         )
-        if matches and identity in (
-            competition_ids.LIGA_MX_APERTURA_PLAYOFFS, competition_ids.LIGA_MX_CLAUSURA_PLAYOFFS,
-        ):
-            item = _read_two_leg_final(
+        knockout_format = knockout_formats.get(identity)
+        if matches and knockout_format is not None and CompetitionRound.FINAL in knockout_format.two_leg_rounds:
+            item = _read_two_leg_tie(
                 matches, item, cutoff, historical_cutoff=historical_cutoff, read_at=read_at,
             )
         elif len(matches) == 1:
@@ -219,6 +221,70 @@ def read_tournament_finals(
     return tuple(evidence)
 
 
+def _read_round(rows, competition, season_year, expected, as_of, *, read_at, knockout_format, seeding_ranks=None):
+    """Outcome of every tie of a round, or None until all of them are decided."""
+    ties = {}
+    for row in rows:
+        home, away = _participant_identity(row[2]), _participant_identity(row[3])
+        if home is None or away is None:
+            return None
+        ties.setdefault(frozenset((home, away)), []).append(row)
+    # Second legs are stored days after the first ones, so the number of legs comes from the format.
+    two_legs = knockout_format is not None and rows and rows[0][0].round in knockout_format.two_leg_rounds
+    if (len(ties) != expected or len(frozenset().union(*ties)) != 2 * expected
+            or any(len(matches) != (2 if two_legs else 1) for matches in ties.values())):
+        return None
+    evidence = TournamentFinalEvidence(competition, season_year, TournamentFinalStatus.FINAL_ABSENT)
+    outcomes = []
+    for matches in ties.values():
+        if two_legs:
+            tie = _read_two_leg_tie(matches, evidence, as_of, historical_cutoff=True, read_at=read_at)
+        else:
+            tie = _read_match_outcome(matches[0], evidence, as_of, historical_cutoff=True, read_at=read_at)
+        if tie.status == TournamentFinalStatus.NO_DECISIVE_RESULT and seeding_ranks is not None:
+            tie = _advance_higher_seed(tie, seeding_ranks())
+        if tie.winner is None:
+            return None
+        outcomes.append(tie)
+    return tuple(outcomes)
+
+
+def _advance_higher_seed(tie, ranks):
+    """Decide a level tie by table position; it stays level while either position is unresolved."""
+    home_rank, away_rank = ranks.get(tie.home), ranks.get(tie.away)
+    if home_rank is None or away_rank is None or home_rank == away_rank:
+        return tie
+    return replace(tie, status=TournamentFinalStatus.DECIDED, decision=TournamentFinalDecision.TABLE_POSITION,
+                   winner=tie.home if home_rank < away_rank else tie.away)
+
+
+def read_semifinal_finalists(
+    session: Session,
+    competition: CompetitionIdentity,
+    season_year: int,
+    as_of: datetime,
+    *,
+    read_at: datetime,
+    knockout_format: KnockoutFormat | None = None,
+    seeding_ranks: Callable[[], Mapping[ParticipantIdentity, int | None]] | None = None,
+) -> TournamentFinalEvidence | None:
+    """Finalists decided by the semifinal ties, for a final not yet in the database.
+
+    ``finalists_known_at`` is when the last semifinal ended, not when its result was stored.
+    ``seeding_ranks`` supplies the table that decides a level tie; it is only read when one exists.
+    """
+    rows = _tournament_matches(session, (competition,), season_year, (CompetitionRound.SEMIFINAL,), as_of)
+    ties = _read_round(rows, competition, season_year, 2, as_of, read_at=read_at,
+                       knockout_format=knockout_format, seeding_ranks=seeding_ranks)
+    if ties is None:
+        return None
+    home, away = sorted((tie.winner for tie in ties), key=lambda club: club.source_participant_id)
+    return TournamentFinalEvidence(
+        competition, season_year, TournamentFinalStatus.FINAL_FUTURE, home=home, away=away,
+        finalists_known_at=max(settled_at(as_utc(row[0].starts_at), row[0].sport) for row in rows),
+    )
+
+
 def read_tournament_eliminations(
     session: Session,
     competition: CompetitionIdentity,
@@ -227,24 +293,15 @@ def read_tournament_eliminations(
     as_of: datetime,
     *,
     read_at: datetime,
+    knockout_format: KnockoutFormat | None = None,
 ) -> dict[str, tuple[ParticipantIdentity, ...]]:
-    """Read complete single-leg rounds in sporting order for tournament berth replacement."""
+    """Read complete rounds in sporting order for tournament berth replacement."""
     rows = _tournament_matches(session, (competition,), season_year, tuple(name for name, _ in rounds), as_of)
     eliminations = {}
     for name, expected in rounds:
-        matches = [row for row in rows if row[0].round == name]
-        if len(matches) != expected:
+        ties = _read_round([row for row in rows if row[0].round == name], competition, season_year, expected,
+                           as_of, read_at=read_at, knockout_format=knockout_format)
+        if ties is None:
             break
-        losers = []
-        for row in matches:
-            item = _read_match_outcome(
-                row, TournamentFinalEvidence(competition, season_year, TournamentFinalStatus.FINAL_ABSENT),
-                as_of, historical_cutoff=True, read_at=read_at,
-            )
-            loser = item.loser
-            if item.status == TournamentFinalStatus.DECIDED and loser is not None:
-                losers.append(loser)
-        if len(set(losers)) != expected:
-            break
-        eliminations[name] = tuple(losers)
+        eliminations[name] = tuple(tie.loser for tie in ties)
     return eliminations

@@ -116,6 +116,7 @@ season_to_process = [
     {"season_name": "Brasileirão Betano 2026", "tournament_id": 325, "season_id": 87678},
     {"season_name": "Eridivisie 2026", "tournament_id": 37, "season_id": 96143},
     {"season_name": "Liga MX Apertura 2026", "tournament_id": 11621, "season_id": 96191},
+    {"season_name": "Liga MX Apertura 2025", "tournament_id": 11621, "season_id": 76500},
     {"season_name": "Liga MX Clausura 2025", "tournament_id": 11620, "season_id": 87699},
     # trophy/cup seasons (not leagues) - these are often used for international competitions
     {"season_name": "FA Cup 2026", "tournament_id": 19, "season_id": 102079},

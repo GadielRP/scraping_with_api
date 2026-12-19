@@ -288,7 +288,7 @@ def test_pre_start_sends_berth_report_only_in_debug(monkeypatch, debug_mode, has
     if debug_mode and has_allocation:
         [(message, chat)] = telegram
         assert chat == "personal-test-chat"
-        assert "PLAZAS PARA 2027" in message and "Home vs Away" in message
+        assert "PLAZAS PARA 2027 · TEMPORADA 2026" in message and "Home vs Away" in message
         assert "<b>CONMEBOL Libertadores</b>\n#1 Home" in message
     else:
         assert telegram == []

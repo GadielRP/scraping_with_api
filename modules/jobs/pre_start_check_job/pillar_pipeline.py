@@ -661,10 +661,10 @@ class EventPillarProcessor:
             if allocation is not None:
                 title = (
                     f"{competition.display_name} | season_id={identity.season_id} | "
-                    f"year={identity.season_year} | {identity.participants_label}"
+                    f"{identity.participants_label}"
                 )
                 send_berth_allocation_debug(
-                    allocation, title, profile=competition.competitive_rules,
+                    allocation, title, season_year=identity.season_year, profile=competition.competitive_rules,
                     current_standings=current_standings,
                 )
             _save_pillar_debug_snapshots(

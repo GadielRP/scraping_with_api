@@ -53,7 +53,16 @@ before_table_slot: posición (1-based) en la secuencia de plazas de tabla que
 reallocate_to_table: si ningún club elegible la gana, pasa al mejor clasificado
     que aún no tenga plaza.
 open_to_outsiders: el campeón ajeno a la tabla (otra división) conserva la plaza.
+multi_league: torneo abierto a clubes de otras ligas (copa continental): un campeón
+    ajeno a la tabla no puede ser candidato, así que la plaza queda sin otorgar
+    sin esperar al cierre de la tabla.
 shared_table: tabla compartida por varios torneos que ordena a los clubes.
+early_resolution_tournaments: torneos cuyas plazas se resuelven al conocerse los
+    finalistas. Solo si el reglamento también da plaza al subcampeón.
+knockout_formats: cómo decide sus eliminatorias cada torneo, por edición.
+    two_leg_rounds: rondas a ida y vuelta; las demás son a partido único.
+    seeding_table: tabla que decide un global empatado antes de la final
+        (Liga MX); sin ella, la serie queda sin resolver.
 
 Campos de CompetitionRules
 --------------------------
@@ -308,6 +317,7 @@ class TournamentFinalDecision(StrEnum):
     PENALTIES = "penalties"
     EXTRA_TIME = "extra_time"
     REGULATION = "regulation"
+    TABLE_POSITION = "table_position"
 
 
 class RelegationIssue(StrEnum):

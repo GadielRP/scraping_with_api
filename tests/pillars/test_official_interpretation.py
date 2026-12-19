@@ -611,6 +611,19 @@ def test_compact_logger_only_renders_enabled_pillars(caplog):
     assert "analysis_ref" not in caplog.text
 
 
+def test_logger_reports_a_target_minute_only_for_odds_pillars(caplog):
+    logger = getLogger("test.checkpoint_summary")
+    with caplog.at_level("INFO", logger=logger.name):
+        for pillar, result in ((1, {"status": "ACTIVE"}), (2, evaluate(2, quotes(book=3)))):
+            caplog.clear()
+            log_pillar_results(
+                logger, evaluation_id="example", event_id=900, evaluation_as_of=datetime.now(timezone.utc),
+                participants="Home vs Away", results={f"pillar_{pillar}": result, "pillar_1_totals": result},
+                enabled_pillars={f"pillar_{n}": n == pillar for n in range(1, 6)},
+            )
+            assert ("target_minute:" in caplog.text) is (pillar == 2)
+
+
 @pytest.mark.parametrize(
     "pillar,block,omitted",
     [(3, "full_time", "scopes"), (4, "side", "series")],

@@ -57,6 +57,9 @@ class TournamentBerthRule:
     ``reallocate_to_table`` hands the berth to the best remaining table club
     when no eligible club wins it. ``open_to_outsiders`` lets a winner outside
     the table (for example from a lower division) keep the berth.
+    ``multi_league`` marks a tournament open to other leagues' clubs: a winner
+    outside the table belongs elsewhere, so the berth is left unawarded without
+    waiting for the table to close.
     """
     destination: QualificationDestination
     competition: CompetitionIdentity
@@ -65,6 +68,7 @@ class TournamentBerthRule:
     reallocate_to_table: bool = False
     before_table_slot: int | None = 1
     open_to_outsiders: bool = False
+    multi_league: bool = False
     sources: tuple[str, ...] = ()
 
 

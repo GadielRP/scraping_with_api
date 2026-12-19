@@ -256,6 +256,14 @@ def test_future_regular_formats_cover_the_catalogue_without_reviving_removed_pha
     assert [nhl.resolve_standings_format(y, "regular_season").games_per_team for y in (2025, 2026, 2028)] == [82, 84, 84]
 
 
+def test_liga_mx_halves_share_the_opening_year_format():
+    # Clausura 2026 and Clausura 2027 are stored as 2025 and 2026.
+    for identity in (competition_ids.LIGA_MX_APERTURA, competition_ids.LIGA_MX_CLAUSURA):
+        for year in (2025, 2026):
+            resolved = get_competition_profile(identity, year).resolve_standings_format(year, "regular_season")
+            assert (resolved.status, resolved.number_of_teams, resolved.games_per_team) == ("CONFIRMED", 18, 17)
+
+
 def test_context_derives_one_name_and_one_provider_identity():
     context = _configured_event("laliga").competition
     assert context.provider_identity == competition_ids.LALIGA

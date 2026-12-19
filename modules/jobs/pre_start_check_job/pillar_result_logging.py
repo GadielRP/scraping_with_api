@@ -91,11 +91,11 @@ def log_pillar_results(
         summary = {
             "status": result.get("status"),
             "signals": diagnostics.get("signals", {}),
-            "target_minute": result.get(
-                "target_minute", result.get("P1_TARGET_MINUTE")
-            ),
-            "EXECUTIVE_SUMMARY": result.get("EXECUTIVE_SUMMARY"),
         }
+        # Pillar 1 reads results and standings, so it has no odds checkpoint to report.
+        if pillar_key != "pillar_1":
+            summary["target_minute"] = result.get("target_minute")
+        summary["EXECUTIVE_SUMMARY"] = result.get("EXECUTIVE_SUMMARY")
         if debug_mode and result.get("INTERPRETATION"):
             summary["INTERPRETATION_DETAIL"] = result["INTERPRETATION"]
         header = (

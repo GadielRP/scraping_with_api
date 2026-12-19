@@ -206,7 +206,7 @@ def main():
         return
     send_telegram_message(
         format_berth_allocation_for_telegram(
-            competition_context.berth_allocation, title,
+            competition_context.berth_allocation, title, season_year=season_year,
             retention_zones=division_retention_table_zones(profile, streak.current_standings),
             relegation_projected=completion_ratio != 1.0,
         ),

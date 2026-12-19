@@ -180,9 +180,9 @@ def format_annual_standings_table_for_telegram(
 
 
 def format_berth_allocation_for_telegram(
-    allocation, title: str, *, retention_zones=(), relegated=(), relegation_projected: bool = False,
+    allocation, title: str, *, season_year: int, retention_zones=(), relegated=(), relegation_projected: bool = False,
 ) -> str:
-    """Which clubs reach which competition, from ``CompetitionContext.berth_allocation``."""
+    """Which clubs of ``season_year`` reach which competition, from ``CompetitionContext.berth_allocation``."""
     by_destination: Dict[str, List[tuple[int | None, str]]] = {}
     by_phase: Dict[str, List[tuple[int | None, str]]] = {}
     for berth in allocation.berths:
@@ -228,8 +228,8 @@ def format_berth_allocation_for_telegram(
         sections.setdefault(label, []).append((position, line))
 
     heading = (
-        f"PLAZAS PARA {allocation.destination_season_year}"
-        if by_destination or not by_phase else "PLAZAS · FASES DE ESTA TEMPORADA"
+        f"PLAZAS PARA {allocation.destination_season_year} · TEMPORADA {season_year}"
+        if by_destination or not by_phase else f"PLAZAS · FASES DE LA TEMPORADA {season_year}"
     )
     message = (
         f"{heading}: <b>{html.escape(title)}</b>\n"
@@ -257,6 +257,7 @@ def send_berth_allocation_debug(
     allocation: BerthAllocation,
     title: str,
     *,
+    season_year: int,
     profile: CompetitionRules | None,
     current_standings: Dict[str, Dict] | None,
 ) -> None:
@@ -272,7 +273,7 @@ def send_berth_allocation_debug(
             completion, _ = select_aggregate_standings_policy(shared, (row.games_played for row in allocation.table))
     completion_label = format_completion_ratio(completion)
     message = format_berth_allocation_for_telegram(
-        allocation, f"{title} | completion={completion_label}",
+        allocation, f"{title} | completion={completion_label}", season_year=season_year,
         retention_zones=division_retention_table_zones(profile, current_standings) if profile is not None else (),
         relegation_projected=current_completion != 1.0,
     )
