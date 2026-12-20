@@ -198,13 +198,6 @@ def _try_extract_gd(game: Dict) -> Optional[float]:
         except (ValueError, TypeError):
             pass
 
-    ns = game.get("net_score")
-    if ns is not None:
-        try:
-            return float(ns)
-        except (ValueError, TypeError):
-            pass
-
     return None
 
 

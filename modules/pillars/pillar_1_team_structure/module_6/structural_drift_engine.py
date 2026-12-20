@@ -81,10 +81,6 @@ def _coerce_float(value: Any) -> Optional[float]:
 
 
 def _extract_goal_diff(result: Dict[str, Any]) -> Optional[float]:
-    net_score = _coerce_float(result.get("net_score"))
-    if net_score is not None:
-        return net_score
-
     score = extract_score_for_against(result)
     if score is None:
         return None
@@ -116,7 +112,6 @@ def _ordered_goal_diffs(
     goal_diffs: List[float] = []
     for idx, result in enumerate(ordered_results):
         ts = result.get("startTimestamp")
-        net_score = result.get("net_score")
         score = extract_score_for_against(result)
         goal_diff = _extract_goal_diff(result)
         
@@ -128,15 +123,14 @@ def _ordered_goal_diffs(
                 except Exception:
                     pass
             ts_str = str(ts) if ts is not None else "N/A"
-            net_str = str(net_score) if net_score is not None else "N/A"
             score_str = f"{score[0]} - {score[1]}" if score is not None else "N/A"
             gd_str = str(goal_diff) if goal_diff is not None else "N/A"
             opp_name = result.get("opponent_name") or result.get("opponent_team_name") or result.get("opponentName") or result.get("opponent") or "Rival Desconocido"
             if isinstance(opp_name, dict):
                 opp_name = opp_name.get("name") or opp_name.get("display_name") or opp_name.get("shortName") or opp_name.get("short_name") or "Rival Desconocido"
             opp_name = str(opp_name).strip()
-            _debug_line("    [%s] Encuentro %d: fecha=%s, timestamp=%s, rival=%s, net_score=%s, score_for_against=%s -> goal_difference=%s",
-                        team_label, idx + 1, date_str, ts_str, opp_name, net_str, score_str, gd_str)
+            _debug_line("    [%s] Encuentro %d: fecha=%s, timestamp=%s, rival=%s, score_for_against=%s -> goal_difference=%s",
+                        team_label, idx + 1, date_str, ts_str, opp_name, score_str, gd_str)
 
         if goal_diff is not None:
             goal_diffs.append(goal_diff)

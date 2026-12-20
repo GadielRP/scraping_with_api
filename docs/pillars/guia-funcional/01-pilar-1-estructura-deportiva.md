@@ -50,7 +50,7 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `team_score`, `opponent_score` | Anotación del equipo estudiado y de su rival en un partido. |
 | `score_for`, `goals_for`, `gf` | Nombres alternativos de anotación a favor que determinados módulos aceptan. |
 | `score_against`, `goals_against`, `ga` | Anotación recibida; el nombre concreto depende del registro y del módulo. |
-| `goal_diff`, `diff`, `net_score` | Diferencia entre anotación a favor y en contra. Positiva significa que el equipo terminó por encima del rival. |
+| `goal_diff`, `diff` | Diferencia entre anotación a favor y en contra. Positiva significa que el equipo terminó por encima del rival. |
 | `game_total` | Suma de la anotación de ambos participantes. |
 | `team_result_code`, `team_result` | Resultado desde la perspectiva del equipo: victoria, empate o derrota. Los módulos traducen los códigos que admiten a una lectura común. |
 | `opponent_name`, `opponent_ranking` | Identidad y posición del rival en la tabla de toda la liga, aunque la competición se ordene por conferencias, divisiones o zonas. Un puesto 1 es mejor que un puesto 20. |
@@ -139,7 +139,7 @@ Para cada equipo construye un registro con `wins` —victorias—, `games_played
 
 La reconstrucción cuenta las entradas como partidos, cuenta como victoria el código `"1"` y suma las diferencias numéricas disponibles. Su procedencia queda identificada; no se presenta como una clasificación oficial completa.
 
-Los márgenes de cada partido se buscan en `goal_diff`, luego `diff`, después se calculan con los marcadores a favor y en contra y, como alternativa, se toma `net_score`. Solo los valores válidos forman la serie de márgenes.
+Los márgenes de cada partido se buscan en `goal_diff`, luego `diff`, después se calculan con los marcadores a favor y en contra. Solo los valores válidos forman la serie de márgenes.
 
 ### 4.2. Ventaja de resultados: peso 0.35
 
@@ -690,7 +690,7 @@ M6 pregunta: **¿cómo ha cambiado el margen deportivo del equipo a lo largo de 
 
 ### 9.1. Historia y cinco bloques
 
-Obtiene márgenes de `net_score` o de anotación a favor menos recibida. Ordena de antiguo a reciente cuando dispone de fechas; como alternativa, invierte la lista recibida, que normalmente viene de reciente a antiguo.
+Obtiene márgenes de anotación a favor menos recibida. Ordena de antiguo a reciente cuando dispone de fechas; como alternativa, invierte la lista recibida, que normalmente viene de reciente a antiguo.
 
 Divide cada historia en cinco bloques consecutivos, sin superponerlos. Con `n` datos, las fronteras son los enteros redondeados de `i × n / 5`, para i de 0 a 5. En empates exactos el redondeo utiliza el entero par. Cada bloque produce una media de margen: el vector tiene cinco valores del tramo más antiguo al más reciente.
 
