@@ -21,10 +21,6 @@ class ParticipantContext:
     source_participant_id: Optional[int]
     name: str
     slug: Optional[str]
-    short_name: Optional[str]
-    code_name: Optional[str] = None
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
 
 
 @dataclass
@@ -111,9 +107,6 @@ class EventContext:
     streak_analysis: Optional[Any] = None
     dual_report: Optional[Any] = None
     success: bool = True
-    alert_sent: bool = False
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
 
     def to_identity(self) -> EventIdentity:
         return EventIdentity(
@@ -148,10 +141,6 @@ def _build_participant_context(participant, name: str) -> ParticipantContext:
         source_participant_id=participant.source_participant_id,
         name=name,
         slug=participant.slug,
-        short_name=participant.short_name,
-        code_name=participant.code_name,
-        created_at=participant.created_at,
-        updated_at=participant.updated_at,
     )
 
 
@@ -213,9 +202,6 @@ def build_event_context(
         participants_label=f"{home_name} vs {away_name}",
         observations=observations or [],
         success=success,
-        alert_sent=bool(getattr(event_obj, "alert_sent", False)),
-        created_at=getattr(event_obj, "created_at", None),
-        updated_at=getattr(event_obj, "updated_at", None),
     )
 
 

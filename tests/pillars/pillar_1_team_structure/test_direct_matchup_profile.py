@@ -18,7 +18,6 @@ def _build_event_context():
         source_participant_id=101,
         name="Celta Vigo",
         slug="celta-vigo",
-        short_name="CEL",
     )
     away = ParticipantContext(
         participant_id=2,
@@ -26,7 +25,6 @@ def _build_event_context():
         source_participant_id=202,
         name="Levante UD",
         slug="levante-ud",
-        short_name="LEV",
     )
     competition = CompetitionContext(
         competition_id=11,

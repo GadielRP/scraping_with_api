@@ -56,15 +56,14 @@ La forma de cada equipo puede contener todos los partidos disponibles de una tem
 | `opponent_name`, `opponent_ranking` | Identidad y posición del rival en la tabla de toda la liga, aunque la competición se ordene por conferencias, divisiones o zonas. Un puesto 1 es mejor que un puesto 20. |
 | `event_id`, `startTimestamp` | Identidad y fecha del partido histórico. Permiten reconocerlo y ordenar la historia. |
 | `competition_context.current_standings` | Clasificación conjunta al inicio del encuentro, consultable por nombre de equipo. Es la única copia: la fila de cada participante se lee de aquí. |
-| `standing`, `opponent_standing` dentro de un partido | Clasificaciones asociadas al equipo y a su rival en ese registro. |
+| `team_standing`, `opponent_standing` dentro de un partido | Clasificación del equipo y de su rival justo antes de ese encuentro. Solo guardan lo que leen los módulos y la alerta: puesto, puntos, partidos, balance, goles y posición en toda la liga. |
 | `wins`, `games_played`, `goal_diff` en clasificación | Victorias, partidos disputados y diferencia de anotación acumulada. No confundir esta diferencia de temporada con la de un solo encuentro. |
 | `points`, `rank` o `position` | Puntos de clasificación y puesto. Los puntos de tabla son distintos de los puntos o goles del marcador. |
 | `h2h_matchup_matches` | Partidos previos entre los dos participantes actuales. |
 | `home_score`, `away_score` en H2H | Marcadores ya orientados al local y visitante del próximo encuentro. |
 | `hist_home`, `hist_away`, `hist_home_score`, `hist_away_score` | Identidades y marcadores según la localía que existió en el encuentro histórico. |
 | `competition_context.current_standings_cutoff` | Fecha de corte de la clasificación: solo cuentan los resultados disponibles antes. |
-| `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Sirven como referencia de anotación. |
-| `league_totals_context.teams` | Historias por equipo de la liga, con resultados y series de totales. Sirven para referencias de tendencia y variabilidad. |
+| `league_totals_context.matches` | Partidos de la liga con sus marcadores y totales. Es la única copia: de aquí salen la referencia de anotación y la historia de cada equipo que usan tendencia y variabilidad. |
 | `current_season_format.number_of_teams` | Tamaño de la edición del evento. M1 y M4 lo utilizan de formas distintas; M7 lo informa como formato del candidato. |
 | `current_season_format.games_per_team` | Partidos esperados por equipo en la temporada regular de la edición del evento. M5 lo usa como duración y es obligatorio para construir las ventanas de P1 Totales. |
 
@@ -993,7 +992,7 @@ Si algún tamaño objetivo queda en cero, o una ventana no puede usar ningún pa
 
 ### 12.3. Referencias y percentiles de liga
 
-El motor utiliza `league_totals_context`, preparado con resultados de liga. Sus listas de partidos permiten obtener totales; sus historias por equipo permiten obtener tendencia y dispersión.
+El motor utiliza `league_totals_context`, preparado con resultados de liga. Su lista de partidos permite obtener los totales y, agrupada por equipo, la tendencia y la dispersión.
 
 Para sus percentiles continuos ordena los valores y calcula la posición **(cantidad − 1) × proporción**, contando desde cero. Si la posición está entre dos elementos, interpola. Con valores 0, 2, 4 y 8, el P75 está en posición 2.25 y vale 4 + 0.25 × (8 − 4) = 5.
 

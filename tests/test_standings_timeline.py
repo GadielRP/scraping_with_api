@@ -375,7 +375,6 @@ def test_get_team_form_from_db_uses_constant_league_fetches(monkeypatch):
         expected_opp = (standings.get(result["opponent_name"]) or {}).get("rank")
         assert result["own_ranking"] == expected_own
         assert result["opponent_ranking"] == expected_opp
-        assert result["team_standing"]["standings_method"] == "CBA"
         assert result["standings_as_of_timestamp"] == cutoff
 
 
@@ -428,7 +427,6 @@ def test_unresolved_historical_rank_stays_missing_and_aborts_m7(caplog):
             "ranking_status": "UNRESOLVED",
             "ranking_reason": "MISSING_DISCIPLINARY_RECORD",
         }}},
-        "LALIGA",
     )
     assert result["opponent_ranking"] is None
     assert result["opponent_standing"]["ranking_reason"] == "MISSING_DISCIPLINARY_RECORD"
@@ -523,7 +521,7 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
     cutoff = row.starts_at.timestamp()
     mlb = StandingsFormatResolution(2026, "regular_season", "CONFIRMED", 30, 162)
     game = HistoricalFormService._build_form_result(
-        row, "Cleveland", {cutoff: {"Cleveland": {}, "Kansas City": {"league_position": 14}}}, "MLB",
+        row, "Cleveland", {cutoff: {"Cleveland": {}, "Kansas City": {"league_position": 14}}},
         SeasonProgress(0.099, None, mlb),
     )
     assert game["historical_standings_format"]["number_of_teams"] == 30
@@ -536,7 +534,7 @@ def test_m7_filters_historical_games_at_the_configured_league_progress(monkeypat
 
     # Both participants can be absent even though a league snapshot is available.
     without_participants = HistoricalFormService._build_form_result(
-        row, "Cleveland", {cutoff: {"Detroit": {}}}, "MLB", SeasonProgress(0.004, None, mlb),
+        row, "Cleveland", {cutoff: {"Detroit": {}}}, SeasonProgress(0.004, None, mlb),
     )
     assert without_participants["opponent_ranking"] is None
     valid, (skipped,) = m7._build_team_context_series([without_participants], "Cleveland")
@@ -643,7 +641,7 @@ def test_m7_skips_confirmed_global_tie_and_returns_insufficient_data_with_short_
         row, "Cleveland", {cutoff: {"Kansas City": {
             "rank": 4, "ranking_status": "SHARED_POSITION", "league_position": None,
             "league_ranking_status": "UNRESOLVED", "league_ranking_reason": reason,
-        }}}, "MLB",
+        }}},
     )
     analysis = SimpleNamespace(home_team_results=[game], away_team_results=[])
     identity = SimpleNamespace(event_id=314805, participants_label="Cleveland vs. Detroit",

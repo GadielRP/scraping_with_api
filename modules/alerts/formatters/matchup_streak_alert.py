@@ -162,6 +162,59 @@ def _format_compact_standing(
     return " ".join(parts)
 
 
+def _format_form_batches(
+    team_name: str, batches: List[Dict], results: List[Dict], is_tennis: bool, final_real_ranking: int,
+) -> str:
+    """Render a team's form: the totals of every 5 games followed by those games."""
+    if not batches:
+        return f"<b>{team_name}</b>: No recent form data\n"
+
+    final_ranking_str = f" (~{final_real_ranking})" if final_real_ranking > 0 else ""
+    text = f"<b>{team_name}{final_ranking_str}</b>:\n"
+    for i, batch in enumerate(batches):
+        game_count = (i + 1) * 5
+        text += f"{game_count}: {batch['batch_wins']}W-{batch['batch_losses']}L-{batch['batch_draws']}D"
+        if batch["batch_net_points"] > 0:
+            text += f"(+{batch['batch_net_points']})"
+        elif batch["batch_net_points"] < 0:
+            text += f"({batch['batch_net_points']})"
+        else:
+            text += " (0)"
+
+        home_net = batch.get("batch_home_net_points", 0)
+        away_net = batch.get("batch_away_net_points", 0)
+        home_net_str = f"+{home_net}" if home_net >= 0 else str(home_net)
+        away_net_str = f"+{away_net}" if away_net >= 0 else str(away_net)
+        text += f" [H:{home_net_str}, A:{away_net_str}]"
+        if is_tennis and batch.get("batch_real_ranking", 0) > 0:
+            text += f" [~{batch['batch_real_ranking']}]"
+        text += "\n"
+
+        for game in results[game_count - 5:game_count]:
+            game_date = _format_game_date(game.get("startTimestamp", 0))
+            date_prefix = f"{game_date} " if game_date else ""
+            opponent = game["opponent_name"]
+            if len(opponent) > 15:
+                opponent = opponent[:12] + "..."
+            score = f"({game['team_score']}-{game['opponent_score']})"
+            team_standing = _format_compact_standing(game["team_standing"])
+            opponent_standing = _format_compact_standing(game["opponent_standing"])
+            team_prefix = f"[{team_standing}] " if team_standing else ""
+            opponent_suffix = f" [{opponent_standing}]" if opponent_standing else ""
+            if is_tennis:
+                text += f"{date_prefix}{team_prefix}{game['team_result']} vs {opponent}{opponent_suffix} {score}\n"
+            else:
+                role_indicator = "🏠" if game["team_role"] == "home" else "✈️"
+                text += (
+                    f"{date_prefix}{role_indicator}{team_prefix}{game['team_result']} vs "
+                    f"{opponent} {score}{opponent_suffix}\n"
+                )
+
+        if i < len(batches) - 1:
+            text += "\n"
+    return text
+
+
 def create_matchup_streak_message(streak, event_context=None) -> str:
     """Create Matchup streak alert message for Telegram."""
     streak = _CanonicalStreakView(streak, event_context)
@@ -246,7 +299,7 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
                 position = standing.get("rank", standing.get("position"))
                 matches = standing.get("gp", standing.get("games_played", standing.get("matches")))
                 wins = standing.get("wins")
-                h2h_matchup_draws = standing.get("h2h_matchup_draws")
+                draws = standing.get("draws")
                 losses = standing.get("losses")
                 points = standing.get("points")
                 goal_diff = standing.get("diff", standing.get("goal_diff"))
@@ -258,8 +311,8 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
                 record_parts = []
                 if wins is not None:
                     record_parts.append(f"{wins}W")
-                if h2h_matchup_draws is not None:
-                    record_parts.append(f"{h2h_matchup_draws}D")
+                if draws:
+                    record_parts.append(f"{draws}D")
                 if losses is not None:
                     record_parts.append(f"{losses}L")
                 if record_parts:
@@ -397,295 +450,33 @@ def create_matchup_streak_message(streak, event_context=None) -> str:
             if hasattr(streak, "home_team_batches") and hasattr(streak, "away_team_batches"):
                 message += "📈 Historical Form:\n"
 
-                def _append_batches(team_name: str, batches: List[Dict], is_tennis: bool, final_real_ranking: int) -> None:
-                    nonlocal message
-                    if not batches:
-                        message += f"<b>{team_name}</b>: No recent form data\n"
-                        return
-
-                    final_ranking_str = f" (~{final_real_ranking})" if final_real_ranking > 0 else ""
-                    message += f"<b>{team_name}{final_ranking_str}</b>:\n"
-
-                    cumulative_home_net = 0
-                    cumulative_away_net = 0
-                    for i, batch in enumerate(batches):
-                        game_count = (i + 1) * 5
-                        batch_summary = (
-                            f"{game_count}: {batch['batch_wins']}W-{batch['batch_losses']}L-"
-                            f"{batch['batch_draws']}D"
-                        )
-                        if batch["batch_net_points"] > 0:
-                            batch_summary += f"(+{batch['batch_net_points']})"
-                        elif batch["batch_net_points"] < 0:
-                            batch_summary += f"({batch['batch_net_points']})"
-                        else:
-                            batch_summary += " (0)"
-
-                        home_net = batch.get("batch_home_net_points", 0)
-                        away_net = batch.get("batch_away_net_points", 0)
-                        home_net_str = f"+{home_net}" if home_net >= 0 else str(home_net)
-                        away_net_str = f"+{away_net}" if away_net >= 0 else str(away_net)
-                        batch_summary += f" [H:{home_net_str}, A:{away_net_str}]"
-
-                        if is_tennis:
-                            real_ranking = batch.get("batch_real_ranking", 0)
-                            if real_ranking > 0:
-                                batch_summary += f" [~{real_ranking}]"
-
-                        message += f"{batch_summary}\n"
-
-                        for game in batch["games"]:
-                            game_date = _format_game_date(game.get("startTimestamp", 0))
-                            date_prefix = f"{game_date} " if game_date else ""
-
-                            game_net_score = game.get("net_score", 0)
-                            game_role = game["team_role"]
-                            if game_role == "home":
-                                cumulative_home_net += game_net_score
-                            else:
-                                cumulative_away_net += game_net_score
-
-                            team_standing_display = _format_compact_standing(game["team_standing"])
-                            opponent_standing_display = _format_compact_standing(game["opponent_standing"])
-
-                            if is_tennis:
-                                team_prefix = f"[{team_standing_display}] " if team_standing_display else ""
-                                opponent_suffix = f" [{opponent_standing_display}]" if opponent_standing_display else ""
-                                message += (
-                                    f"{date_prefix}{team_prefix}{game['result']} vs "
-                                    f"{game['opponent']}{opponent_suffix} "
-                                    f"({game['team_score']}-{game['opponent_score']})\n"
-                                )
-                            else:
-                                role_indicator = "🏠" if game_role == "home" else "✈️"
-                                team_standings_str = f"[{team_standing_display}] " if team_standing_display else ""
-                                opponent_standings_str = f" [{opponent_standing_display}]" if opponent_standing_display else ""
-
-                                message += (
-                                    f"{date_prefix}{role_indicator}{team_standings_str}{game['result']} vs "
-                                    f"{game['opponent']} ({game['team_score']}-{game['opponent_score']})"
-                                    f"{opponent_standings_str}\n"
-                                )
-
-                        if i < len(batches) - 1:
-                            message += "\n"
-
                 if streak.sport in ["Tennis", "Tennis Doubles"]:
-                    _append_batches(
+                    message += _format_form_batches(
                         streak.home_team_name,
                         streak.home_team_batches,
-                        True,
-                        streak.home_team_final_real_ranking,
-                    )
-        message += f"Total Matches: {streak.h2h_matchup_matches_analyzed}\n"
-
-        if hasattr(streak, "h2h_matchup_matches") and streak.h2h_matchup_matches:
-            if streak.h2h_matchup_home_wins > 0:
-                home_team_home_net = 0
-                home_team_away_net = 0
-                for m in streak.h2h_matchup_matches:
-                    if m.get("winner") == "1":
-                        hist_home = m.get("hist_home")
-                        if streak.sport in ["Tennis", "Tennis Doubles"] and "hist_home_period1" in m:
-                            hs = _calculate_h2h_tennis_total_points(m, is_home=True)
-                            as_ = _calculate_h2h_tennis_total_points(m, is_home=False)
-                        else:
-                            hs = m.get("hist_home_score", 0)
-                            as_ = m.get("hist_away_score", 0)
-
-                        if hist_home == streak.home_team_name:
-                            home_team_home_net += hs - as_
-                        else:
-                            home_team_away_net += as_ - hs
-
-                home_net_str = f"+{home_team_home_net}" if home_team_home_net >= 0 else str(home_team_home_net)
-                away_net_str = f"+{home_team_away_net}" if home_team_away_net >= 0 else str(home_team_away_net)
-                message += (
-                    f"\n{streak.home_team_name}: {streak.h2h_matchup_home_wins} wins "
-                    f"({streak.h2h_matchup_home_win_rate}%) [H:{home_net_str}, A:{away_net_str}]\n"
-                )
-                for match in streak.h2h_matchup_matches:
-                    if match.get("winner") == "1":
-                        hist_home = match.get("hist_home", "Unknown")
-                        hist_away = match.get("hist_away", "Unknown")
-                        hist_home_score = match.get("hist_home_score", 0)
-                        hist_away_score = match.get("hist_away_score", 0)
-                        hist_home_penalties = match.get("hist_home_penalties", 0)
-                        hist_away_penalties = match.get("hist_away_penalties", 0)
-                        match_timestamp = match.get("startTimestamp", 0)
-                        match_date = _format_game_date(match_timestamp)
-                        date_prefix = f"{match_date} " if match_date else ""
-                        if hist_home_penalties or hist_away_penalties:
-                            message += (
-                                f"{date_prefix}{hist_home} {hist_home_score}-{hist_away_score} "
-                                f"{hist_away} (P:{hist_home_penalties}-{hist_away_penalties})\n"
-                            )
-                        else:
-                            message += f"{date_prefix}{hist_home} {hist_home_score}-{hist_away_score} {hist_away}\n"
-
-            if streak.h2h_matchup_away_wins > 0:
-                away_team_home_net = 0
-                away_team_away_net = 0
-                for m in streak.h2h_matchup_matches:
-                    if m.get("winner") == "2":
-                        hist_home = m.get("hist_home")
-                        if streak.sport in ["Tennis", "Tennis Doubles"] and "hist_home_period1" in m:
-                            hs = _calculate_h2h_tennis_total_points(m, is_home=True)
-                            as_ = _calculate_h2h_tennis_total_points(m, is_home=False)
-                        else:
-                            hs = m.get("hist_home_score", 0)
-                            as_ = m.get("hist_away_score", 0)
-
-                        if hist_home == streak.away_team_name:
-                            away_team_home_net += hs - as_
-                        else:
-                            away_team_away_net += as_ - hs
-
-                home_net_str = f"+{away_team_home_net}" if away_team_home_net >= 0 else str(away_team_home_net)
-                away_net_str = f"+{away_team_away_net}" if away_team_away_net >= 0 else str(away_team_away_net)
-                message += (
-                    f"\n{streak.away_team_name}: {streak.h2h_matchup_away_wins} wins "
-                    f"({streak.h2h_matchup_away_win_rate}%) [H:{home_net_str}, A:{away_net_str}]\n"
-                )
-                for match in streak.h2h_matchup_matches:
-                    if match.get("winner") == "2":
-                        hist_home = match.get("hist_home", "Unknown")
-                        hist_away = match.get("hist_away", "Unknown")
-                        hist_home_score = match.get("hist_home_score", 0)
-                        hist_away_score = match.get("hist_away_score", 0)
-                        match_timestamp = match.get("startTimestamp", 0)
-                        match_date = _format_game_date(match_timestamp)
-                        date_prefix = f"{match_date} " if match_date else ""
-                        message += f"{date_prefix}{hist_home} {hist_home_score}-{hist_away_score} {hist_away}\n"
-
-            if streak.h2h_matchup_draws > 0:
-                message += f"\nDraws: {streak.h2h_matchup_draws} ({streak.h2h_matchup_draw_rate}%)\n"
-                for match in streak.h2h_matchup_matches:
-                    if match.get("winner") == "X":
-                        hist_home = match.get("hist_home", "Unknown")
-                        hist_away = match.get("hist_away", "Unknown")
-                        hist_home_score = match.get("hist_home_score", 0)
-                        hist_away_score = match.get("hist_away_score", 0)
-                        match_timestamp = match.get("startTimestamp", 0)
-                        match_date = _format_game_date(match_timestamp)
-                        date_prefix = f"{match_date} " if match_date else ""
-                        message += f"{date_prefix}{hist_home} {hist_home_score}-{hist_away_score} {hist_away}\n"
-        else:
-            message += f"{streak.home_team_name}: {streak.h2h_matchup_home_wins} wins ({streak.h2h_matchup_home_win_rate}%)\n"
-            message += f"{streak.away_team_name}: {streak.h2h_matchup_away_wins} wins ({streak.h2h_matchup_away_win_rate}%)\n"
-            if streak.h2h_matchup_draws > 0:
-                message += f"Draws: {streak.h2h_matchup_draws} ({streak.h2h_matchup_draw_rate}%)\n"
-
-        message += "\n"
-
-        if hasattr(streak, "home_team_wins") and hasattr(streak, "away_team_wins"):
-            message += "📊 Season Form:\n"
-            message += (
-                f"{streak.home_team_name}: {streak.home_team_wins}W-"
-                f"{streak.home_team_losses}L-{streak.home_team_draws}D ({home_total_games} games)\n"
-            )
-            message += (
-                f"{streak.away_team_name}: {streak.away_team_wins}W-"
-                f"{streak.away_team_losses}L-{streak.away_team_draws}D ({away_total_games} games)\n\n"
-            )
-
-            if hasattr(streak, "home_team_batches") and hasattr(streak, "away_team_batches"):
-                message += "📈 Historical Form:\n"
-
-                def _append_batches(team_name: str, batches: List[Dict], is_tennis: bool, final_real_ranking: int) -> None:
-                    nonlocal message
-                    if not batches:
-                        message += f"<b>{team_name}</b>: No recent form data\n"
-                        return
-
-                    final_ranking_str = f" (~{final_real_ranking})" if final_real_ranking > 0 else ""
-                    message += f"<b>{team_name}{final_ranking_str}</b>:\n"
-
-                    cumulative_home_net = 0
-                    cumulative_away_net = 0
-                    for i, batch in enumerate(batches):
-                        game_count = (i + 1) * 5
-                        batch_summary = (
-                            f"{game_count}: {batch['batch_wins']}W-{batch['batch_losses']}L-"
-                            f"{batch['batch_draws']}D"
-                        )
-                        if batch["batch_net_points"] > 0:
-                            batch_summary += f"(+{batch['batch_net_points']})"
-                        elif batch["batch_net_points"] < 0:
-                            batch_summary += f"({batch['batch_net_points']})"
-                        else:
-                            batch_summary += " (0)"
-
-                        home_net = batch.get("batch_home_net_points", 0)
-                        away_net = batch.get("batch_away_net_points", 0)
-                        home_net_str = f"+{home_net}" if home_net >= 0 else str(home_net)
-                        away_net_str = f"+{away_net}" if away_net >= 0 else str(away_net)
-                        batch_summary += f" [H:{home_net_str}, A:{away_net_str}]"
-
-                        if is_tennis:
-                            real_ranking = batch.get("batch_real_ranking", 0)
-                            if real_ranking > 0:
-                                batch_summary += f" [~{real_ranking}]"
-
-                        message += f"{batch_summary}\n"
-
-                        for game in batch["games"]:
-                            game_date = _format_game_date(game.get("startTimestamp", 0))
-                            date_prefix = f"{game_date} " if game_date else ""
-
-                            game_net_score = game.get("net_score", 0)
-                            game_role = game["team_role"]
-                            if game_role == "home":
-                                cumulative_home_net += game_net_score
-                            else:
-                                cumulative_away_net += game_net_score
-
-                            team_standing_display = _format_compact_standing(game["team_standing"])
-                            opponent_standing_display = _format_compact_standing(game["opponent_standing"])
-
-                            if is_tennis:
-                                team_prefix = f"[{team_standing_display}] " if team_standing_display else ""
-                                opponent_suffix = f" [{opponent_standing_display}]" if opponent_standing_display else ""
-                                message += (
-                                    f"{date_prefix}{team_prefix}{game['result']} vs "
-                                    f"{game['opponent']}{opponent_suffix} "
-                                    f"({game['team_score']}-{game['opponent_score']})\n"
-                                )
-                            else:
-                                role_indicator = "🏠" if game_role == "home" else "✈️"
-                                team_standings_str = f"[{team_standing_display}] " if team_standing_display else ""
-                                opponent_standings_str = f" [{opponent_standing_display}]" if opponent_standing_display else ""
-
-                                message += (
-                                    f"{date_prefix}{role_indicator}{team_standings_str}{game['result']} vs "
-                                    f"{game['opponent']} ({game['team_score']}-{game['opponent_score']})"
-                                    f"{opponent_standings_str}\n"
-                                )
-
-                        if i < len(batches) - 1:
-                            message += "\n"
-
-                if streak.sport in ["Tennis", "Tennis Doubles"]:
-                    _append_batches(
-                        streak.home_team_name,
-                        streak.home_team_batches,
+                        streak.home_team_results,
                         True,
                         streak.home_team_final_real_ranking,
                     )
                 else:
-                    _append_batches(streak.home_team_name, streak.home_team_batches, False, 0)
+                    message += _format_form_batches(
+                        streak.home_team_name, streak.home_team_batches, streak.home_team_results, False, 0,
+                    )
 
                 message += "\n"
 
                 if streak.sport in ["Tennis", "Tennis Doubles"]:
-                    _append_batches(
+                    message += _format_form_batches(
                         streak.away_team_name,
                         streak.away_team_batches,
+                        streak.away_team_results,
                         True,
                         streak.away_team_final_real_ranking,
                     )
                 else:
-                    _append_batches(streak.away_team_name, streak.away_team_batches, False, 0)
+                    message += _format_form_batches(
+                        streak.away_team_name, streak.away_team_batches, streak.away_team_results, False, 0,
+                    )
 
                 message += "\n"
 

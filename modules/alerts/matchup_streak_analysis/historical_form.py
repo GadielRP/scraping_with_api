@@ -175,7 +175,7 @@ def _extract_ranking_from_team(team_data: Dict) -> int:
 
 def process_team_results_into_batches(team_results: List[Dict], team_name: str) -> List[Dict]:
     """
-    Process team results into batches of 5 matches with individual game results and batch totals.
+    Total team results in batches of 5 matches; the games stay in ``team_results``.
 
     For tennis, uses period points instead of sets for net differential calculation.
 
@@ -186,7 +186,6 @@ def process_team_results_into_batches(team_results: List[Dict], team_name: str) 
     Returns:
         List of batch dictionaries, each containing:
         - batch_number: Sequential batch number (1, 2, 3, etc.)
-        - games: List of individual game results in this batch
         - batch_wins: Number of wins in this batch
         - batch_losses: Number of losses in this batch
         - batch_draws: Number of draws in this batch
@@ -261,75 +260,8 @@ def process_team_results_into_batches(team_results: List[Dict], team_name: str) 
         # Calculate average real ranking for this batch
         batch_real_ranking = round(int(sum(single_rankings)) / len(single_rankings)) if single_rankings else 0
 
-        # Format individual games for display
-        formatted_games = []
-        for game in batch_games:
-            result_code = game["team_result_code"]
-
-            # Convert winner to display format
-            if result_code == '1':
-                result_symbol = 'W'
-            elif result_code == '2':
-                result_symbol = 'L'
-            else:  # 'X'
-                result_symbol = 'D'
-
-            # Format opponent name (truncate if too long)
-            opponent = game["opponent_name"]
-            if len(opponent) > 15:
-                opponent = opponent[:12] + "..."
-
-            # Get role for this game
-            team_role = game["team_role"]
-            team_score = game["team_score"]
-            opponent_score = game["opponent_score"]
-            team_standing = game["team_standing"] if isinstance(game["team_standing"], dict) else {}
-            opponent_standing = game["opponent_standing"] if isinstance(game["opponent_standing"], dict) else {}
-
-            own_ranking = game["own_ranking"]
-            opponent_ranking = game["opponent_ranking"]
-
-            # Calculate score_for and score_against based on sport
-            if is_tennis:
-                # For tennis, use total points from all periods
-                score_for = _calculate_tennis_total_points(game, is_team=True)
-                score_against = _calculate_tennis_total_points(game, is_team=False)
-            else:
-                # For other sports, use regular scores
-                score_for = team_score
-                score_against = opponent_score
-
-            # Calculate single ranking for this game
-            single_ranking = _calculate_single_ranking(
-                result_code,
-                own_ranking,
-                opponent_ranking
-            )
-
-            formatted_games.append({
-                'result': result_symbol,
-                'team_result_code': result_code,
-                'team_result': result_symbol,
-                'opponent': opponent,
-                'team_name': game['team_name'],
-                'opponent_name': game['opponent_name'],
-                'score_for': score_for,
-                'score_against': score_against,
-                'net_score': score_for - score_against,
-                'startTimestamp': game['startTimestamp'],  # Include timestamp for date display
-                'team_role': team_role,
-                'opponent_ranking': opponent_ranking,
-                'own_ranking': own_ranking,
-                'team_score': team_score,
-                'opponent_score': opponent_score,
-                'team_standing': team_standing,
-                'opponent_standing': opponent_standing,
-                'single_ranking': single_ranking,  # Single ranking for this game
-            })
-
         batches.append({
             'batch_number': batch_number,
-            'games': formatted_games,
             'batch_wins': batch_wins,
             'batch_losses': batch_losses,
             'batch_draws': batch_draws,

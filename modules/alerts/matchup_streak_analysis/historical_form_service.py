@@ -36,26 +36,16 @@ logger = logging.getLogger(__name__)
 _MAX_RECENT_GLOBAL_DEBUG_TABLES = 256
 
 
-def _normalize_standing_snapshot(raw_standing: Dict, standings_method: str = None) -> Dict:
-    """Return a normalized standings snapshot with canonical fields."""
-    standing = dict(raw_standing or {})
+# What the modules and the alert read of a club's row before a past game. The rest of the row is
+# league-wide or repeats another column, and a long season stores it hundreds of times.
+_GAME_STANDING_FIELDS = (
+    "rank", "gp", "points", "wins", "draws", "losses", "goal_diff", "goals_for", "goals_against",
+    "ranking_reason", "league_position", "league_ranking_status", "league_ranking_reason",
+)
 
-    rank = standing.get("rank", standing.get("position"))
-    gp = standing.get("gp", standing.get("games_played"))
-    diff = standing.get("diff", standing.get("goal_diff"))
 
-    standing["rank"] = rank
-    standing["gp"] = gp
-    standing["diff"] = diff
-    standing["points"] = standing.get("points")
-    standing["wins"] = standing.get("wins")
-    standing["draws"] = standing.get("draws")
-    standing["losses"] = standing.get("losses")
-    standing["pct"] = standing.get("pct")
-    standing["goals_for"] = standing.get("goals_for")
-    standing["goals_against"] = standing.get("goals_against")
-    standing["standings_method"] = standing.get("standings_method") or standings_method
-    return standing
+def _game_standing(row: Dict | None) -> Dict:
+    return {name: row[name] for name in _GAME_STANDING_FIELDS if name in row} if row else {}
 
 
 class HistoricalFormService:
@@ -175,7 +165,6 @@ class HistoricalFormService:
         row,
         team_name: str,
         standings_by_cutoff: Dict[float, Dict[str, Dict]],
-        standings_method: str,
         progress: SeasonProgress | None = None,
     ) -> Dict:
         """Transform one DB row into the canonical form-result dict."""
@@ -202,14 +191,8 @@ class HistoricalFormService:
 
         game_timestamp = row.starts_at.timestamp()
         standings = standings_by_cutoff.get(game_timestamp) or {}
-        team_standing = _normalize_standing_snapshot(
-            standings.get(team_name, {}),
-            standings_method,
-        )
-        opponent_standing = _normalize_standing_snapshot(
-            standings.get(opponent_name, {}),
-            standings_method,
-        )
+        team_standing = _game_standing(standings.get(team_name))
+        opponent_standing = _game_standing(standings.get(opponent_name))
 
         team_result = "W" if team_result_code == "1" else "L" if team_result_code == "2" else "D"
 
@@ -375,7 +358,7 @@ class HistoricalFormService:
             for row in applicable_rows:
                 kickoff = row.starts_at.timestamp()
                 result = self._build_form_result(
-                    row, team_name, standings_by_cutoff, standings_method, progress_by_cutoff.get(kickoff),
+                    row, team_name, standings_by_cutoff, progress_by_cutoff.get(kickoff),
                 )
                 results.append(result)
                 standings = standings_by_cutoff.get(kickoff)

@@ -54,7 +54,6 @@ def _event_context() -> EventContext:
             source_participant_id=101,
             name="Home",
             slug="home",
-            short_name="H",
         ),
         away=ParticipantContext(
             participant_id=2,
@@ -62,7 +61,6 @@ def _event_context() -> EventContext:
             source_participant_id=202,
             name="Away",
             slug="away",
-            short_name="A",
         ),
         competition=CompetitionContext(
             competition_id=99,

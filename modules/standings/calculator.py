@@ -377,24 +377,6 @@ def _build_league_totals_context(
     match_records: List[Dict[str, object]],
     team_stats: Dict[str, Dict[str, object]],
 ) -> Dict[str, Any]:
-    teams: Dict[str, Dict[str, Any]] = {}
-
-    for team_name, stats in team_stats.items():
-        games_played = int(stats.get("games_played", 0) or 0)
-        goals_for = int(stats.get("goals_for", 0) or 0)
-        goals_against = int(stats.get("goals_against", 0) or 0)
-        teams[team_name] = {
-            "team_name": team_name,
-            "games_played": games_played,
-            "goals_for": goals_for,
-            "goals_against": goals_against,
-            "team_total_per_game": (
-                (goals_for + goals_against) / games_played if games_played > 0 else None
-            ),
-            "game_totals": [],
-            "results": [],
-        }
-
     matches: List[Dict[str, Any]] = []
     for record in match_records:
         game_total = int(record["home_score"]) + int(record["away_score"])
@@ -414,51 +396,6 @@ def _build_league_totals_context(
         }
         matches.append(match_payload)
 
-        home_team_name = record["home_team"]
-        away_team_name = record["away_team"]
-        winner = record["winner"]
-
-        if winner == "X":
-            home_result_code = "X"
-            away_result_code = "X"
-        elif winner == "1":
-            home_result_code = "1"
-            away_result_code = "2"
-        elif winner == "2":
-            home_result_code = "2"
-            away_result_code = "1"
-        else:
-            home_result_code = "X"
-            away_result_code = "X"
-
-        home_entry = teams.get(home_team_name)
-        if home_entry is not None:
-            home_entry["game_totals"].append(game_total)
-            home_entry["results"].append({
-                "event_id": int(record["event_id"]),
-                "startTimestamp": start_timestamp,
-                "team_role": "home",
-                "opponent_name": away_team_name,
-                "team_score": int(record["home_score"]),
-                "opponent_score": int(record["away_score"]),
-                "game_total": game_total,
-                "team_result_code": home_result_code,
-            })
-
-        away_entry = teams.get(away_team_name)
-        if away_entry is not None:
-            away_entry["game_totals"].append(game_total)
-            away_entry["results"].append({
-                "event_id": int(record["event_id"]),
-                "startTimestamp": start_timestamp,
-                "team_role": "away",
-                "opponent_name": home_team_name,
-                "team_score": int(record["away_score"]),
-                "opponent_score": int(record["home_score"]),
-                "game_total": game_total,
-                "team_result_code": away_result_code,
-            })
-
     return {
         "source": "db_standings_calculator",
         "season_id": season_id,
@@ -468,9 +405,8 @@ def _build_league_totals_context(
         "source_unique_tournament_id": source_unique_tournament_id,
         "source_tournament_id": source_tournament_id,
         "match_count": len(match_records),
-        "team_count": len(teams),
+        "team_count": len(team_stats),
         "matches": matches,
-        "teams": teams,
     }
 
 

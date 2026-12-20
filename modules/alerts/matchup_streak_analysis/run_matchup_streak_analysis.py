@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from infrastructure.persistence.repositories import SeasonRepository
 from infrastructure.settings import Config
 
-from .head_to_head import analyze_head_to_head_events, detect_streak
+from .head_to_head import analyze_head_to_head_events
 from .historical_form import (
     get_team_last_results_by_id,
     process_team_results_into_batches,
@@ -48,7 +48,6 @@ class MatchupStreakContext:
     """
     sofascores_snapshot_home_team_ranking: Optional[int]  # Ranking of upcoming event's home team
     sofascores_snapshot_away_team_ranking: Optional[int]  # Ranking of upcoming event's away team
-    raw_h2h_matchup_event_count: int
     h2h_matchup_matches_analyzed: int  # Matches within 2-year window
     h2h_matchup_home_wins: int  # Wins for upcoming event's home team
     h2h_matchup_away_wins: int  # Wins for upcoming event's away team
@@ -57,12 +56,6 @@ class MatchupStreakContext:
     h2h_matchup_away_win_rate: float  # Percentage
     h2h_matchup_draw_rate: float  # Percentage
     h2h_matchup_matches: List[Dict]  # All H2H matches with detailed information (most recent first)
-    h2h_matchup_home_net_points: int  # Net points when upcoming home team was home
-    h2h_matchup_away_net_points: int  # Net points when upcoming home team was away
-    h2h_matchup_streak_summary: str  # e.g., "Home team won last 3 matches"
-    h2h_matchup_streak_count: int
-    h2h_matchup_avg_home_score: float  # Avg score for upcoming home team
-    h2h_matchup_avg_away_score: float  # Avg score for upcoming away team
     # Team results data
     home_team_results: List[Dict]  # Last 10 results for home team
     away_team_results: List[Dict]  # Last 10 results for away team
@@ -103,28 +96,6 @@ class MatchupStreakContext:
     #           "game_total": int,
     #       }
     #   ],
-    #   "teams": {
-    #       team_name: {
-    #           "team_name": str,
-    #           "games_played": int,
-    #           "goals_for": int,
-    #           "goals_against": int,
-    #           "team_total_per_game": Optional[float],
-    #           "game_totals": List[int],
-    #           "results": [
-    #               {
-    #                   "event_id": int,
-    #                   "startTimestamp": int,
-    #                   "team_role": "home" | "away",
-    #                   "opponent_name": str,
-    #                   "team_score": int,
-    #                   "opponent_score": int,
-    #                   "game_total": int,
-    #                   "team_result_code": "1" | "2" | "X",
-    #               }
-    #           ],
-    #       }
-    #   }
     # }
     league_totals_context: Optional[Dict[str, Any]] = None
     # Current event odds (for display in H2H streak messages)
@@ -237,23 +208,6 @@ def build_matchup_streak_context(
         total = len(results)
 
         h2h_matchup_matches = results  # Already in most recent first order
-
-        # Extract results list for streak detection
-        all_h2h_results = [match['winner'] for match in h2h_matchup_matches]
-        streak_text, streak_count = detect_streak(all_h2h_results, home_team_name, away_team_name)
-
-        # Calculate averages relative to upcoming event teams
-        avg_home = sum(r['home_score'] for r in results) / total if total > 0 else 0
-        avg_away = sum(r['away_score'] for r in results) / total if total > 0 else 0
-
-        # Calculate H2H net points by role
-        h2h_matchup_home_net_points = 0
-        h2h_matchup_away_net_points = 0
-        for r in results:
-            if r.get('upcoming_home_role') == 'home':
-                h2h_matchup_home_net_points += (r['home_score'] - r['away_score'])
-            else:
-                h2h_matchup_away_net_points += (r['home_score'] - r['away_score'])
 
         # -----------------------------------------------------------------
         # Team form retrieval (parallel)
@@ -510,7 +464,6 @@ def build_matchup_streak_context(
             sofascores_snapshot_home_team_ranking=sofascores_snapshot_home_team_ranking,
             sofascores_snapshot_away_team_ranking=sofascores_snapshot_away_team_ranking,
             league_totals_context=league_totals_context,
-            raw_h2h_matchup_event_count=len(matchup_events),
             h2h_matchup_matches_analyzed=total,
             h2h_matchup_home_wins=h2h_matchup_home_wins,
             h2h_matchup_away_wins=h2h_matchup_away_wins,
@@ -519,12 +472,6 @@ def build_matchup_streak_context(
             h2h_matchup_away_win_rate=round(h2h_matchup_away_wins / total * 100, 1) if total > 0 else 0,
             h2h_matchup_draw_rate=round(h2h_matchup_draws / total * 100, 1) if total > 0 else 0,
             h2h_matchup_matches=h2h_matchup_matches,
-            h2h_matchup_home_net_points=h2h_matchup_home_net_points,
-            h2h_matchup_away_net_points=h2h_matchup_away_net_points,
-            h2h_matchup_streak_summary=streak_text,
-            h2h_matchup_streak_count=streak_count,
-            h2h_matchup_avg_home_score=round(avg_home, 1),
-            h2h_matchup_avg_away_score=round(avg_away, 1),
             # Team results data
             home_team_results=home_team_results,
             away_team_results=away_team_results,

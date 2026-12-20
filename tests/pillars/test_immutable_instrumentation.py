@@ -154,28 +154,21 @@ def totals_streak():
         {"team_score": (i * 3) % 5, "opponent_score": i % 3, "startTimestamp": 1000 - i}
         for i in range(30)
     ]
-    teams = {
-        f"T{i}": {
-            "team_name": f"T{i}",
-            "results": [
-                {
-                    "team_score": (n + i) % 5,
-                    "opponent_score": (n * i + 1) % 4,
-                    "startTimestamp": 1000 - n,
-                }
-                for n in range(30)
-            ],
-        }
-        for i in range(8)
-    }
     return SimpleNamespace(
         home_team_results=home,
         away_team_results=away,
         league_totals_context={
             "matches": [
-                {"home_score": i % 5, "away_score": (i * 3) % 4} for i in range(50)
+                {
+                    "home_team": f"T{i}",
+                    "away_team": f"T{(i + 1 + n % 7) % 8}",
+                    "home_score": (n + i) % 5,
+                    "away_score": (n * i + 1) % 4,
+                    "startTimestamp": 1000 - n,
+                }
+                for i in range(8)
+                for n in range(15)
             ],
-            "teams": teams,
         },
     )
 

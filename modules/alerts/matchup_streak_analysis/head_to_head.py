@@ -1,13 +1,12 @@
 """
 Head-to-Head analysis for Matchup Streak Analysis.
 
-Processes H2H event history and detects streaks between two teams.
-Extracted from streak_alerts.py (StreakAlertEngine.build_matchup_streak_context H2H section
-and StreakAlertEngine._detect_streak).
+Processes H2H event history between two teams.
+Extracted from streak_alerts.py (StreakAlertEngine.build_matchup_streak_context H2H section).
 """
 
 import logging
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from datetime import timedelta
 
 from modules.sofascore import api_client
@@ -186,51 +185,6 @@ def analyze_head_to_head_events(
         results.append(result_entry)
 
     return results
-
-
-def detect_streak(
-    results: List[str],
-    home_team_name: str = None,
-    away_team_name: str = None
-) -> Tuple[str, int]:
-    """
-    Detect the current streak from recent results.
-
-    Args:
-        results: List of recent results ['1', '2', 'X'] (most recent first)
-        home_team_name: Optional home team name for detailed streak text
-        away_team_name: Optional away team name for detailed streak text
-
-    Returns:
-        Tuple of (streak_text, streak_count)
-    """
-    if not results:
-        return "No matchup events found between these players", 0
-
-    # Get the most recent result
-    current_result = results[0]
-    streak_count = 1
-
-    # Count consecutive occurrences
-    for result in results[1:]:
-        if result == current_result:
-            streak_count += 1
-        else:
-            break
-
-    # Format streak text with team names if available
-    if current_result == '1':
-        team_name = home_team_name if home_team_name else "Home"
-        streak_text = f"{team_name} won last {streak_count} match{'es' if streak_count > 1 else ''}"
-    elif current_result == '2':
-        team_name = away_team_name if away_team_name else "Away"
-        streak_text = f"{team_name} won last {streak_count} match{'es' if streak_count > 1 else ''}"
-    elif current_result == 'X':
-        streak_text = f"Last {streak_count} match{'es' if streak_count > 1 else ''} ended in draw"
-    else:
-        streak_text = "Unknown streak"
-
-    return streak_text, streak_count
 
 
 # ---------------------------------------------------------------------------

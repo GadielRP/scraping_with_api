@@ -326,64 +326,23 @@ def _extract_league_match_totals(league_totals_context: Any) -> List[float]:
     return totals
 
 
-def _extract_totals_from_team_payload(team_payload: Any) -> List[float]:
-    if not isinstance(team_payload, dict):
-        return []
-
-    raw_game_totals = team_payload.get("game_totals")
-    if isinstance(raw_game_totals, list):
-        game_totals = [
-            numeric
-            for numeric in (_to_float(value) for value in raw_game_totals)
-            if numeric is not None
-        ]
-        if game_totals:
-            return game_totals
-
-    results = _extract_team_results(team_payload.get("results"))
-    return [result["game_total"] for result in results]
-
-
-def _extract_league_team_game_totals_by_team(league_totals_context: Any) -> Dict[str, List[float]]:
-    if not isinstance(league_totals_context, dict):
-        return {}
-
-    teams = league_totals_context.get("teams")
-    if not isinstance(teams, dict):
-        return {}
-
-    totals_by_team: Dict[str, List[float]] = {}
-    for team_key, team_payload in teams.items():
-        if not isinstance(team_payload, dict):
+def _league_games_by_team(league_totals_context: Any) -> Dict[str, List[Dict[str, Any]]]:
+    """Each club's games in match order, read from the league matches: the only stored copy."""
+    games: Dict[str, List[Dict[str, Any]]] = {}
+    matches = league_totals_context.get("matches") if isinstance(league_totals_context, dict) else None
+    for match in matches if isinstance(matches, list) else ():
+        if not isinstance(match, dict):
             continue
-        team_name = team_payload.get("team_name", team_key)
-        normalized_name = _normalize_team_name(team_name)
-        if not normalized_name:
-            continue
-        totals_by_team[normalized_name] = _extract_totals_from_team_payload(team_payload)
-
-    return totals_by_team
-
-
-def _extract_league_team_results_by_team(league_totals_context: Any) -> Dict[str, List[Dict[str, Any]]]:
-    if not isinstance(league_totals_context, dict):
-        return {}
-
-    teams = league_totals_context.get("teams")
-    if not isinstance(teams, dict):
-        return {}
-
-    results_by_team: Dict[str, List[Dict[str, Any]]] = {}
-    for team_key, team_payload in teams.items():
-        if not isinstance(team_payload, dict):
-            continue
-        team_name = team_payload.get("team_name", team_key)
-        normalized_name = _normalize_team_name(team_name)
-        if not normalized_name:
-            continue
-        results_by_team[normalized_name] = _extract_team_results(team_payload.get("results"))
-
-    return results_by_team
+        for side, other in (("home", "away"), ("away", "home")):
+            team_name = _normalize_team_name(match.get(f"{side}_team"))
+            if team_name:
+                games.setdefault(team_name, []).append({
+                    "team_score": match.get(f"{side}_score"),
+                    "opponent_score": match.get(f"{other}_score"),
+                    "game_total": match.get("game_total"),
+                    "startTimestamp": match.get("startTimestamp"),
+                })
+    return games
 
 
 def _resolve_totals_temporal_window_config(total_season_games: int, n_avail: int) -> Dict[str, Any]:
@@ -1219,8 +1178,14 @@ def calculate_p1_totals(
     if std_dev_totals_home is not None and std_dev_totals_away is not None:
         matchup_volatility = (float(std_dev_totals_home) + float(std_dev_totals_away)) / 2
 
-    league_team_game_totals_by_team = _extract_league_team_game_totals_by_team(league_totals_context)
-    league_team_results_by_team = _extract_league_team_results_by_team(league_totals_context)
+    league_games_by_team = _league_games_by_team(league_totals_context)
+    league_team_game_totals_by_team = {
+        team: [result["game_total"] for result in map(_extract_team_game_result, games) if result is not None]
+        for team, games in league_games_by_team.items()
+    }
+    league_team_results_by_team = {
+        team: _extract_team_results(games) for team, games in league_games_by_team.items()
+    }
     team_volatilities: List[float] = []
     team_volatility_by_name: Dict[str, float] = {}
     for team_name, game_totals in league_team_game_totals_by_team.items():

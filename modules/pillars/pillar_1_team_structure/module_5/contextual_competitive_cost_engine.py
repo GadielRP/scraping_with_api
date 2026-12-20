@@ -512,12 +512,8 @@ def calculate_contextual_competitive_cost_engine(
             "completion_ratio": completion_ratio,
             "is_applicable": season_applicable,
         },
-        "current_standings_count": n_league,
-        "home_team_current_standing": home_standing,
-        "away_team_current_standing": away_standing,
         "home_team_current_rank": (home_standing or {}).get("rank"),
         "away_team_current_rank": (away_standing or {}).get("rank"),
-        "current_standings": current_standings,
     }
 
     if debug_mode or season_status != "ACTIVE":
