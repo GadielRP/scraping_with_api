@@ -151,7 +151,17 @@ Las flechas indican orden. P3 no usa la puntuación de P2, ni P4 la de P3, ni P5
 | `evidence`, `diagnostics`, `reason` | Hechos, conteos y explicación del cálculo o de su ausencia. |
 | `status`, `execution_status` | Disponibilidad global y cómo terminó la ejecución. |
 
-Una señal `COMPUTED` se calculó; `BLOCKED` carece de algún requisito; `ERROR` sufrió un fallo de ejecución. Un cero calculado es válido. Un dato ausente conserva su ausencia.
+Una señal `COMPUTED` se calculó; `BLOCKED` no tiene valor; `ERROR` sufrió un fallo de ejecución. Un cero calculado es válido. Un dato ausente conserva su ausencia.
+
+`BLOCKED` no indica un fallo: el motivo (`reason`) dice por qué no hay valor, y a menudo es normal, porque no todas las casas cubren todos los mercados. El estado guardado es siempre `BLOCKED` (lo fijan las restricciones de la base de datos). El log de resultados lo presenta con un término según el motivo:
+
+| Término en el log | Motivos | Significado |
+|---|---|---|
+| `NO_DATA` | `MISSING_INPUT`, `MISSING_ENDPOINT`, `MISSING_POPULATION_FILTER`, `NON_CONTIGUOUS_GAP`, `INPUT_AFTER_AS_OF` | No se cuenta con la información. |
+| `INSUFFICIENT_SAMPLE` | `INSUFFICIENT_OBSERVATIONS` | Se buscó y no hay observaciones suficientes. |
+| `NOT_COMPARABLE` | `INCOMPATIBLE_CONTRACT` | Hay datos, pero no se pueden comparar entre sí. |
+| `NOT_CALCULABLE` | `NOT_APPLICABLE`, `UNDEFINED_METRIC`, `ZERO_DENOMINATOR` | La fórmula no aplica a estos valores. |
+| `DATA_ISSUE` | `INVALID_VALUE`, `AMBIGUOUS_CANDIDATE` | El dato es inválido o ambiguo y conviene revisarlo. |
 
 Globalmente, `ACTIVE` significa al menos una señal calculada, aunque otras falten. `INSUFFICIENT_DATA` significa ningún cálculo válido y ningún error. `ERROR` significa ningún cálculo válido y al menos un error. Un pilar que no participó aparece como `SKIPPED`.
 

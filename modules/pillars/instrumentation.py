@@ -4,6 +4,10 @@ from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 
+# BLOCKED only means there is no value, not that something failed (that is ERROR).
+# The reason says why: missing data, too small a sample, incomparable contracts...
+# The status set is fixed by database constraints, so new cases get a new reason,
+# and result logs turn that reason into a readable label (pillar_result_logging).
 SIGNAL_STATUSES = frozenset({"COMPUTED", "BLOCKED", "ERROR"})
 PILLAR_STATUSES = frozenset({"ACTIVE", "INSUFFICIENT_DATA", "ERROR", "SKIPPED"})
 SIGNAL_REASONS = frozenset(

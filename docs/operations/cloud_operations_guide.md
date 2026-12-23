@@ -711,6 +711,14 @@ docker compose exec postgres bash -lc "gunzip -c /tmp/latest_backup.dump.gz | pg
 docker compose exec postgres rm /tmp/latest_backup.dump.gz
 ```
 
+4d) Vacuum and analyze the restored database (required before anything else uses it)
+```powershell
+# Wait for it to finish before migrating, refreshing views, or running a job or simulation.
+docker compose exec postgres psql -U sofascore -d sofascore_odds -c "VACUUM (ANALYZE);"
+```
+
+A restored database has no planner statistics until it is analyzed, and autovacuum reaches the large odds tables only some time later. Without them the pre-start odds trajectory query took 18 s instead of 18 ms (measured 2026-12-22), over the 5 s `PRE_START_ODDS_TRAJECTORY_QUERY_TIMEOUT_MS`, so pillars were evaluated without odds. Run this after any `pg_restore`, including the manual and first-run restores above.
+
 4.5) Add computed columns (required after server backup restore)
 ```powershell
 # Server backups now include these columns, so they are not necessary to run now.

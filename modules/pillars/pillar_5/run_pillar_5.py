@@ -31,7 +31,7 @@ from .memory_score import (
 )
 from .exchange_diagnostics import collect_exchange_inputs
 
-ENGINE_VERSION = "p5_price_memory_v4_2_executive_summary"
+ENGINE_VERSION = "p5_price_memory_v4_3_available_moneyline"
 logger = logging.getLogger(__name__)
 
 
@@ -98,8 +98,11 @@ def prepare_pillar_5(
             for line in evaluation.lines
             if line.market_group == family and line.market_period == selected
         ]
+        # A family the event does not quote is not missing data.
+        if not lines:
+            continue
         for book in P5_BOOKMAKERS:
-            namespace = f"{book.id}:{family}:{selected or 'NO_FT'}"
+            namespace = f"{book.id}:{family}:{selected}"
             signal_evidence = {
                 "bookmaker": book.name,
                 "bookie_id": book.id,
@@ -107,7 +110,7 @@ def prepare_pillar_5(
                 "market_period": selected,
             }
             refs = tuple(contract_key(line) for line in lines)
-            debug_label = f"{selected or 'NO_FT'}.{family}.{book.name.upper()}"
+            debug_label = f"{selected}.{family}.{book.name.upper()}"
             if debug_mode:
                 logger.info(
                     "P5 FORMULA | %s | begin profile target_minute=%s market_lines=%s",
@@ -115,23 +118,6 @@ def prepare_pillar_5(
                     target_selection.target_minute,
                     [line.market_name for line in lines],
                 )
-            if not lines or target_selection.target_minute is None:
-                if debug_mode:
-                    logger.info(
-                        "P5 FORMULA | %s | unavailable: %s",
-                        debug_label,
-                        "market family absent" if not lines else "target minute absent",
-                    )
-                signals.append(
-                    SignalResult(
-                        namespace,
-                        "BLOCKED",
-                        reason="MISSING_INPUT",
-                        contract_refs=refs,
-                        evidence=signal_evidence,
-                    )
-                )
-                continue
             request = MarketSnapshotRequest(
                 tuple(
                     MarketIdentity(

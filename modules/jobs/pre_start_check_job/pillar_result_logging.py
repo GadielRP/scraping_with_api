@@ -13,6 +13,54 @@ _SCOPES = {
 }
 
 
+# BLOCKED is the stored status; reports name why there is no value.
+_UNCOMPUTED_LABELS = {
+    "MISSING_INPUT": "NO_DATA",
+    "MISSING_ENDPOINT": "NO_DATA",
+    "MISSING_POPULATION_FILTER": "NO_DATA",
+    "NON_CONTIGUOUS_GAP": "NO_DATA",
+    "INPUT_AFTER_AS_OF": "NO_DATA",
+    "INSUFFICIENT_OBSERVATIONS": "INSUFFICIENT_SAMPLE",
+    "INCOMPATIBLE_CONTRACT": "NOT_COMPARABLE",
+    "NOT_APPLICABLE": "NOT_CALCULABLE",
+    "UNDEFINED_METRIC": "NOT_CALCULABLE",
+    "ZERO_DENOMINATOR": "NOT_CALCULABLE",
+    "INVALID_VALUE": "DATA_ISSUE",
+    "AMBIGUOUS_CANDIDATE": "DATA_ISSUE",
+}
+
+
+def _relabel(value):
+    if isinstance(value, Mapping):
+        relabeled = {key: _relabel(item) for key, item in value.items()}
+        if relabeled.get("status") == "BLOCKED":
+            relabeled["status"] = _UNCOMPUTED_LABELS.get(
+                relabeled.get("reason"), "BLOCKED"
+            )
+        return relabeled
+    if isinstance(value, (list, tuple)):
+        return [_relabel(item) for item in value]
+    return value
+
+
+def _signal_counts(signals):
+    """Split the blocked count by what each reason means."""
+    if "blocked_signals" not in signals:
+        return signals
+    counts = dict(signals)
+    unnamed = counts.pop("blocked_signals")
+    labels = {}
+    for reason, count in (counts.get("reasons") or {}).items():
+        label = _UNCOMPUTED_LABELS.get(reason)
+        if label:
+            labels[label] = labels.get(label, 0) + count
+            unnamed -= count
+    counts.update({f"{label.lower()}_signals": count for label, count in labels.items()})
+    if unnamed > 0:
+        counts["blocked_signals"] = unnamed
+    return counts
+
+
 def _scalars(values):
     return {
         key: value
@@ -90,7 +138,7 @@ def log_pillar_results(
         diagnostics = result.get("diagnostics") or {}
         summary = {
             "status": result.get("status"),
-            "signals": diagnostics.get("signals", {}),
+            "signals": _signal_counts(diagnostics.get("signals", {})),
         }
         # Pillar 1 reads results and standings, so it has no odds checkpoint to report.
         if pillar_key != "pillar_1":
@@ -108,6 +156,6 @@ def log_pillar_results(
         logger.info(
             "%s\n%s\n%s",
             header,
-            "\n".join(_rows(summary)),
+            "\n".join(_rows(_relabel(summary))),
             "-" * 72,
         )

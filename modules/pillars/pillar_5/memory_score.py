@@ -357,7 +357,11 @@ def build_p5_executive_summary(result, interpretation=None):
         parts = scope.split(":")
         market_group = reading.get("market_group") or (parts[1] if len(parts) > 1 else None)
         market_period = reading.get("market_period") or (parts[2] if len(parts) > 2 else None)
-        if market_group != "1X2" or str(market_period).casefold() not in {"full time", "ft"}:
+        if market_group not in ("1X2", "Home/Away") or str(market_period).casefold() not in {
+            "full time",
+            "ft",
+            "full time including overtime",
+        }:
             continue
         bookmaker = reading.get("bookmaker")
         if not bookmaker:
@@ -366,7 +370,7 @@ def build_p5_executive_summary(result, interpretation=None):
             "state": reading.get("state"),
             "sample_size": reading.get("sample_size") or 0,
             "home": reading.get("wins_home"),
-            "draw": reading.get("wins_draw"),
+            **({"draw": reading.get("wins_draw")} if market_group == "1X2" else {}),
             "away": reading.get("wins_away"),
             "direction": reading.get("direction"),
             "status": reading.get("status"),
@@ -388,7 +392,9 @@ def build_p5_executive_summary(result, interpretation=None):
         elif reading["state"] == "HISTORICAL_OUTCOME_TIE":
             sentences.append(
                 f"{label} tiene {reading['sample_size']} coincidencias: "
-                f"{reading['home']} HOME, {reading['draw']} DRAW y {reading['away']} AWAY; "
+                f"{reading['home']} HOME"
+                + (f", {reading['draw']} DRAW" if "draw" in reading else "")
+                + f" y {reading['away']} AWAY; "
                 f"empate de cuentas, dirección {reading['direction']}."
             )
         elif reading["state"] == "HISTORICAL_OUTCOME_READING":
@@ -407,7 +413,11 @@ def build_p5_executive_summary(result, interpretation=None):
         "status": result.get("status"),
         "bookmakers": selected,
         "summary": " ".join(sentences)
-        or "P5 no dispone de una muestra ejecutiva 1X2 de tiempo completo.",
+        or (
+            "P5 no tuvo cuotas disponibles para evaluar este evento."
+            if result.get("target_minute") is None
+            else "P5 no dispone de un mercado moneyline de tiempo completo utilizable."
+        ),
     }
 
 

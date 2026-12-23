@@ -2,7 +2,7 @@
 
 [Volver a la guía principal](00-flujo-principal.md) · [P1: estructura](01-pilar-1-estructura-deportiva.md) · [P2: lado](02-pilar-2-mercado-de-lado.md) · [P3: totales](03-pilar-3-mercado-de-totales.md) · [P4: movimiento](04-pilar-4-movimiento-temporal.md)
 
-P5, motor `p5_price_memory_v4_0` revisado el 9 de octubre de 2026, pregunta **qué resultados tuvieron otros partidos del mismo deporte con el mismo vector de precios de una casa**. Su salida combina predominio histórico y tamaño de muestra. No estima una probabilidad futura calibrada ni analiza el recorrido de la cuota actual.
+P5, motor `p5_price_memory_v4_3_available_moneyline` revisado el 22 de diciembre de 2026, pregunta **qué resultados tuvieron otros partidos del mismo deporte con el mismo vector de precios de una casa**. Su salida combina predominio histórico y tamaño de muestra. No estima una probabilidad futura calibrada ni analiza el recorrido de la cuota actual.
 
 Para seguir cómo se utilizan conjuntamente las definiciones y fórmulas, lea el [recorrido integrado del dato al resultado](#recorrido-integrado-del-dato-al-resultado), con pasos, ejemplo y lectura final.
 
@@ -22,6 +22,8 @@ P5 calcula perfiles separados para **Pinnacle**, **bet365** y **SofaScore** (`bo
 A diferencia de P2, un 1X2 sin empate no permite la consulta de memoria: aquí se exige el vector completo.
 
 ## 2. Recorrido de la ejecución
+
+P5 usa solo el moneyline de tiempo completo que el evento cotiza (1X2 o Home/Away, en `Full Time` o `Full Time Including Overtime`); el periodo de la población histórica debe ser el mismo. El resumen ejecutivo presenta esa familia. Si no hay cuotas utilizables lo dice así, distinto de cuando hay cuotas pero ningún moneyline de tiempo completo.
 
 1. Recibe la identidad del evento y la selección común de momento y mercado.
 2. Extrae un vector completo por casa y familia.
@@ -278,7 +280,8 @@ Para completar el ejemplo, supongamos:
 |---|---|
 | bet365 tiene cuatro eventos: dos HOME y dos AWAY. | Muestra suficiente con empate máximo: `memory_status = TIE`, válido, dirección NONE y P5 = 0. |
 | SofaScore tiene solo dos eventos coincidentes. | Muestra insuficiente: `P5_VALID = false` y P5 ausente; la señal queda BLOCKED por historial insuficiente. |
-| No hay un vector Home/Away completo. | Esa lectura queda BLOCKED por falta de entrada, sin construir un vector con otra casa o familia. |
+| El evento no cotiza Home/Away. | P5 no genera ninguna señal de esa familia: no es un dato faltante. |
+| La familia existe, pero el vector de una casa está incompleto. | Esa lectura queda BLOCKED por falta de entrada, sin construir un vector con otra casa o familia. |
 
 Un empate histórico calculado y una muestra insuficiente llegan a salidas distintas. La presencia de precios diagnósticos de Betfair tampoco reemplaza a una muestra insuficiente.
 

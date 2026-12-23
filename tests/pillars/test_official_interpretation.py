@@ -7,6 +7,8 @@ from datetime import timezone, datetime
 from logging import getLogger
 from importlib import import_module
 
+import logging
+
 import pytest
 
 from modules.pillars.pillar_2_side_market.signal_engine import (
@@ -664,3 +666,44 @@ def test_summary_logger_normal_and_debug(caplog, debug):
     assert len(caplog.records) == 1
     assert "Exchange" in caplog.text and "UNDER" in caplog.text
     assert ("INTERPRETATION_DETAIL:" in caplog.text) == debug
+
+
+def test_result_log_names_why_a_signal_has_no_value(caplog):
+    logger = logging.getLogger("pillar_result_labels")
+    with caplog.at_level(logging.INFO, logger=logger.name):
+        log_pillar_results(
+            logger,
+            evaluation_id="example",
+            event_id=900,
+            evaluation_as_of=datetime(2026, 10, 1, tzinfo=timezone.utc),
+            participants="Home vs Away",
+            results={
+                "pillar_5": {
+                    "status": "INSUFFICIENT_DATA",
+                    "diagnostics": {
+                        "signals": {
+                            "blocked_signals": 2,
+                            "reasons": {
+                                "INSUFFICIENT_OBSERVATIONS": 1,
+                                "MISSING_INPUT": 1,
+                            },
+                        }
+                    },
+                    "EXECUTIVE_SUMMARY": {
+                        "bookmakers": {
+                            "bet365": {
+                                "status": "BLOCKED",
+                                "reason": "INSUFFICIENT_OBSERVATIONS",
+                            }
+                        }
+                    },
+                }
+            },
+            enabled_pillars={f"pillar_{n}": n == 5 for n in range(1, 6)},
+        )
+
+    assert "status: INSUFFICIENT_SAMPLE" in caplog.text
+    assert "insufficient_sample_signals: 1" in caplog.text
+    assert "no_data_signals: 1" in caplog.text
+    assert "BLOCKED" not in caplog.text
+    assert "blocked_signals" not in caplog.text

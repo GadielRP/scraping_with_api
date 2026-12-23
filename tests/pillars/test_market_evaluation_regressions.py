@@ -11,12 +11,14 @@ from modules.pillars.market_evaluation import prepare_event_markets
 from modules.pillars.odds_trajectory_context import build_odds_trajectory_context
 from modules.pillars.trajectory_selection import TargetMinuteSelection
 from modules.pillars.pillar_4.run_pillar_4 import calculate_pillar_4
+from modules.pillars.pillar_5.run_pillar_5 import calculate_pillar_5
 from modules.pillars.mining.adapters import P4MiningAdapter, P5MiningAdapter
 from modules.pillars.mining.contracts import validate_mining_run
 from tests.pillars.test_market_evaluation import (
     START,
     FT,
     FT_OT,
+    Memory,
     event,
     quotes,
     evaluate,
@@ -267,3 +269,40 @@ def test_reconstructed_source_states_keep_line_ambiguity_explicit():
         series["market"]["VALUE_TYPE"] == "LINE"
         for series in result["analysis"].values()
     )
+
+
+@pytest.mark.parametrize(
+    "group,period", [("1X2", FT), ("Home/Away", FT_OT)]
+)
+def test_p5_reports_only_the_quoted_moneyline_family(group, period):
+    result = evaluate(5, quotes(group, period))
+    signals = result["signals"]
+
+    assert {signal["evidence"]["market_group"] for signal in signals} == {group}
+    # A bookmaker without the quoted market is still missing data.
+    assert {signal["status"] for signal in signals} == {"COMPUTED", "BLOCKED"}
+    summary = result["EXECUTIVE_SUMMARY"]["bookmakers"]
+    assert summary["pinnacle"]["state"] == "HISTORICAL_OUTCOME_READING"
+    assert ("draw" in summary["pinnacle"]) is (group == "1X2")
+
+
+def test_p5_without_moneyline_emits_no_signals():
+    result = evaluate(5, quotes("Over/Under"))
+
+    assert result["status"] == "INSUFFICIENT_DATA"
+    assert result["signals"] == []
+    assert "moneyline" in result["EXECUTIVE_SUMMARY"]["summary"]
+    validate_mining_run(
+        replace(P5MiningAdapter().build(event(), result), evaluation_id="evaluation")
+    )
+
+
+def test_p5_without_odds_does_not_blame_the_market():
+    result = calculate_pillar_5(
+        event(),
+        None,
+        target_selection=TargetMinuteSelection(None, "odds_trajectory_unavailable"),
+        memory_repository=Memory(),
+    )
+
+    assert "cuotas disponibles" in result["EXECUTIVE_SUMMARY"]["summary"]
