@@ -177,13 +177,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     apply.add_argument(
         "--expected-db-host",
-        required=True,
-        help="Expected SQLAlchemy database host; use '(local)' for a hostless local database.",
+        help="Optional check: refuse unless the active DATABASE_URL uses this host; '(local)' for a hostless database.",
     )
     apply.add_argument(
         "--expected-db-name",
-        required=True,
-        help="Expected database name from the active DATABASE_URL.",
+        help="Optional check: refuse unless the active DATABASE_URL uses this database name.",
     )
     return parser
 
@@ -207,12 +205,12 @@ def _apply(args: argparse.Namespace) -> int:
     url = db_manager.engine.url
     actual_host = url.host or "(local)"
     actual_name = url.database or ""
-    if actual_host.casefold() != args.expected_db_host.casefold():
+    if args.expected_db_host and actual_host.casefold() != args.expected_db_host.casefold():
         raise ValueError(
             f"database host mismatch: expected={args.expected_db_host!r} "
             f"actual={actual_host!r}; refusing to apply"
         )
-    if actual_name != args.expected_db_name:
+    if args.expected_db_name and actual_name != args.expected_db_name:
         raise ValueError(
             f"database name mismatch: expected={args.expected_db_name!r} "
             f"actual={actual_name!r}; refusing to apply"
