@@ -4,6 +4,7 @@ import logging
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace as with_fields
+from datetime import timedelta
 from itertools import chain
 
 from infrastructure.persistence.database import db_manager
@@ -14,8 +15,12 @@ from modules.competition.competition_profiles import COMPETITION_PROFILES, HISTO
 from modules.competition.rule_terms import GroupingMethod
 from modules.sofascore.standings import extract_season_groups
 from shared.execution_context import WorkDeferred, check_execution_budget
+from shared.temporal import utc_now
 
 logger = logging.getLogger(__name__)
+
+# Tracked discovery stores events months ahead, before the provider splits standings into groups.
+PENDING_DRAW_LEAD_TIME = timedelta(days=14)
 
 GROUP_COMPETITIONS = {
     (identity.source_unique_tournament_id, identity.source_tournament_id): identity
@@ -100,9 +105,10 @@ def sync_season_groups(
 
 
 def sync_all_pending_groups(fetch_tables: Callable[[int, int], list[dict] | None], *, apply: bool) -> bool:
-    """Retry unpublished draws after discovery, a migration or a restore."""
+    """Retry unpublished draws of started or upcoming seasons after discovery, a migration or a restore."""
     with db_manager.SessionLocal() as session:
-        editions = read_group_editions(session, tuple(GROUP_COMPETITIONS.values()), None, pending_only=True)
+        editions = read_group_editions(session, tuple(GROUP_COMPETITIONS.values()), None, pending_only=True,
+                                       starts_before=utc_now() + PENDING_DRAW_LEAD_TIME)
     pending = {(e.identity.source_unique_tournament_id, e.season_id) for e in editions
                if get_competition_profile(e.identity, e.year).grouping_method != GroupingMethod.LEAGUE_WIDE}
     logger.info("Pending provider seasons: %s", len(pending))

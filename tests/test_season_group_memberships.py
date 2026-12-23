@@ -1,7 +1,7 @@
 """Shared and separate provider season IDs must yield independent competition draws."""
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -132,6 +132,17 @@ def test_2027_never_fetches_a_draw(database):
     client = Mock()
     group_sync.sync_pending_groups(client, 155, 87913)
     client.get_standings_response.assert_not_called()
+
+
+def test_pending_draw_is_fetched_only_when_its_season_is_near(database, monkeypatch):
+    first_event = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    fetch = Mock(return_value=[])
+    monkeypatch.setattr(group_sync, "utc_now", lambda: first_event - timedelta(days=15))
+    assert group_sync.sync_all_pending_groups(fetch, apply=True)
+    fetch.assert_not_called()
+    monkeypatch.setattr(group_sync, "utc_now", lambda: first_event - timedelta(days=14))
+    assert not group_sync.sync_all_pending_groups(fetch, apply=True)
+    assert {call.args for call in fetch.call_args_list} == {(70268, 155), (87913, 155)}
 
 
 def test_failed_season_does_not_block_other_draws_and_only_missing_draw_is_retried(database):

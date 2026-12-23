@@ -1,6 +1,7 @@
 """Canonical identities and atomic replacement of one competition's season draw."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -58,6 +59,7 @@ class GroupEdition:
 
 def read_group_editions(
     session: Session, identities: tuple[CompetitionIdentity, ...], season_id: int | None, *, pending_only: bool,
+    starts_before: datetime | None = None,
 ) -> list[GroupEdition]:
     """Only editions with local regular-season events can receive a draw."""
     ids = CompetitionRepository.get_local_ids_for_identities(session, identities)
@@ -69,6 +71,8 @@ def read_group_editions(
     ).where(Event.competition_id.in_(ids), Event.round == "regular_season")
     if season_id is not None:
         query = query.where(Event.season_id == season_id)
+    if starts_before is not None:
+        query = query.where(Event.starts_at <= starts_before)
     if pending_only:
         published = select(SeasonGroupMembership.participant_id).where(
             SeasonGroupMembership.competition_id == Competition.competition_id,
