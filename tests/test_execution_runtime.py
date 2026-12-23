@@ -419,3 +419,88 @@ def test_provider_request_priority_and_diagnostics_are_thread_local(monkeypatch)
     finally:
         worker.shutdown()
         closing.shutdown()
+
+
+def test_startup_catchup_slot_respects_grace_window_and_watermark():
+    from datetime import datetime, timezone
+    from infrastructure.scheduler.slot_recovery import resolve_startup_catchup_slot
+
+    slot_25 = datetime(2026, 12, 23, 1, 25, 0, tzinfo=timezone.utc)
+    slot_20 = datetime(2026, 12, 23, 1, 20, 0, tzinfo=timezone.utc)
+
+    # 20s after :25:00 with no prior watermark -> recover :25:00
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=20), 5, 90, None) == slot_25
+    # 20s after :25:00 with :20:00 completed -> recover :25:00
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=20), 5, 90, slot_20) == slot_25
+    # Exact grace boundary (90s) -> still eligible
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=90), 5, 90, slot_20) == slot_25
+    # Past grace window (91s) -> skip and wait for :30:00
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=91), 5, 90, slot_20) is None
+    # Near next cycle (4m40s after :25:00) -> skip
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=280), 5, 90, slot_20) is None
+    # Already completed :25:00 -> do not repeat
+    assert resolve_startup_catchup_slot(slot_25 + timedelta(seconds=20), 5, 90, slot_25) is None
+
+
+def test_pre_start_slot_guard_deduplicates_and_persists_completion(tmp_path):
+    from datetime import datetime, timezone
+    from app.runtime import ApplicationRuntime
+    from infrastructure.scheduler.job_scheduler import JobScheduler
+    from infrastructure.scheduler.slot_recovery import (
+        JsonFileSlotWatermarkStore,
+        PreStartSlotGuard,
+    )
+    from infrastructure.settings.job_execution import JobExecutionSettings
+
+    watermark_path = tmp_path / "pre_start_slot_watermark.json"
+    store = JsonFileSlotWatermarkStore(watermark_path)
+    guard = PreStartSlotGuard(store, interval_minutes=5, grace_seconds=90)
+    slot_25 = datetime(2026, 12, 23, 1, 25, 0, tzinfo=timezone.utc)
+    slot_30 = datetime(2026, 12, 23, 1, 30, 0, tzinfo=timezone.utc)
+
+    scheduler = JobScheduler({})
+    captured = []
+    scheduler.dispatch = lambda req: (captured.append(req), Admission.ACCEPTED)[1]
+
+    executed = []
+    should_fail = {"value": True}
+
+    def fake_pre_start(scheduled_at=None):
+        executed.append(scheduled_at)
+        if should_fail["value"]:
+            raise RuntimeError("interrupted mid-run")
+
+    runtime = ApplicationRuntime.__new__(ApplicationRuntime)
+    runtime.scheduler = scheduler
+    runtime.jobs = {"pre_start": fake_pre_start}
+    runtime.settings = JobExecutionSettings()
+    runtime.pre_start_slots = guard
+
+    # First dispatch for :25:00 is accepted; duplicate dispatch for same slot is coalesced.
+    assert runtime.dispatch_scheduled("pre_start", slot_25, Priority.PRE_START) == Admission.ACCEPTED
+    assert runtime.dispatch_scheduled("pre_start", slot_25, Priority.PRE_START) == Admission.COALESCED
+    assert len(captured) == 1
+
+    # Interrupted/failed run does not advance durable watermark, so a restarted process recovers it.
+    with pytest.raises(RuntimeError, match="interrupted mid-run"):
+        captured[0].action()
+    assert store.read() is None
+
+    restarted_guard = PreStartSlotGuard(store, interval_minutes=5, grace_seconds=90)
+    assert restarted_guard.startup_catchup_slot(slot_25 + timedelta(seconds=30)) == slot_25
+
+    # Successful run persists the watermark; a subsequent restart skips :25:00.
+    should_fail["value"] = False
+    runtime.pre_start_slots = restarted_guard
+    assert runtime.dispatch_scheduled("pre_start", slot_25, Priority.PRE_START) == Admission.ACCEPTED
+    captured[-1].action()
+    assert store.read() == slot_25
+    assert PreStartSlotGuard(store, 5, 90).startup_catchup_slot(slot_25 + timedelta(seconds=45)) is None
+
+    # Next slot (:30:00) is still accepted normally and advances watermark monotonically.
+    assert runtime.dispatch_scheduled("pre_start", slot_30, Priority.PRE_START) == Admission.ACCEPTED
+    captured[-1].action()
+    assert store.read() == slot_30
+    store.write(slot_25)
+    assert store.read() == slot_30
+    assert executed == [slot_25, slot_25, slot_30]

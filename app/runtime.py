@@ -2,8 +2,10 @@
 
 from functools import partial
 from datetime import timedelta
+import logging
 from time import monotonic
 from infrastructure.persistence.repositories import EventRepository
+from infrastructure.scheduler.slot_recovery import JsonFileSlotWatermarkStore, PreStartSlotGuard
 from infrastructure.settings import Config
 from infrastructure.settings.job_execution import JobExecutionSettings
 from modules.jobs.pre_start_check_job.runtime import PreStartRuntime
@@ -13,10 +15,17 @@ from modules.jobs.oddspapi.fixture_discovery.recovery import FixtureDiscoverySer
 from shared.execution_context import ExecutionContext, Priority, execution_scope
 from shared.runtime_observability import observe_operation
 
+logger = logging.getLogger(__name__)
+
 
 class ApplicationRuntime:
     def __init__(self):
         self.settings = JobExecutionSettings()
+        self.pre_start_slots = PreStartSlotGuard(
+            watermark_store=JsonFileSlotWatermarkStore(),
+            interval_minutes=Config.POLL_INTERVAL_MINUTES,
+            grace_seconds=self.settings.pre_start_startup_grace_seconds,
+        )
         from infrastructure.settings.discipline import DisciplineSettings
 
         self.discipline_settings = DisciplineSettings()
@@ -112,7 +121,7 @@ class ApplicationRuntime:
 
     def dispatch_scheduled(self, name, scheduled_at, priority, closing=False):
         """Bind occurrence identity and deadline before submitting to the assigned worker."""
-        from infrastructure.scheduler.contracts import JobRequest
+        from infrastructure.scheduler.contracts import Admission, JobRequest
         from shared.temporal import in_timezone, utc_now
 
         local = in_timezone(scheduled_at, Config.TIMEZONE)
@@ -124,8 +133,24 @@ class ApplicationRuntime:
             key = f"{name}:{scheduled_at.isoformat()}"
             expires_at = scheduled_at + timedelta(minutes=Config.PRE_START_CLOSING_ODDS_MINUTE)
         elif name == "pre_start":
+            slot_guard = getattr(self, "pre_start_slots", None)
+            if slot_guard is not None and not slot_guard.claim_slot(scheduled_at):
+                logger.info(
+                    "Skipping duplicate pre_start slot scheduled_at=%s",
+                    scheduled_at.isoformat(),
+                )
+                return Admission.COALESCED
             # Key moments are measured from the slot, so a late start keeps them.
-            action = partial(action, scheduled_at=scheduled_at)
+            slot_action = partial(action, scheduled_at=scheduled_at)
+            if slot_guard is not None:
+                def run_and_record(job=slot_action, slot=scheduled_at, guard=slot_guard):
+                    result = job()
+                    guard.mark_completed(slot)
+                    return result
+
+                action = run_and_record
+            else:
+                action = slot_action
         elif name == "midnight":
             target = local.date() - timedelta(days=1)
             action, key = partial(action, target_date=target), f"midnight:{target}"
@@ -192,6 +217,15 @@ class ApplicationRuntime:
             }
         )
         configure_calendar(self.scheduler.clock, self.settings, self.dispatch_scheduled)
+        slot_guard = getattr(self, "pre_start_slots", None)
+        if slot_guard is not None:
+            catchup_slot = slot_guard.startup_catchup_slot(utc_now())
+            if catchup_slot is not None:
+                logger.info(
+                    "Recovering missed pre_start slot on startup scheduled_at=%s",
+                    catchup_slot.isoformat(),
+                )
+                self.dispatch_scheduled("pre_start", catchup_slot, Priority.PRE_START)
         self.jobs["view_refresh"] = partial(
             self.jobs["view_refresh"], critical_pending=self.scheduler.critical_work_pending
         )

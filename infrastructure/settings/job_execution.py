@@ -9,6 +9,7 @@ class JobExecutionSettings:
     event_read_batch_size: int = 100
     event_write_batch_size: int = 100
     pre_start_budget_seconds: int = 240
+    pre_start_startup_grace_seconds: int = 90
     response_max_bytes: int = 128 * 1024 * 1024
     json_item_max_bytes: int = 2 * 1024 * 1024
     json_max_depth: int = 128
