@@ -31,6 +31,7 @@ from infrastructure.persistence.repositories.market.market_choice_quote_merge_po
     existing_state_from_quote,
 )
 from infrastructure.persistence.backfill.strategy import BackfillConflict
+from modules.competition.final_outcome import decisive_winner
 
 
 # These are existing catalog IDs. They are maintenance policy, not ingestion
@@ -249,46 +250,51 @@ class CanonicalPeriodBackfillService:
         }
 
     @staticmethod
-    def _persisted_draw_guard_detail(session, event_id: int) -> str | None:
-        """Reject a persisted draw for every canonical-period strategy."""
-        winner = (
-            session.query(Result.winner)
-            .filter(Result.event_id == int(event_id))
-            .scalar()
-        )
-        if str(winner or "").strip().upper() == "X":
-            return (
-                f"event {event_id} has persisted result winner='X'; "
-                "canonical-period conversion is unsafe"
-            )
-        return None
-
-    @staticmethod
     def _persisted_draw_guard_details(
         session, event_ids: Iterable[int]
     ) -> dict[int, str]:
-        """Check persisted draws for an audit page with one bounded query."""
+        """Reject persisted draws for every strategy, with one bounded query.
+
+        winner='X' is the regulation result: when the stored overtime or penalties
+        decide the event, the decisive market has a winner and is safe to convert.
+        """
         ids = [int(event_id) for event_id in event_ids]
         if not ids:
             return {}
-        draw_ids = {
-            int(event_id)
-            for event_id, winner in session.query(Result.event_id, Result.winner)
+        results = (
+            session.query(
+                Result.event_id,
+                Result.winner,
+                Result.home_score,
+                Result.away_score,
+                Result.home_sets,
+                Result.away_sets,
+            )
             .filter(Result.event_id.in_(ids))
             .all()
-            if str(winner or "").strip().upper() == "X"
-        }
+        )
         return {
-            event_id: (
-                f"event {event_id} has persisted result winner='X'; "
-                "canonical-period conversion is unsafe"
+            int(row.event_id): (
+                f"event {row.event_id} has persisted result winner='X' without a "
+                "decisive overtime or penalties score; canonical-period conversion is unsafe"
             )
-            for event_id in draw_ids
+            for row in results
+            if str(row.winner or "").strip().upper() == "X"
+            and decisive_winner(
+                {
+                    "winner": "X",
+                    "home_score": row.home_score,
+                    "away_score": row.away_score,
+                    "home_sets": row.home_sets,
+                    "away_sets": row.away_sets,
+                }
+            )[0]
+            is None
         }
 
     def _event_guard_detail(self, session, event_id: int) -> str | None:
         """Shared draw guard rechecked under row locks immediately before apply."""
-        return self._persisted_draw_guard_detail(session, event_id)
+        return self._persisted_draw_guard_details(session, [event_id]).get(int(event_id))
 
     def _event_guard_details(
         self, session, event_ids: Iterable[int]

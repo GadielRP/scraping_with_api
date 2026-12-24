@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -112,18 +113,27 @@ def test_validate_home_away_markets_require_anchor():
     assert "no Home/Away market" in detail
 
 
-def test_event_guard_detail_result_draw():
-    scope = BackfillScope(sport_names=frozenset({"ice hockey"}))
-    service = BinaryChoiceStructureBackfillService(scope=scope)
+@pytest.mark.parametrize(
+    ("home_score", "away_score", "home_sets", "away_sets", "rejected"),
+    [
+        (2, 1, "0-0-1-(1)", "0-1-0-(0)", False),  # Decided in overtime
+        (2, 2, "1-0-1", "1-0-1", True),
+    ],
+)
+def test_event_guard_detail_result_draw(home_score, away_score, home_sets, away_sets, rejected):
+    service = BinaryChoiceStructureBackfillService(
+        scope=BackfillScope(sport_names=frozenset({"ice hockey"}))
+    )
+    session = MagicMock()
+    session.query.return_value.filter.return_value.all.return_value = [
+        SimpleNamespace(
+            event_id=999, winner="X", home_score=home_score, away_score=away_score,
+            home_sets=home_sets, away_sets=away_sets,
+        )
+    ]
 
-    mock_session = MagicMock()
-    mock_query = mock_session.query.return_value
-    mock_filter = mock_query.filter.return_value
-    mock_filter.scalar.return_value = "X"
-
-    detail = service._event_guard_detail(mock_session, event_id=999)
-    assert detail is not None
-    assert "winner='X'" in detail
+    details = service._persisted_draw_guard_details(session, [999])
+    assert ("winner='X'" in details.get(999, "")) is rejected
 
 
 def test_manifest_v2_sha256_integer_key_normalization(tmp_path):
