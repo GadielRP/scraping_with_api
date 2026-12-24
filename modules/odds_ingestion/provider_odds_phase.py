@@ -54,6 +54,49 @@ def should_extract_odds(candidate: dict) -> bool:
     return candidate.get("should_extract_odds") is True
 
 
+def _moment_value(minutes_until_start) -> int | None:
+    if minutes_until_start is None or isinstance(minutes_until_start, bool):
+        return None
+    try:
+        return int(minutes_until_start)
+    except (TypeError, ValueError):
+        return None
+
+
+def restrict_candidates_to_allowed_moments(
+    candidates: list[dict],
+    allowed_moments: Collection[int] | None,
+    *,
+    provider: str,
+) -> list[dict]:
+    """Keep extractable events outside a provider moment allowlist out.
+
+    ``None`` or an empty collection means this extra gate is off. The shared
+    candidate plan is not mutated, so other providers and key-moment evaluation
+    still see every orchestrator-eligible moment.
+    """
+    if not allowed_moments:
+        return candidates
+
+    allowed = {int(moment) for moment in allowed_moments}
+    eligible: list[dict] = []
+    skipped = 0
+    for candidate in candidates:
+        if _moment_value(candidate.get("minutes_until_start")) in allowed:
+            eligible.append(candidate)
+            continue
+        if should_extract_odds(candidate):
+            skipped += 1
+    if skipped:
+        logger.info(
+            "🚫 Skipping %s %s odds extraction outside allowed moments %s",
+            skipped,
+            provider,
+            sorted(allowed),
+        )
+    return eligible
+
+
 def restrict_candidates_to_tracked_competitions(
     candidates: list[dict],
     tracked_competition_ids: Collection[int] | None,

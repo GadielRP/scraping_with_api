@@ -9,7 +9,10 @@ from datetime import datetime
 
 from infrastructure.persistence.repositories import EventOddsSourceState
 from modules.jobs.pre_start_check_job.moment_policy import is_live_odds_moment
-from modules.odds_ingestion import should_extract_odds
+from modules.odds_ingestion import (
+    restrict_candidates_to_allowed_moments as _restrict_candidates_to_allowed_moments,
+    should_extract_odds,
+)
 
 from .constants import ODDSPAPI_SOURCE
 
@@ -52,47 +55,18 @@ def _is_live_moment(minutes_until_start: int | float | None) -> bool:
     return is_live_odds_moment(minutes_until_start)
 
 
-def _moment_value(minutes_until_start) -> int | None:
-    if minutes_until_start is None or isinstance(minutes_until_start, bool):
-        return None
-    try:
-        return int(minutes_until_start)
-    except (TypeError, ValueError):
-        return None
-
-
 def restrict_candidates_to_allowed_moments(
     candidates: list[dict],
     allowed_moments: Collection[int] | None,
     *,
     provider: str = "Oddspapi",
 ) -> list[dict]:
-    """TEMPORARY: keep extractable events outside a provider moment allowlist out.
-
-    ``None`` or an empty collection means this extra gate is off. The shared
-    candidate plan is not mutated, so SofaScore and key-moment evaluation still
-    see every orchestrator-eligible moment.
-    """
-    if not allowed_moments:
-        return candidates
-
-    allowed = {int(moment) for moment in allowed_moments}
-    eligible: list[dict] = []
-    skipped = 0
-    for candidate in candidates:
-        if _moment_value(candidate.get("minutes_until_start")) in allowed:
-            eligible.append(candidate)
-            continue
-        if should_extract_odds(candidate):
-            skipped += 1
-    if skipped:
-        logger.info(
-            "🚫 Skipping %s %s odds extraction outside allowed moments %s",
-            skipped,
-            provider,
-            sorted(allowed),
-        )
-    return eligible
+    """Delegate to the shared provider moment allowlist with Oddspapi as default."""
+    return _restrict_candidates_to_allowed_moments(
+        candidates,
+        allowed_moments,
+        provider=provider,
+    )
 
 
 def select_oddspapi_pre_start_candidates(

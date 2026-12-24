@@ -705,12 +705,14 @@ class MarketOddsIngestionService:
         home_team: str | None = None,
         away_team: str | None = None,
         debug_mode: bool = False,
+        include_live_markets: bool = True,
     ) -> MarketIngestionResult:
         source = MarketOddsIngestionService._normalize_source(source, "sofascore")
         adapted_response = SofaScoreMarketAdapter.from_event_odds_response(
             odds_response,
             home_team=home_team,
             away_team=away_team,
+            include_live_markets=include_live_markets,
         )
         if debug_mode:
             logger.info(

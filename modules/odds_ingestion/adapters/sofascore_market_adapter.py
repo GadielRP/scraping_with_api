@@ -14,6 +14,8 @@ class SofaScoreMarketAdapter:
         odds_response: Dict,
         home_team: str | None = None,
         away_team: str | None = None,
+        *,
+        include_live_markets: bool = True,
     ) -> Dict:
         if not odds_response:
             return {"markets": []}
@@ -28,6 +30,7 @@ class SofaScoreMarketAdapter:
                         market,
                         home_team=home_team,
                         away_team=away_team,
+                        include_live_markets=include_live_markets,
                     )
                 )
                 is not None
@@ -42,6 +45,7 @@ class SofaScoreMarketAdapter:
                         market,
                         home_team=home_team,
                         away_team=away_team,
+                        include_live_markets=include_live_markets,
                     )
                 )
                 is not None
@@ -52,6 +56,7 @@ class SofaScoreMarketAdapter:
             odds_response,
             home_team=home_team,
             away_team=away_team,
+            include_live_markets=include_live_markets,
         )
 
     @staticmethod
@@ -71,8 +76,17 @@ class SofaScoreMarketAdapter:
         entry: Dict,
         home_team: str | None = None,
         away_team: str | None = None,
+        *,
+        include_live_markets: bool = True,
     ) -> Dict:
-        raw_choices = entry.get("choices", []) if isinstance(entry, dict) else []
+        if not isinstance(entry, dict):
+            return {"markets": []}
+
+        is_live = bool(entry.get("isLive", False))
+        if is_live and not include_live_markets:
+            return {"markets": []}
+
+        raw_choices = entry.get("choices", [])
         choices = SofaScoreMarketAdapter._normalize_choices(
             raw_choices,
             home_team=home_team,
@@ -110,7 +124,7 @@ class SofaScoreMarketAdapter:
         market = {
             "marketName": market_name,
             "lineValue": line_value,
-            "isLive": bool(entry.get("isLive", False)),
+            "isLive": is_live,
             "choices": choices,
         }
         if market_group:
@@ -133,12 +147,15 @@ class SofaScoreMarketAdapter:
         market: Dict,
         home_team: str | None = None,
         away_team: str | None = None,
+        *,
+        include_live_markets: bool = True,
     ) -> Dict | None:
         normalized = dict(market or {})
         adapted = SofaScoreMarketAdapter._adapt_single_odds_entry_to_market_response(
             normalized,
             home_team=home_team,
             away_team=away_team,
+            include_live_markets=include_live_markets,
         )
         markets = adapted.get("markets", [])
         return markets[0] if markets else None

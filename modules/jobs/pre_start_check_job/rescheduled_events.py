@@ -12,6 +12,9 @@ from modules.sofascore import api_client
 from modules.sofascore.event_identity import resolve_sofascore_event_identity
 from modules.sofascore.odds_fetcher import SofaScoreOddsFetcher
 from modules.jobs.pre_start_check_job.moment_policy import dual_process_moments
+from modules.jobs.pre_start_check_job.providers.sofascore.settings import (
+    SOFASCORE_PRE_START_SETTINGS,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +90,7 @@ def handle_rescheduled_event(event_id: int, event_repo, minutes_until_start: int
             source="sofascore",
             home_team=event.home_team,
             away_team=event.away_team,
+            include_live_markets=SOFASCORE_PRE_START_SETTINGS.ingest_live_markets,
         )
         # This is source-level evidence, independent of canonical persistence.
         if getattr(fetch_result, "provider_has_odds", None) is True:

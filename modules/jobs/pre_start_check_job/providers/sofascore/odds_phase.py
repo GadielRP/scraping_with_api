@@ -17,6 +17,7 @@ from modules.jobs.pre_start_check_job.odds_source_state import (
 from modules.odds_ingestion import (
     MarketOddsIngestionService,
     ProviderOddsSummary,
+    restrict_candidates_to_allowed_moments,
     restrict_candidates_to_tracked_competitions,
     run_provider_odds_phase,
 )
@@ -24,6 +25,7 @@ from modules.sofascore import api_client
 from modules.sofascore.odds_fetcher import SofaScoreOddsFetcher
 
 from .debug_response_writer import SofaScoreDebugResponseWriter
+from .settings import SOFASCORE_PRE_START_SETTINGS, SofaScorePreStartSettings
 from .tennis_observations import enrich_tennis_observations
 
 logger = logging.getLogger(__name__)
@@ -51,12 +53,18 @@ def run_sofascore_pre_start_odds(
     odds_fetcher: SofaScoreOddsFetcher | None = None,
     tracked_competition_ids: Collection[int] | None = None,
     cooldown=None,
+    settings: SofaScorePreStartSettings = SOFASCORE_PRE_START_SETTINGS,
 ) -> ProviderOddsSummary:
     """Fetch eligible SofaScore odds and persist confirmed 404s in one update."""
     logger.info("🔵 SofaScore pre-start odds starting...")
     events_to_process = restrict_candidates_to_tracked_competitions(
         events_to_process,
         tracked_competition_ids,
+        provider="SofaScore",
+    )
+    events_to_process = restrict_candidates_to_allowed_moments(
+        events_to_process,
+        settings.allowed_moments,
         provider="SofaScore",
     )
     fetcher = odds_fetcher or SofaScoreOddsFetcher(api_client)
@@ -118,6 +126,7 @@ def run_sofascore_pre_start_odds(
             home_team=event_data.get("home_team"),
             away_team=event_data.get("away_team"),
             debug_mode=debug_mode,
+            include_live_markets=settings.ingest_live_markets,
         )
 
     tracked_set = (
