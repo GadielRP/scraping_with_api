@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from infrastructure.persistence.repositories.market_mapping_repository import (
     CanonicalMarketResolution,
     CanonicalOutcomeResolution,
@@ -1291,6 +1293,37 @@ def test_sofascore_adapter_leaves_team_semantics_for_canonical_normalizer():
         "(-1.5) HJK",
     ]
     assert market["choices"][0]["sourceOutcomeId"] == "11"
+
+
+@pytest.mark.parametrize(
+    ("sport_id", "market_name", "market_type", "period", "outcomes", "expected"),
+    [
+        (15, "Total", "totals", "fulltime", ("Over", "Under"), "over_under_full_time"),
+        (15, "Total (incl. overtime and penalties)", "totals", "result", ("Over", "Under"),
+         "over_under_full_time_including_overtime"),
+        (15, "Handicap", "spreads", "fulltime", ("1", "2"), "handicap_full_time"),
+        (15, "Handicap (incl. overtime and penalties)", "spreads", "result", ("1", "2"),
+         "handicap_full_time_including_overtime"),
+        (22, "Handicap", "spreads", "fulltime", ("1", "2"), "handicap_full_time"),
+        (14, "Handicap", "spreads", "overtime", ("1", "2"), None),
+        (14, "Result (incl. overtime)", "1x2", "result", ("1", "X", "2"), None),
+        (10, "Over Under (incl. overtime and penalties)", "totals", "result", ("Over", "Under"), None),
+        (12, "Total Points", "totals-points", "result", ("Over", "Under"), None),
+        (12, "Point Handicap", "spreads-points", "result", ("1", "2"), None),
+        *(
+            (sport_id, "Winner", "moneyline", "result", ("1", "2"), "home_away_full_time_including_overtime")
+            for sport_id in (12, 22, 23, 26)
+        ),
+        (22, "1X2", "1x2", "fulltime", ("1", "X", "2"), "1x2_full_time"),
+        (10, "To Qualify", "toqualify", "result", ("1", "2"), "to_qualify_full_time_including_overtime"),
+        (10, "To Qualify Full Time", "toqualify", "fulltime", ("1", "2"), "to_qualify_full_time"),
+    ],
+)
+def test_resolve_oddspapi_key_separates_regulation_from_overtime(
+    sport_id, market_name, market_type, period, outcomes, expected
+) -> None:
+    item = catalog_item(market_type=market_type, market_name=market_name, period=period, outcomes=outcomes)
+    assert resolve_oddspapi_key({**item, "sportId": sport_id})[0] == expected
 
 
 def test_resolve_oddspapi_key_handicap_asian_european_distinction() -> None:

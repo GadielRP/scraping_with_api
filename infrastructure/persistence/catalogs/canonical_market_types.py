@@ -113,6 +113,9 @@ CANONICAL_MARKET_TYPE_IDS = {
     "first_team_to_score_full_time": 37,
     "next_goal_full_time": 38,
     "tie_break_in_match_extra_time": 39,
+    "handicap_full_time": 40,
+    "to_qualify_full_time_including_overtime": 41,
+    "to_qualify_full_time": 42,
 }
 
 
@@ -133,6 +136,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         oddspapi_match={
             # moneyline is intentionally excluded: old resolver rejected 3-way moneylines.
             "market_type": {"1x2", "homeaway", "matchwinner", "winner"},
+            "exclude_market_names": {"result (incl. overtime)"},
             "period_lock": "Full Time",
         },
         oddsportal_match={
@@ -291,6 +295,9 @@ CANONICAL_MARKET_TYPE_SEEDS = {
                 "winner (incl. extra innings)",
                 # Ice hockey shootout markets include overtime and penalty shots.
                 "winner (incl. overtime and penalties)",
+                # Tennis, volleyball, handball and rugby: published with period "result",
+                # the final outcome. Handball and rugby regulation time is their 1X2.
+                "winner",
             },
             "period_lock": "Full Time",
         },
@@ -345,6 +352,37 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         },
     ),
 
+    # Who advances from a tie. On two-legged ties the price depends on the other leg,
+    # so these are never the winner of the match itself.
+    "to_qualify_full_time_including_overtime": _seed(
+        name="To Qualify Full Time Including Overtime",
+        group="To Qualify",
+        period="Full Time Including Overtime",
+        family="side_2way",
+        requires_line_value=False,
+        trajectory=False,
+        order=27,
+        oddspapi_match={
+            "market_type": {"toqualify"},
+            "market_name": {"to qualify"},
+            "period_lock": "Full Time",
+        },
+    ),
+    "to_qualify_full_time": _seed(
+        name="To Qualify Full Time",
+        group="To Qualify",
+        period="Full Time",
+        family="side_2way",
+        requires_line_value=False,
+        trajectory=False,
+        order=28,
+        oddspapi_match={
+            "market_type": {"toqualify"},
+            "market_name": {"to qualify full time"},
+            "period_lock": "Full Time",
+        },
+    ),
+
     "over_under_full_time": _seed(
         name="Over/Under Full Time",
         group="Over/Under",
@@ -364,13 +402,13 @@ CANONICAL_MARKET_TYPE_SEEDS = {
                 "gametotal",
                 "totalpoints",
                 "matchgoals",
-                "totals-points",
             },
             # OT / extras totals are not regulation full-time O/U.
             "exclude_market_names": {
                 "over under (incl. overtime)",
                 "total (incl. overtime)",
                 "total (incl. overtime and penalties)",
+                "over under (incl. overtime and penalties)",
                 "over under (incl. extra innings)",
                 "over under frames",
                 "over under rounds",
@@ -432,6 +470,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
             "market_name": {
                 "over under (incl. overtime)",
                 "total (incl. overtime)",
+                "total (incl. overtime and penalties)",
                 "over under (incl. extra innings)",
             },
             "period_lock": "Full Time",
@@ -493,6 +532,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         },
         oddspapi_match={
             "market_type": {"totalcards", "totals-bookings"},
+            "exclude_market_names": {"bookings - over under (incl. overtime)"},
             "period_lock": "Full Time",
         },
         enabled_for_ingestion=False,
@@ -513,6 +553,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         },
         oddspapi_match={
             "market_type": {"corners2way", "totals-corners"},
+            "exclude_market_names": {"corners - over under (incl. overtime)"},
             "period_lock": "Full Time",
         },
         enabled_for_ingestion=False,
@@ -617,10 +658,9 @@ CANONICAL_MARKET_TYPE_SEEDS = {
             "market_period": FULL_TIME_PERIODS,
         },
         oddspapi_match={
-            "market_type": {"spreads", "spreads-points"},
+            "market_type": {"spreads"},
             "market_name": {
                 "asian handicap",
-                "point handicap",
             },
             "period_lock": "Full Time",
         },
@@ -666,6 +706,20 @@ CANONICAL_MARKET_TYPE_SEEDS = {
             "period_lock": "Full Time",
         },
     ),
+    "handicap_full_time": _seed(
+        name="Handicap Full Time",
+        group="Handicap",
+        period="Full Time",
+        family="spread_2way",
+        requires_line_value=True,
+        trajectory=True,
+        order=53,
+        oddspapi_match={
+            "market_type": {"spreads"},
+            "market_name": {"handicap"},
+            "period_lock": "Full Time",
+        },
+    ),
     "handicap_full_time_including_overtime": _seed(
         name="Handicap Full Time Including Overtime",
         group="Handicap",
@@ -683,6 +737,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
             "market_type": {"spreads"},
             "market_name": {
                 "handicap (incl. overtime)",
+                "handicap (incl. overtime and penalties)",
                 "handicap (incl. extra innings)",
             },
             "period_lock": "Full Time",
@@ -776,6 +831,7 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         },
         oddspapi_match={
             "market_type": {"bothteamsscore"},
+            "exclude_market_names": {"both teams to score (incl. overtime)"},
             "period_lock": "Full Time",
         },
         enabled_for_ingestion=False,
@@ -809,7 +865,10 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         trajectory=False,
         order=70,
         oddspapi_match={
-            "exclude_market_names": {"First Goal (incl. overtime and penalties)"},
+            "exclude_market_names": {
+                "first goal (incl. overtime)",
+                "first goal (incl. overtime and penalties)",
+            },
             "market_type": {"firstgoal"},
             "period_lock": "Full Time",
             "outcome_role_sets": [{"1", "no_goal", "2"}],
@@ -825,7 +884,10 @@ CANONICAL_MARKET_TYPE_SEEDS = {
         trajectory=False,
         order=71,
         oddspapi_match={
-            "exclude_market_names": {"last goal (incl. overtime and penalties)"},
+            "exclude_market_names": {
+                "last goal (incl. overtime)",
+                "last goal (incl. overtime and penalties)",
+            },
             "market_type": {"lastteamtoscore", "lastgoal"},
             "period_lock": "Full Time",
             "outcome_role_sets": [{"1", "no_goal", "2"}],

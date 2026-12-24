@@ -126,6 +126,7 @@ class OddspapiPreStartSettings:
         "home_away_full_time_including_overtime",
         "over_under_full_time_including_overtime",
         "asian_handicap_full_time_including_overtime",
+        "handicap_full_time",
         "handicap_full_time_including_overtime",
         "handicap_first_to_fifth_inning",
         "home_away_first_to_fifth_inning",
@@ -133,7 +134,8 @@ class OddspapiPreStartSettings:
     )
     exchange_main_line_only: bool = True
     exchange_include_player_props: bool = False
-    exchange_max_outcomes_per_event: int = 8
+    # Hockey: 1X2 (3) más cuatro mercados de dos lados (8).
+    exchange_max_outcomes_per_event: int = 11
     exchange_max_requests_per_run: int = 40
 
     # ------------------------------------------------------------------
