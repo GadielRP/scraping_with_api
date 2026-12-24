@@ -14,7 +14,7 @@ For example, the 2026-10-05 17:07 Mexico City pass targets 2026-10-06 UTC. Retri
 
 `DailyDiscoveryLog.run_slot` stores the pass name in the existing `(date, run_slot, sport)` key. Migration `20261007_01` renames `next_utc_day` to `anticipada` and `current_utc_day` to `actualizacion`; it preserves dates actually queried, statuses, attempts and timestamps. Previously queried future dates are not rewritten retrospectively.
 
-After SofaScore, the runtime retries due Fixture Discovery occurrences using their original scheduled dates. It reuses Oddspapi's existing durable run marker: success is skipped unless a relevant SofaScore sport has completed after that success. `ODDSPAPI.reconciliation_enabled` defaults to `True` and permits reconciliation after recovered ingestion or the morning update without replaying an unchanged successful target every 30 minutes. Set it to `False` to keep successful fixture runs completed even after newer SofaScore work; failed, missing and interrupted runs remain retryable. Existing mappings are reused by the batch resolver. No per-fixture retry queue is added. Failed or missing fixture runs are also retried until the target UTC day ends; startup alone marks abandoned running markers as interrupted.
+After SofaScore, the runtime retries due Fixture Discovery occurrences using their original scheduled dates. It reuses Oddspapi's existing durable run marker: success is skipped unless reconciliation is enabled and a relevant SofaScore sport has completed after that success. `ODDSPAPI.reconciliation_enabled` defaults to `False`, keeping successful fixture runs completed even after newer SofaScore work; set it to `True` to enable reconciliation after recovered ingestion or the morning update without replaying an unchanged successful target every 30 minutes. Failed, missing and interrupted runs remain retryable regardless of this flag. Existing mappings are reused by the batch resolver. No per-fixture retry queue is added. Failed or missing fixture runs are also retried until the target UTC day ends; startup alone marks abandoned running markers as interrupted.
 
 Discard-memory cleanup runs first on **every heartbeat**, even when every sport is already completed. Its existing enabled toggle and three-day retention remain in `modules/events/discards/settings.py` / Config. There is no separate timed cleanup job.
 
@@ -67,8 +67,10 @@ in `.env`; `SUPPORTED_SPORTS` remains a shared application constraint.
 [investigation and plan](../analysis/discovery-filter-plan.md) for evidence and
 the estimated scope of the initial exclusions. Existing history is retained.
 
-SofaScore discovery also enables `SOFASCORE.round_filter_enabled=True` with
-`SOFASCORE.allowed_rounds=frozenset({"regular-season"})` by default. The shared
+SofaScore discovery also enables `SOFASCORE.round_filter_enabled=True`:
+`SofascoreDiscoverySettings.allowed_rounds` defaults to
+`frozenset({"regular-season"})`, while the active runtime `SOFASCORE` instance
+configures `frozenset({"regular-season", "knockouts/playoffs"})`. The shared
 raw-event gate classifies only the round using the pure helpers in
 `modules/sofascore/event_metadata.py`, after the cheaper filters and before
 normalizing participants or persisting events, mappings or odds. Daily, dropping
@@ -87,8 +89,9 @@ revalidating an already normalized event; it does not invoke the raw classifier.
 
 The allowlist compares trimmed, case-insensitive names and treats underscores as
 hyphens: `regular-season` matches the existing internal `regular_season` value.
-Known phases such as `friendly`, `qualification`, `preseason`,
-`relegation/promotion` and `knockouts/playoffs` require explicit inclusion.
+Known phases such as `friendly`, `qualification`, `pre-season` (normalized from
+`pre_season`), `relegation/promotion` and `knockouts/playoffs` require explicit
+inclusion.
 Unrecognized `roundInfo.slug` values retain the normalizer's existing raw
 fallback and must also appear in the allowlist. For example, use
 `frozenset({"regular-season", "knockouts/playoffs", "custom-stage"})` to allow
@@ -136,13 +139,18 @@ runs. An interruption with admitted events not included in a completed write
 result reports `phase=incomplete` and `events_unprocessed`; their final database
 state cannot be inferred from those counters alone.
 
-The last `Daily discovery summary` includes all sports, even on interruption.
-`events_filtered` is the total rejected at the source and before writes;
-`events_filtered_at_source`, `events_filtered_before_write`,
-`source_filter_reasons`, `write_filter_reasons` and combined
-`event_filter_reasons` identify each stage and reason. Discard-memory blocks are
-reported separately as `events_blocked_by_discard_memory`, replacing the
-ambiguous `events_discarded` label. The generic writer likewise logs
+The final audit covers all sports, even on interruption. `events_filtered` (the
+total rejected at the source and before writes), `events_filtered_at_source`,
+`events_filtered_before_write`, `source_filter_reasons`, `write_filter_reasons`,
+combined `event_filter_reasons`, `events_blocked_by_discard_memory`,
+`tournaments_filtered`, `tournament_filter_reasons` and
+`tournament_skip_reasons` appear in `Daily discovery batch` logs and the
+returned `stats` dict. In the final log audit, `log_daily_filter_summary` emits
+`Discovery filters` stage tables (`stage=source`, `stage=before_write`,
+`stage=calendar`), followed by the compact `Daily discovery summary`
+(`filtered=...`, `discard_memory=...`, `skip_reasons=...`). Discard-memory
+blocks remain separate from filter rejections, replacing the ambiguous
+`events_discarded` label; the generic writer likewise logs
 `blocked_by_discard_memory`. `tournaments_filtered` and
 `tournament_filter_reasons` count calendar entries, not events; duplicates,
 missing IDs, empty schedules and HTTP 404s appear in `tournament_skip_reasons`.

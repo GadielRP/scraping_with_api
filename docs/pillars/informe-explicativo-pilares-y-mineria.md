@@ -45,7 +45,7 @@ conclusión principal rápidamente y la segunda conserva el detalle para auditor
 y minería. P1 Side resume dirección, fuerza y estado; P1 Totals mantiene separado
 su score direccional del composite. P2 muestra FT y el periodo secundario; P3
 expone las líneas por periodo; P4 resume los contratos principales de
-`CHECKPOINT_VIEW`; P5 presenta la memoria 1X2 por bookmaker.
+`CHECKPOINT_VIEW`; P5 presenta la memoria del moneyline de tiempo completo cotizado (`1X2` o `Home/Away`) por bookmaker.
 
 Los engines de cada pilar construyen los dos bloques y los guardan juntos en
 `output_payload`. No se derivan señales nuevas ni se duplican métricas. El log
@@ -301,15 +301,15 @@ Su puntuación completa se conserva. En la agregación de P1, su influencia se a
 
 **Pregunta:** ¿qué coste competitivo tendría no sumar puntos en este momento de la temporada?
 
-M5 utiliza clasificación, puntos, objetivos, posiciones de corte y partidos restantes. Su aplicabilidad actual exige haber disputado al menos el 70% de la temporada regular.
+M5 utiliza la clasificación, la asignación de plazas del perfil competitivo, las reglas de permanencia y los partidos restantes. Su aplicabilidad actual exige haber disputado al menos el 70% de la temporada regular y que queden partidos por jugar.
 
 Fuera de esa ventana queda inactivo con su motivo. La falta de participación no significa presión cero observada: significa que esta regla contextual no corresponde o no puede aplicarse.
 
-Cuando participa, identifica situaciones como alcanzar una zona objetivo, disputar una plaza o evitar una zona de peligro. Combina la gravedad base del objetivo, el régimen competitivo y la urgencia derivada de las distancias y puntos restantes. Después compara el coste del local y del visitante.
+Cuando participa, sitúa a cada equipo en las escaleras de resultados de su competición (plazas continentales, postemporada y permanencia) e identifica las fronteras que defiende o persigue frente al rival más cercano. Cada frontera se valora según la diferencia de valor competitivo entre los dos resultados en juego multiplicada por su urgencia, calculada a partir de la distancia y el máximo de puntos aún posibles (`scoring.maximum_per_game` × partidos restantes, según el sistema de puntuación de cada competición). El coste de cada equipo es el de su frontera más cara, y el contraste final compara el coste del local menos el del visitante.
 
-La implementación contiene supuestos concretos, entre ellos tres puntos por victoria y posiciones de corte configuradas en el motor. La lectura debe interpretarse dentro de esas reglas; no es una medición directa de motivación psicológica.
+La lectura debe interpretarse dentro de las reglas competitivas declaradas en cada perfil; no es una medición directa de motivación psicológica.
 
-M5 no utiliza cuotas para decidir qué participante tiene mayor presión. Conserva objetivos, distancias, régimen, urgencia, costes y el contraste final.
+M5 no utiliza cuotas para decidir qué participante tiene mayor presión. Conserva fronteras, resultados en juego, valores, distancias, horizontes, urgencias, costes y el contraste final.
 
 ### 4.7. M6: evolución estructural
 
@@ -967,9 +967,9 @@ Esto permite relacionar una puntuación con las reglas y el código que la produ
 
 ### 11.10. Los logs `🏁`
 
-Después de confirmar la persistencia, el recorrido emite resúmenes finales para los seis ámbitos. Identifican evaluación, evento, participantes, corte temporal, estado, valores finales y motivos disponibles.
+Después de confirmar la persistencia, el recorrido emite resúmenes finales únicamente para los pilares habilitados (los ámbitos deshabilitados se persisten igualmente como `SKIPPED`, pero no generan bloque `🏁`). Identifican evaluación, evento, participantes, corte temporal, estado, valores finales y motivos disponibles.
 
-P5 muestra perfiles por casa; P2–P4 muestran lecturas por mercado o serie. También aparecen ámbitos deshabilitados o sin cálculo.
+P5 muestra perfiles por casa; P2–P4 muestran lecturas por mercado o serie. Entre los pilares habilitados también aparecen ámbitos omitidos por condición del evento o sin cálculo.
 
 Los logs facilitan la revisión humana. La reconstrucción detallada utiliza los datos persistidos, porque el resumen de consola no repite todas las entradas, trazas y muestras.
 

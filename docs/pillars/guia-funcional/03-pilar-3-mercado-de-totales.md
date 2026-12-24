@@ -2,7 +2,7 @@
 
 [Volver a la guía principal](00-flujo-principal.md) · [P1: estructura deportiva](01-pilar-1-estructura-deportiva.md) · [P2: lado](02-pilar-2-mercado-de-lado.md) · [P4: movimiento](04-pilar-4-movimiento-temporal.md) · [P5: memoria](05-pilar-5-memoria-de-precios.md)
 
-El motor `p3-signal-profile-v3`, revisado el 9 de octubre de 2026, estudia **cómo el mercado de totales se inclina hacia mayor o menor anotación y cómo coinciden o discrepan sus lecturas**.
+El motor `p3-signal-profile-v4.2-executive-summary`, revisado el 9 de octubre de 2026, estudia **cómo el mercado de totales se inclina hacia mayor o menor anotación y cómo coinciden o discrepan sus lecturas**.
 
 No calcula los goles o puntos esperados desde resultados deportivos. Esa tarea pertenece a la rama de [totales de P1](01-pilar-1-estructura-deportiva.md). P3 utiliza precios y líneas del mercado.
 
@@ -168,7 +168,7 @@ Ejemplo: tiempo completo apunta a OVER y primera mitad a UNDER. La relación es 
 
 Los nombres de entrada se interpretan por partes. `PIN_FT_OU_LINE` es la línea de totales de Pinnacle para tiempo completo; `B365_1H_UNDER_ODDS` es la cuota Under de bet365 para primera mitad; `BF_OU_LAY_OVER_FULL_TIME_EXCHANGE_SIZE` es la cantidad disponible en LAY Over del exchange para tiempo completo.
 
-`trace` conserva evento, mercado, periodo, línea, casa, proveedor, resultado, quote/snapshot, momentos y lado/nivel del exchange. Es la procedencia de un ingrediente, no otro indicador.
+`trace` conserva mercado, periodo, línea, casa, proveedor, resultado, quote/snapshot, momentos y lado/nivel del exchange. Es la procedencia de un ingrediente, no otro indicador.
 
 ## 10. Paquete de salida e interpretación
 

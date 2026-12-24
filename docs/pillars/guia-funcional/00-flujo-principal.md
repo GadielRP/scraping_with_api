@@ -36,10 +36,10 @@ El punto de entrada es [run_pre_start_check_job.py](../../../modules/jobs/pre_st
 3. **Inicia la consulta complementaria de OddsPortal.** Puede trabajar mientras continúa el recorrido principal. Sus cuotas de apertura y participación en alertas tienen reglas propias.
 4. **Construye el plan de candidatos.** `PreStartEventPlan` reúne una lista de eventos y un índice por identificador. Cada candidato contiene horario, minutos, información adicional y si corresponde recoger cuotas ahora. Si el proveedor anuncia otro horario, se corrige antes de utilizar la lectura prevista.
 5. **Completa observaciones y recoge cuotas.** SofaScore y Oddspapi guardan sus precios antes de la evaluación que depende de ellos.
-6. **Selecciona momentos de análisis.** El conjunto general predeterminado es 120, 30, 5, 1, 0 y −5 minutos. El ciclo normal excluye el momento de cierre, habitualmente 1, que tiene un recorrido específico. La lista de momentos de ejecución de pilares puede ser más pequeña: recoger cuotas no implica calcular todos los pilares cada vez.
+6. **Selecciona momentos de análisis.** El conjunto general predeterminado es 360, 120, 30, 5, 1, 0 y −5 minutos. El ciclo normal excluye el momento de cierre, habitualmente 1, que tiene un recorrido específico. La lista de momentos de ejecución de pilares puede ser más pequeña: recoger cuotas no implica calcular todos los pilares cada vez.
 7. **Prepara el expediente.** [key_moment_evaluation.py](../../../modules/jobs/pre_start_check_job/key_moment_evaluation.py) construye un `EventContext` con participantes, competición, temporada, inicio y observaciones. Añade información de la liga, como número de equipos y partidos de temporada regular.
 8. **Ejecuta las alertas que participen.** Este recorrido ocurre antes de los pilares y puede dejar preparado el historial deportivo que reutiliza P1.
-9. **Carga el historial de cuotas.** Solo carga el de los eventos que analizará. Después fija `evaluation_as_of`, la hora de corte de esa ejecución, para reconocer qué información ya estaba disponible.
+9. **Carga el historial de cuotas.** Solo carga el de los eventos que analizará. La hora de corte `evaluation_as_of` se fija después, por evento, dentro de `pillar_pipeline`, tras completar la preparación de P1 y la captura de muestras de P5.
 10. **Entrega expedientes e historiales al coordinador.** La llamada es `evaluate_and_calculate_pillars_batch`.
 
 Después del análisis de eventos próximos, el trabajo general puede revisar encuentros recientemente iniciados y partidos en juego. Esa continuación no constituye otro pilar.
@@ -65,7 +65,7 @@ Un **objeto** es un expediente con campos relacionados. Una **lista** reúne ele
 | `observations` | Información adicional, como superficie o recinto cuando aplica. |
 | `trajectories_by_event_id` | Índice de historiales de cuotas por evento. |
 | `trajectory_points`, `odds_trajectory` | Observaciones originales del evento. |
-| `EventIdentity` / `event_identity` | Ficha breve con identidad, participantes, inicio, minutos, deporte, fase, competición, temporada, país y estado. La utilizan P2–P5. |
+| `EventIdentity` / `event_identity` | Ficha breve con identidad, participantes, inicio, minutos, deporte, fase, competición, temporada y país. La utilizan P2–P5. |
 | `OddsTrajectoryContext` / `odds_trajectory_context` | Cuotas organizadas por mercado, periodo, línea, casa, resultado y lado del exchange, con momentos y procedencia. |
 | `evaluation_minute` | Minutos restantes usados para seleccionar un momento ya observable. |
 | `evaluation_as_of` | Hora de corte de datos disponibles para esta ejecución. |
@@ -85,7 +85,7 @@ Ejemplo: a cinco minutos del inicio, si existen 120, 30 y 5, elige 5. Si solo ex
 
 El instante nominal es «inicio menos minuto elegido». La tolerancia predeterminada es de tres minutos alrededor de él. La ventana se limita por la hora de corte y, para momentos anteriores al inicio, por el inicio del partido. Así no admite observaciones recogidas después de lo que podía conocer esa ejecución.
 
-Entre candidatos se prefiere la menor distancia al instante nominal. Los empates se resuelven usando el momento efectivo más reciente, luego la recogida más reciente y finalmente la identidad de la observación.
+Para ticks con hora del proveedor (`source_collected_at`), el checkpoint selecciona el último estado con `source_collected_at <= nominal_at` (o el último tick capturado durante la propia ejecución del checkpoint dentro de la ventana). Cuando falta `source_collected_at`, entre candidatos dentro de la ventana se prefiere la menor distancia al instante nominal; los empates se resuelven por recogida más reciente y finalmente por la identidad de la observación.
 
 Hay dos relojes: **cuándo cambió el precio según el proveedor** y **cuándo lo recogió el sistema**. El momento efectivo utiliza la hora del proveedor cuando existe y, en su ausencia, la observación real; no recorta el valor de fuente a la recogida. La selección comprueba disponibilidad y reconstruye checkpoints por el último tick de fuente previo, con tolerancia de observación cuando falta fuente. P4 usa el objetivo en CHECKPOINT_VIEW y la fuente en ADAPTIVE_VIEW, conservando ambos relojes.
 
@@ -106,32 +106,32 @@ P2–P4 utilizan Pinnacle, bet365 y Betfair. P5 calcula memoria por separado par
 ```mermaid
 flowchart TD
     A[Partidos y cuotas guardadas] --> B[Expediente por partido]
-    B --> C[Momento y periodo de mercado]
-    C --> D[P2: lado del mercado]
-    D --> E[P3: totales del mercado]
-    E --> F[P4: evolución temporal]
-    F --> G[P5: memoria de precios]
-    G --> H[Preparar o reutilizar historial deportivo]
-    H --> I[P1: siete módulos de lado]
-    I --> J[P1: totales deportivos]
-    J --> K[Resultados y conservación]
+    B --> C[Preparar P1: perfil, historial y plazas]
+    C --> D[Historial de cuotas, momento y mercados]
+    D --> E[Capturar muestras de P5]
+    E --> F[Fijar evaluation_as_of y snapshot de entradas]
+    F --> G[P1: lado y totales deportivos]
+    G --> H[P2 a P5: lado, totales, movimiento y memoria]
+    H --> I[Persistencia atómica y liberación del snapshot]
 ```
 
 Las flechas indican orden. P3 no usa la puntuación de P2, ni P4 la de P3, ni P5 la de P4. Comparten entradas. P1 tampoco usa esas puntuaciones.
 
 **Organización del lote.** Se prepara un procesador y el mecanismo de conservación. Pueden procesarse varios partidos a la vez. La cantidad de trabajadores es el menor valor entre la capacidad prevista y la cantidad de eventos.
 
-**Preparación de un evento.** Se comprueba que su expediente sea utilizable, esté en el ámbito de competiciones y corresponda a temporada regular. Se construye el historial de cuotas, se selecciona el momento y se preparan los mercados comunes.
+**Preparación de P1 (`_prepare_p1`).** Se comprueba que el expediente sea utilizable, esté en el ámbito de competiciones y corresponda a temporada regular. Si P1 está habilitado y el evento no se omite, se completa el contexto competitivo, se prepara o reutiliza el historial deportivo (`streak_analysis`) y se calculan las plazas (`prepare_qualification`). Para construir el historial deportivo desde cero, el recorrido normal actúa a cinco minutos y necesita identidades completas de participantes, competición y temporada.
 
-**Cálculo de P2, P3 y P4.** Reciben ficha breve, historial, momento y selección. Sus señales y explicaciones se pueden conservar por separado.
+**Preparación de cuotas y mercados.** Se construye `OddsTrajectoryContext`, se selecciona el momento objetivo (`select_target_minute`) y se preparan los mercados comunes (`prepare_event_markets`).
 
-**Cálculo de P5.** Recibe además acceso a la memoria histórica. Cuando se conserva la muestra, muestra y resultado se guardan conjuntamente para poder revisar qué partidos se usaron.
+**Captura de P5 y cierre de frontera.** Al abrir la transacción de evaluación, si P5 está habilitado y el evento no se omite, `prepare_pillar_5` consulta y captura las muestras históricas. Inmediatamente después se fija `evaluation_as_of` para el evento y se construye el `EvaluationSnapshot` con todas las entradas compartidas congeladas.
 
-**Preparación de P1.** Se deja de retener el historial crudo de cuotas. Se completa información de competición si hace falta y se resuelve el historial deportivo. Si ya existe en el expediente, se reutiliza. Si debe construirse, el recorrido normal lo hace a cinco minutos y necesita identidades completas de participantes, competición y temporada.
+**Dos ramas de P1.** Con las entradas ya congeladas, primero se calculan M1–M7 y su combinación de lado (`calculate_p1_side`); después el perfil de totales (`calculate_p1_totals`). Un fallo en totales puede dejar disponible lado. Si no hay historial deportivo, P2–P5 siguen calculándose con normalidad.
 
-**Dos ramas de P1.** Primero M1–M7 y su combinación de lado; después el perfil de totales. Un fallo en totales puede dejar disponible lado. Si no hay historial deportivo, se conservan los resultados anteriores de P2–P5.
+**Cálculo de P2, P3, P4 y P5.** Reciben `EventIdentity`, selección temporal y mercados comunes; P2–P4 reciben el historial de cuotas y P5 recibe las muestras ya preparadas en `prepare_pillar_5`.
 
-**Paquete del evento.** `process_event` entrega `event_id`, `participants`, `pillar_1`, `pillar_1_totals`, `pillar_2`, `pillar_3`, `pillar_4` y `pillar_5`. La función por lotes gestiona ejecución y conservación; no devuelve una lista de paquetes ni un score combinado.
+**Persistencia atómica.** Se guarda el snapshot mediante `append_evaluation` y, a continuación, se libera de memoria la copia del snapshot (incluidas las cuotas crudas). Luego se persisten los seis ámbitos y se comprueba que la evaluación esté completa antes de confirmar la transacción.
+
+**Paquete del evento.** `process_event` entrega `evaluation_id`, `evaluation_as_of`, `event_id`, `participants`, `pillar_1`, `pillar_1_totals`, `pillar_2`, `pillar_3`, `pillar_4` y `pillar_5`. La función por lotes gestiona ejecución y conservación; no devuelve una lista de paquetes ni un score combinado.
 
 ## 8. Lectura de resultados de P2–P5
 
@@ -171,7 +171,7 @@ La ejecución puede terminar normalmente (`COMPLETED`), con errores y resultados
 
 La **minería de resultados**, `mining`, significa guardar salidas y evidencias para estudiarlas después. No añade otra fórmula. P1 se conserva en dos registros, lado y totales; P2–P5 conservan sus señales.
 
-En P5, la muestra guardada permite reconstruir qué partidos históricos entraron en esa ejecución. Si falla la conservación, un cálculo puede seguir disponible, pero no debe presentar una muestra inexistente como guardada. Los problemas de un pilar no invalidan automáticamente los resultados de los demás.
+En P5, la muestra guardada permite reconstruir qué partidos históricos entraron en esa ejecución y comparte transacción con el snapshot y los seis ámbitos. Si falla la persistencia, se revierte toda la transacción de la evaluación y el error se propaga al coordinador. En cambio, un fallo de cálculo en un pilar queda registrado como `ERROR` en su ámbito sin invalidar automáticamente los resultados de los demás.
 
 ### Orden de los logs
 
@@ -181,7 +181,7 @@ El bloque `🏁` presenta, en este orden, el estado, el conteo de señales, el m
 
 P2 y P3 conservan sus señales y contratos en `INTERPRETATION`; P4 conserva las series y sus relaciones completas; P5 conserva los perfiles y muestras de cada casa. El resumen ejecutivo selecciona solo las conclusiones principales. Estas salidas son lecturas independientes: el conteo `computed_signals` no es una puntuación. Los cálculos bloqueados o con error conservan sus motivos en el detalle y no presentan valores calculados.
 
-Con el diagnóstico activado, P4 resume las trayectorias por vista y tipo de valor, agrupa las fuentes y muestra todos los estados de cobertura. Después desarrolla una sola trayectoria de cuotas por checkpoints: puntos, tramos, recorrido, giros, corrección, ventanas y dominancia. Prefiere una trayectoria activa y sin checkpoints ausentes. Los contratos con problemas muestran hasta tres ejemplos por estado; el detalle completo permanece en el resultado. P5 muestra sus perfiles finales en el bloque 🏁 antes de conservarlos.
+Con el diagnóstico activado, P4 resume las trayectorias por vista y tipo de valor, agrupa las fuentes y muestra todos los estados de cobertura. Después desarrolla una sola trayectoria de cuotas por checkpoints: puntos, tramos, recorrido, giros, corrección, ventanas y dominancia. Prefiere una trayectoria activa y sin checkpoints ausentes. Los contratos con problemas muestran hasta tres ejemplos por estado; el detalle completo permanece en el resultado. Los perfiles finales de P5, igual que todos los bloques `🏁` emitidos por `log_pillar_results`, se muestran después de confirmar la transacción.
 
 ## 10. Referencias
 

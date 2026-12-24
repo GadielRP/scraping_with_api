@@ -26,7 +26,7 @@ Para seguir cómo se utilizan conjuntamente las definiciones y fórmulas, lea el
 | [19. Diccionario de salida](#19-diccionario-del-resultado-de-totales) | Significado de todos los campos del objeto de totales. |
 | [20. Fuentes](#20-fuentes-y-documentación-relacionada) | Archivos responsables de cada cálculo. |
 
-La entrada general es `run_pillar_1_team_structure`. Para lado, `calculate_p1_side` llama a M1, M2, M3, M4, M5, M6 y M7, en ese orden. Después combina sus resultados. El coordinador también llama al motor de totales. Una ausencia de resultado de totales no elimina un resultado de lado ya calculado.
+El coordinador `EventPillarProcessor._calculate_p1` (en `pillar_pipeline.py`) ejecuta `calculate_p1_side` y `calculate_p1_totals`. Para lado, `calculate_p1_side` llama a M1, M2, M3, M4, M5, M6 y M7, en ese orden, y después combina sus resultados. Una ausencia de resultado de totales no elimina un resultado de lado ya calculado.
 
 ## 2. El expediente deportivo de entrada
 
@@ -153,7 +153,7 @@ Con 6 victorias de 10 frente a 4 de 10, resulta 0.60 − 0.40 = 0.20. Aquí el e
 
 Para cada equipo obtiene **diferencia por partido = diferencia acumulada ÷ partidos disputados**.
 
-Para poner ese contraste en contexto de liga, reúne las magnitudes de diferencia por partido de equipos con registros utilizables. Prioriza la clasificación conjunta; puede utilizar la respuesta de clasificación de la competición y, si hace falta, registros incluidos en los historiales. Evita contar varias veces al mismo equipo.
+Para poner ese contraste en contexto de liga, reúne las magnitudes de diferencia por partido de equipos con registros utilizables. Prioriza la clasificación conjunta y, si hace falta, utiliza registros incluidos en los historiales. Evita contar varias veces al mismo equipo.
 
 Ordena esas magnitudes y toma el elemento de posición **techo de 0.75 × cantidad**, contando posiciones desde 1. Ese P75 se conserva como `m1_gd_dynamic_scale` y como `dynamic_scale` dentro del detalle de ese componente. En cuatro valores ordenados 0.10, 0.20, 0.40 y 0.80, la escala es 0.40: el tercer valor.
 
@@ -179,9 +179,9 @@ Usa las mismas ventanas. Separa los márgenes positivos y negativos:
 
 - `destroy_power`: media de los márgenes positivos.
 - `collapse_power`: magnitud de la media de los negativos.
-- `net_power`: capacidad de imponerse menos magnitud de las caídas.
+- `net_vol`: capacidad de imponerse menos magnitud de las caídas.
 
-Si no hay márgenes de una clase, su potencia vale cero. Los empates de margen cero no entran en ninguno de esos promedios. Por ventana compara `net_power` local menos visitante; promedia las diferencias de ventanas y limita el resultado.
+Si no hay márgenes de una clase, su potencia vale cero. Los empates de margen cero no entran en ninguno de esos promedios. Por ventana compara `net_vol` local menos visitante; promedia las diferencias de ventanas y limita el resultado.
 
 Por ejemplo, los márgenes +3, +1, −2 y 0 dan potencia positiva 2, caída 2 y potencia neta 0. El cálculo examina el tamaño medio de victorias y derrotas; no los pondera aquí por su frecuencia.
 
@@ -344,7 +344,7 @@ El recorrido de M5 tiene seis pasos:
 
 ### 8.1. Tabla, madurez de temporada y partidos restantes
 
-M5 cuenta las filas válidas de la clasificación: con puesto, puntos no negativos y partidos disputados. Ese conteo es `n_league`. Para cada participante usa su fila directa válida o la busca por nombre. Todas las filas se leen igual: `points`, `games_played` y el puesto (`rank` o `ranking_order`).
+M5 cuenta las filas válidas de la clasificación: con puesto, puntos no negativos y partidos disputados. Ese conteo es `n_league`. Para ambos participantes busca su fila por nombre en `current_standings`. Todas las filas se leen igual: `points`, `games_played` y el puesto (`rank` o `ranking_order`).
 
 La duración sale de `competition_context.current_season_format.games_per_team`: los partidos de temporada regular por equipo en la edición del evento. Sin perfil, M5 devuelve INSUFFICIENT_DATA con motivo MISSING_COMPETITION_RULES. Si falta una duración positiva, devuelve INSUFFICIENT_DATA con motivo MISSING_TOTAL_SEASON_GAMES; no inventa una fase de temporada.
 
@@ -510,13 +510,14 @@ Para encontrar el valor de un destino:
 
 Los resultados deportivos (`NO_BERTH`, `DIVISION_RETAINED`, `RELEGATION_PLAYOFF`, `DIRECT_RELEGATION`) no se declaran: los valora la escala de M5.
 
-`value_source` indica el origen de cada valor:
+`value_source` es un diccionario `{"better": ..., "worse": ...}` que indica el origen de cada valor:
 
-| `value_source` | Significado |
+| Valor en `better` o `worse` | Significado |
 |---|---|
 | `category:CONTINENTAL_ELITE` (u otra categoría) | El perfil declaró esa categoría para el destino. |
 | `declared` | El perfil declaró un valor explícito. |
 | `m5_scale` | Es un resultado deportivo valorado por la escala. |
+| `UNRESOLVED_WILD_CARD_FALLBACK` | En `worse`, cuando queda abierta una reasignación de Wild Card y no se conoce el resultado alternativo. |
 
 ### 8.6. Coste de una frontera y coste del equipo
 
@@ -561,6 +562,7 @@ Su coste es **0.303**. Si dos fronteras cuestan exactamente lo mismo, se elige *
 | `MISSING_COMPETITIVE_VALUE` | El perfil no declara valor para ese destino. |
 | `AMBIGUOUS_COMPETITIVE_VALUE` | Dos declaraciones igual de específicas casan con el destino y dan valores distintos. |
 | `INVERTED_COMPETITIVE_VALUE` | El resultado en juego vale menos que el alternativo: configuración inválida. |
+| `UNRESOLVED_WILD_CARD_FALLBACK` | Queda abierta una reasignación de Wild Card sin `worse_outcome` resuelto; `cost_upper_bound` registra el coste máximo posible y M5 solo devuelve `INSUFFICIENT_DATA` si ese máximo puede superar el mayor coste ya resuelto. |
 
 Una frontera ya decidida (urgencia 0) cuesta cero sea cual sea su configuración, y no produce ninguno de estos motivos.
 
@@ -603,6 +605,7 @@ M5 expresa asimetría de lo que cada equipo se juega, no la probabilidad de gana
 | `INSUFFICIENT_DATA` | Incidencia de la plaza (`SHARED_POSITION`, `OFFICIAL_TIEBREAK_PENDING`, …) | Una plaza de tabla de la población del equipo no tiene titular. |
 | `INSUFFICIENT_DATA` | `RELEGATION_DECIDER_REQUIRED` / `AVERAGE_RELEGATION_DECIDER_REQUIRED` | Empate en el corte de un descenso por puntos anuales o por promedio. El reglamento exige un desempate, así que la frontera, y las reglas que dependen de ella, quedan indeterminadas. |
 | `INSUFFICIENT_DATA` | `MISSING_COMPETITIVE_VALUE` / `AMBIGUOUS_COMPETITIVE_VALUE` / `INVERTED_COMPETITIVE_VALUE` | Una frontera abierta no tiene un valor utilizable (sección 8.6). |
+| `INSUFFICIENT_DATA` | `UNRESOLVED_WILD_CARD_FALLBACK` | Una reasignación abierta de Wild Card deja `worse_outcome` sin resolver y su `cost_upper_bound` puede superar el mayor coste ya resuelto. |
 | `INSUFFICIENT_DATA` | `no_remaining_points_window` | Un equipo ya no tiene puntos posibles. |
 | `INVALID` | `invalid_league_size` / `invalid_team_rank` | Tabla de un solo equipo o puntos negativos. |
 
@@ -623,9 +626,9 @@ Para cada equipo, `raw.home` y `raw.away` guardan la frontera elegida y todas la
 | `value_better`, `value_worse`, `value_source` | Sus valores y de dónde salen. |
 | `rival`, `table`, `points_cutoff` | Rival de la frontera, tabla en la que se mide y su valor en ella. |
 | `gap`, `horizon`, `urgency_factor`, `final_cost` | Distancia, puntos aún posibles, urgencia y coste. |
-| `boundaries` | Todas las fronteras del equipo, cada una con estos mismos datos. |
+| `boundaries` | Todas las fronteras del equipo, cada una con estos mismos datos (y `cost_upper_bound` cuando queda abierta una reasignación de Wild Card). |
 | `unsupported_boundaries` | Escaleras omitidas y su motivo. |
-| `rule_reason`, `unvalued_boundary` | Por qué no se pudo calcular y qué frontera no tenía valor. |
+| `rule_reason`, `unvalued_boundary` | Por qué no se pudo calcular y qué frontera no tenía valor utilizable (incluyendo `cost_upper_bound` si aplica). |
 
 Al nivel del módulo, `m5_numerator` es la diferencia de costes, `m5_reference` la referencia 1.0, `m5_edge` el resultado, `m5_abs_edge` su magnitud y `m5_pressure_side` el lado. Además están `m5_status`, `m5_status_reason`, `formula` y `sealed_rules`.
 
@@ -746,9 +749,9 @@ Cada histórico admitido expone `event_id`, `historical_standings_format`, `seas
 
 Así, contra el primero se espera −1 y contra el último +1. Es una escala de referencia determinada por el puesto, no una probabilidad de derrota o victoria.
 
-`actual_result` es +1 con margen positivo, 0 con margen cero y −1 con margen negativo.
+`real_result` es +1 con margen positivo, 0 con margen cero y −1 con margen negativo.
 
-**roe = limitar((actual_result − expected_result) ÷ 2).**
+**roe = limitar((real_result − expected_result) ÷ 2).**
 
 `roe` compara resultado real con esperado. La expectativa de margen es:
 
@@ -786,7 +789,7 @@ Para cada equipo calcula la media de puntuaciones de contexto, medias de `roe` y
 
 **M7 = limitar(media de contexto local − media de contexto visitante).**
 
-Con menos de cinco partidos válidos en algún equipo, queda INSUFFICIENT_DATA y asigna valor operativo cero. Entre cinco y nueve en alguno, DEGRADED. Con diez o más en ambos, ACTIVE. Esas cantidades se evalúan después de retirar el partido y validar los registros.
+Con menos de cinco partidos válidos en algún equipo, queda INSUFFICIENT_DATA y asigna valor operativo cero. Entre cinco y nueve en alguno, DEGRADED. Con diez o más en ambos, ACTIVE. Esas cantidades se evalúan después de aplicar los filtros históricos (`skipped_games`) y validar los registros.
 
 M7 clasifica su magnitud con una tabla propia:
 
@@ -798,11 +801,11 @@ M7 clasifica su magnitud con una tabla propia:
 | Desde 0.30 hasta menos de 0.50 | `HIGH` |
 | Desde 0.50 | `VERY_HIGH` |
 
-El reporte conserva el partido retirado, posiciones y sus fuentes, marcadores, margen real, expectativa de resultado y margen, `roe`, `gdoe`, puntuación y categoría de cada partido, agregados por equipo y contraste final.
+El reporte conserva `skipped_games`, posiciones y sus fuentes, marcadores, margen real, expectativa de resultado y margen, `roe`, `gdoe`, puntuación y categoría de cada partido, agregados por equipo y contraste final.
 
 ## 11. Cómo se combinan los siete módulos de lado
 
-La combinación utiliza exactamente M1–M7. Su versión es `side_engine_multilayer_v3_1`, que identifica la incorporación de la aplicabilidad temporal de M5. Hay un núcleo deportivo, un ajuste inmediato y una comparación de presión competitiva.
+La combinación utiliza exactamente M1–M7. Su versión es `side_engine_multilayer_v3_2_executive_summary`, que incluye la aplicabilidad temporal de M5 y el resumen ejecutivo. Hay un núcleo deportivo, un ajuste inmediato y una comparación de presión competitiva.
 
 ### 11.1. Valor original y efectivo
 
@@ -942,7 +945,7 @@ Varios campos también se repiten al nivel superior de `raw` para facilitar cons
 
 P1 Totales estudia **si el perfil deportivo se sitúa por encima o por debajo de referencias de anotación de su liga**. No compara directamente contra una línea de apuesta ni consume los precios de P3.
 
-Su versión es `p1_totals_directional_vol_separated_v2_5_composite_trend_dominance` y el código de módulo es `P1_TOTALS`. Produce un objeto `P1TotalsOutput`.
+Su versión es `p1_totals_directional_vol_separated_v2_6_executive_summary` y el código de módulo es `P1_TOTALS`. Produce un objeto `P1TotalsOutput`.
 
 ### 12.1. Muestra equilibrada
 
@@ -1275,6 +1278,7 @@ Esta tabla cubre todos los campos de `P1TotalsOutput`. Las letras S, T y R remit
 | `WINDOW_COMPLETENESS_BY_WINDOW` | Proporción de datos disponibles respecto de cada tamaño objetivo. |
 | `active_layers`, `ignored_layers` | Fichas completas de capas activas e ignoradas. |
 | `raw` | Muestras, ventanas, promedios, referencias, capas, política de umbral y cálculos de ruptura y compuesto. |
+| `EXECUTIVE_SUMMARY` | Síntesis compacta del resultado de totales, conservando por separado las lecturas direccional y compuesta. |
 
 Para reconstruir un resultado, siga `raw` en este orden: datos válidos y cantidad equilibrada; tamaños y completitud de ventanas; promedios por equipo; referencias y escalas de liga; señales S/T/R; pesos activos; dirección; variabilidad; base, ruptura, driver y compuesto.
 
@@ -1406,9 +1410,9 @@ La lectura completa sería: **«El nivel deportivo direccional mantiene una incl
 
 `P1TotalsOutput` reúne identidad, estado, campos direccionales, varianza, conteos, capas, ventanas, referencias, ruptura, driver, compuesto y `raw`. Sus nombres se explican en el [diccionario de salida](#19-diccionario-del-resultado-de-totales). Un perfil completo utiliza `status = OK`.
 
-La entrada de P1 devuelve dos elementos: `side` y `totals`. En este ejemplo, lado conserva CONFLICT/HOME y balance −0.110; totales conserva sus dos lecturas direccional y compuesta. Esos valores no se promedian entre sí.
+`EventPillarProcessor._calculate_p1` reúne dos resultados independientes: `side` (de `calculate_p1_side`) y `totals` (de `calculate_p1_totals`). En este ejemplo, lado conserva CONFLICT/HOME y balance −0.110; totales conserva sus dos lecturas direccional y compuesta. Esos valores no se promedian entre sí.
 
-Si totales no puede formar su perfil, devuelve ausencia y lado ya calculado se mantiene. Una ausencia no se interpreta como UNDER ni como cero neutral. La conservación guarda cada salida disponible en un ámbito separado, como explica [persistencia de minería](../mining-persistence.md#7-traducción-que-realiza-cada-adaptador).
+Si totales no puede formar su perfil, devuelve ausencia y lado ya calculado se mantiene. Una ausencia no se interpreta como UNDER ni como cero neutral. La conservación guarda cada salida disponible en un ámbito separado, como explica [persistencia de minería](../mining-persistence.md#información-conservada).
 
 Para revisar lado se sigue **resultado final → regla de decisión → núcleo y presión → módulos → componentes y partidos**. Para revisar totales se sigue **campo direccional o compuesto → fórmulas → S/T/R y varianza → ventanas y referencias → partidos y muestras**. Estos recorridos hacen que las definiciones, fórmulas y objetos anteriores expliquen el resultado real.
 
@@ -1418,7 +1422,7 @@ Estos archivos son las fuentes de las reglas descritas. Sus nombres permiten que
 
 | Archivo | Responsabilidad |
 |---|---|
-| [run_pillar_1_team_structure.py](../../../modules/pillars/pillar_1_team_structure/run_pillar_1_team_structure.py) | Entrada del pilar y coordinación de lado y totales. |
+| [pillar_pipeline.py](../../../modules/jobs/pre_start_check_job/pillar_pipeline.py) | Coordinación de `calculate_p1_side` y `calculate_p1_totals` en `EventPillarProcessor._calculate_p1`. |
 | [side.py](../../../modules/pillars/pillar_1_team_structure/side/side.py) | Orden de los siete módulos, pesos y reglas finales de lado. |
 | [base_strength.py](../../../modules/pillars/pillar_1_team_structure/module_1/base_strength.py) | M1. |
 | [offensive_profile_engine.py](../../../modules/pillars/pillar_1_team_structure/module_2/offensive_profile_engine.py) | M2. |

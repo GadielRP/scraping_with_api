@@ -18,8 +18,8 @@ Where to run commands:
 - **Database URL**: `postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds`
 
 ### Cloud Production (Server)
-- **Docker Compose**: Production environment with PostgreSQL on port 5432
-- **Database URL**: `postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds`
+- **Docker Compose**: Production environment with PostgreSQL on port 5432 (`docker compose -f compose.yaml -f compose.prod.yaml ...`)
+- **App Database URL (inside container)**: `postgresql+psycopg://sofascore_app:<app_password>@postgres:5432/sofascore_odds` (`APP_DATABASE_URL`)
 
 ---
 
@@ -35,13 +35,18 @@ Where to run commands:
 2) **Environment Configuration**:
    Create/edit `.env` file in your project root:
    ```env
-   # For LOCAL Docker testing (container-to-container communication)
-   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds
+   # Required by compose.yaml for postgres and migrate services
+   POSTGRES_PASSWORD=Sofa12345
+
+   # Host-side Python commands (e.g. python main.py on your PC)
+   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
+
+   # Container-to-container URL used by the app and sync-groups services (non-DDL role)
+   APP_DATABASE_URL=postgresql+psycopg://sofascore_app:<app_password>@postgres:5432/sofascore_odds
    
    # Scheduler Configuration
    POLL_INTERVAL_MINUTES=5
-   DISCOVERY_INTERVAL_HOURS=2
-   PRE_START_WINDOW_MINUTES=30
+   PRE_START_WINDOW_MINUTES=120
    
    # Timezone
    TIMEZONE=America/Mexico_City
@@ -152,7 +157,7 @@ Where to run commands:
    docker compose logs -f postgres
    
    # View local log files
-   Get-Content logs\sofascore_odds.log -Tail 50
+   Get-Content logs\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
    ```
 
 ### D) Local Testing Commands
@@ -218,16 +223,21 @@ cd /opt/sofascore
 
 ### 4) Prepare and upload project to server (on your PC)
 
-**IMPORTANT**: Before uploading, switch your `.env` to production settings:
+**IMPORTANT**: Before uploading, configure `.env` for production settings:
 
 ```env
-# For CLOUD PRODUCTION (container-to-container communication)
-DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds
+# Required by compose.yaml for postgres and migrate services
+POSTGRES_PASSWORD=Sofa12345
+
+# Container-to-container URL used by the app and sync-groups services (non-DDL role)
+APP_DATABASE_URL=postgresql+psycopg://sofascore_app:<app_password>@postgres:5432/sofascore_odds
+
+# Optional host/CLI URL (compose.yaml overrides DATABASE_URL inside the app container with APP_DATABASE_URL)
+DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@postgres:5432/sofascore_odds
 
 # Keep all other settings the same
 POLL_INTERVAL_MINUTES=5
-DISCOVERY_INTERVAL_HOURS=2
-PRE_START_WINDOW_MINUTES=30
+PRE_START_WINDOW_MINUTES=120
 TIMEZONE=America/Mexico_City
 LOG_LEVEL=INFO
 REQUEST_DELAY_SECONDS=1.0
@@ -244,47 +254,60 @@ PROXY_SESSION_DURATION_MINUTES=5
 
 From your local project folder `C:\Users\...\projects\sofascore`:
 ```powershell
-# Create a fresh dump from your local Postgres container (if you have data)
+# Create a fresh dump from your local Postgres container (if you have data to seed)
 docker exec -t sofascore-pg pg_dump -U sofascore -d sofascore_odds -F c -f /tmp/latest_backup.dump
 docker cp sofascore-pg:/tmp/latest_backup.dump .\latest_backup.dump
-Copy-Item .\latest_backup.dump .\backup.dump -Force
 
-# Upload the entire project to the server
+# Upload the project to the server
 scp -r . root@143.244.179.129:/opt/sofascore
 ```
 
 What this does:
-- `backup.dump` will be auto‑restored on the server the first time Postgres starts (because we mount `db-init/` in the container).
-- The production `.env` ensures the app connects to the correct database URL on the server.
+- Uploads the application code, `compose.yaml` / `compose.prod.yaml`, `.env`, and (optionally) `latest_backup.dump` so you can restore it explicitly with `docker cp` + `pg_restore` in step 5.
+- `APP_DATABASE_URL` ensures the `app` container connects to `postgres:5432` using the non-DDL `sofascore_app` role.
 
 ---
 
-### 5) First start on the server (creates persistent DB volume and restores backup)
+### 5) First start on the server (creates persistent DB volume and optionally restores backup)
 ```bash
 docker volume create sofascore_pgdata
 cd /opt/sofascore
-docker compose up -d
+docker compose -f compose.yaml -f compose.prod.yaml up -d postgres
 docker logs -f sofascore-pg
 ```
 
-You should see Postgres initialize and run `01-restore.sh`. DROP errors about missing tables are normal during `--clean`. After it settles:
+If restoring an uploaded dump (`latest_backup.dump`), copy it into the Postgres container and run `pg_restore` explicitly, followed by `VACUUM (ANALYZE)`:
+```bash
+docker cp /opt/sofascore/latest_backup.dump sofascore-pg:/tmp/latest_backup.dump
+docker exec -it sofascore-pg pg_restore -U sofascore -d sofascore_odds --clean --if-exists --no-owner --no-privileges /tmp/latest_backup.dump
+docker exec -it sofascore-pg rm /tmp/latest_backup.dump
+docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "VACUUM (ANALYZE);"
+```
+
+Then start the full production stack (which runs `migrate`, `sync-groups`, and `app`):
+```bash
+docker compose -f compose.yaml -f compose.prod.yaml up -d --build
+```
+
+Verify tables and counts:
 ```bash
 docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "\dt"
 docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM events;"
-docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM odds_snapshot;"
+docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM markets;"
+docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM market_choice_snapshots;"
 ```
 
 Check the app logs:
 ```bash
-docker logs --tail 100 sofascore_app
+docker logs --tail 100 sofascore-app
 ```
 
 If you see `PermissionError` for `/app/logs`, fix host folder permissions:
 ```bash
 cd /opt/sofascore
 mkdir -p logs
-chown -R 1000:1000 logs     # user "app" inside the container
-docker compose up -d
+chown -R 1000:1000 logs     # user "appuser" inside the container
+docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
 **Note**: On the server, PostgreSQL runs on the default port 5432 (not 5435 like locally).
@@ -293,11 +316,11 @@ docker compose up -d
 
 ### 6) Timezone sanity checks (server should use Mexico City time)
 ```bash
-docker exec -it sofascore_app date
+docker exec -it sofascore-app date
 docker exec -it sofascore-pg date
 ```
 
-If both show local time (CST/CDT), you’re good. We set `TZ=America/Mexico_City` in `docker-compose.yml` for both services.
+If both show local time (CST/CDT), you’re good. We set `TZ=America/Mexico_City` in `compose.yaml` for both services.
 
 ---
 
@@ -347,19 +370,19 @@ Note: Proxies used by the app are outbound connections; UFW allows outbound traf
 
 ### 8) Daily operations (most used commands)
 
-Start/stop/recreate:
+Start/stop/recreate (in production, include `-f compose.yaml -f compose.prod.yaml`):
 ```bash
 cd /opt/sofascore
-docker compose up -d           # start
-docker compose down            # stop (keeps data)
-docker compose down -v         # stop AND delete data volume (be careful)
+docker compose -f compose.yaml -f compose.prod.yaml up -d       # start
+docker compose -f compose.yaml -f compose.prod.yaml down        # stop (keeps data)
+docker compose -f compose.yaml -f compose.prod.yaml down -v     # stop AND delete data volume (be careful)
 ```
 
 Logs:
 ```bash
-docker logs -f sofascore_app
+docker logs -f sofascore-app
 docker logs -f sofascore-pg
-tail -f /opt/sofascore/logs/sofascore_odds.log
+tail -f /opt/sofascore/logs/<NN_Month>/week_<N>/sofascore_odds.log
 ```
 
 Health/status:
@@ -381,17 +404,13 @@ scp root@143.244.179.129:/tmp/backup_YYYY-MM-DD.dump .
 
 Restore manually (if needed):
 ```bash
-docker exec -it sofascore-pg bash -lc \
-  "pg_restore -U sofascore -d sofascore_odds --clean --if-exists --no-owner --no-privileges /docker-entrypoint-initdb.d/backup.dump"
+docker cp /opt/sofascore/backup.dump sofascore-pg:/tmp/backup.dump
+docker exec -it sofascore-pg pg_restore -U sofascore -d sofascore_odds --clean --if-exists --no-owner --no-privileges /tmp/backup.dump
+docker exec -it sofascore-pg rm /tmp/backup.dump
+docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "VACUUM (ANALYZE);"
 ```
 
-Re‑trigger first‑run restore (wipe and restore from `backup.dump` again):
-```bash
-cd /opt/sofascore
-docker compose down -v
-docker volume create sofascore_pgdata
-docker compose up -d
-```
+After a manual restore, apply migrations (`docker compose -f compose.yaml -f compose.prod.yaml run --rm migrate`) and re-apply `sofascore_app` grants as in section 16 steps 4.6–4.8.
 
 ---
 
@@ -404,7 +423,7 @@ scp -r . root@143.244.179.129:/opt/sofascore
 Then on the server:
 ```bash
 cd /opt/sofascore
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.prod.yaml up -d --build
 ```
 
 Tip: You can also use Git (push locally, then `git pull` on the server) or `rsync --exclude` to avoid copying cache/logs.
@@ -423,8 +442,6 @@ rm -rf .git .gitignore logs *.log data csv exports old \
        deploy_direct.sh *.service sofascore_odds.db *.db
 ```
 
-Note: Do NOT delete `db-init/` or `backup.dump` unless you intend to change restore behavior.
-
 ---
 
 ### 11) Security notes
@@ -437,36 +454,19 @@ Note: Do NOT delete `db-init/` or `backup.dump` unless you intend to change rest
 
 ### 12) Environment Switching Guide
 
-**Switching from Local to Production**:
-1. Update `.env` file:
-   ```env
-   # Change from:
-   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
-   
-   # To:
-   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds
-   ```
+`compose.yaml` separates container database configuration from host CLI configuration, so you usually do not need to rewrite `DATABASE_URL` when switching between Docker and host Python:
 
-2. Upload to server:
-   ```powershell
-   scp -r . root@143.244.179.129:/opt/sofascore
-   ```
+- **`APP_DATABASE_URL`** (used inside the `app` and `sync-groups` containers): `compose.yaml` overrides `DATABASE_URL` inside those containers with `APP_DATABASE_URL`, which points to `postgres:5432` using the non-DDL `sofascore_app` role:
+  ```env
+  APP_DATABASE_URL=postgresql+psycopg://sofascore_app:<app_password>@postgres:5432/sofascore_odds
+  ```
+- **`POSTGRES_PASSWORD`** (required by `postgres` and `migrate`): `compose.yaml` builds the `migrate` service URL automatically from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, and host `postgres:5432`.
+- **`DATABASE_URL`** (used when running `python main.py` directly on your host machine outside Docker): points to the exposed local port `127.0.0.1:5435`:
+  ```env
+  DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
+  ```
 
-**Switching from Production to Local**:
-1. Update `.env` file:
-   ```env
-   # Change from:
-   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds
-   
-   # To:
-   DATABASE_URL=postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
-   ```
-
-2. Restart local containers:
-   ```powershell
-   docker compose down
-   docker compose up -d
-   ```
+When deploying to production, keep `APP_DATABASE_URL` targeting `postgres:5432` with your production `sofascore_app` credentials and start Compose with `-f compose.yaml -f compose.prod.yaml`.
 
 **Quick Environment Check**:
 ```powershell
@@ -489,9 +489,9 @@ python main.py status
    # Check if PostgreSQL is accessible
    docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT 1;"
    
-   # Verify .env DATABASE_URL is correct for your setup:
-   # Docker: postgresql+psycopg://sofascore:Sofa12345@sofascore-pg:5432/sofascore_odds
-   # Direct Python: postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
+   # Verify .env database URLs are correct for your setup:
+   # Container (APP_DATABASE_URL): postgresql+psycopg://sofascore_app:<app_password>@postgres:5432/sofascore_odds
+   # Direct Python on host (DATABASE_URL): postgresql+psycopg://sofascore:Sofa12345@127.0.0.1:5435/sofascore_odds
    ```
 
 2) **Port already in use**:
@@ -521,24 +521,24 @@ python main.py status
 cd /opt/sofascore
 mkdir -p logs
 chown -R 1000:1000 logs
-docker compose up -d
+docker compose -f compose.yaml -f compose.prod.yaml up -d
 ```
 
 5) App can't connect to DB from compose:
 ```bash
-# Ensure both containers are on the same default network and DATABASE_URL uses host "sofascore-pg"
+# Ensure both containers are on the same default network and APP_DATABASE_URL uses host "postgres"
 docker ps --format "table {{.Names}}\t{{.Networks}}"
 ```
 
 6) Health check failures:
 ```bash
-docker logs sofascore_app
+docker logs sofascore-app
 docker logs sofascore-pg
 ```
 
 7) Verify timezone alignment:
 ```bash
-docker exec -it sofascore_app date
+docker exec -it sofascore-app date
 docker exec -it sofascore-pg date
 ```
 
@@ -571,7 +571,7 @@ docker compose exec postgres psql -U sofascore -d sofascore_odds
 
 # Logs
 docker compose logs -f app
-Get-Content logs\sofascore_odds.log -Tail 50
+Get-Content logs\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
 ```
 
 **Server Operations (PowerShell)**:
@@ -583,9 +583,9 @@ ssh -i ~/.ssh/id_rsa -L 5433:localhost:5432 root@143.244.179.129
 
 **Server Operations (SSH)**:
 ```bash
-docker compose up -d
-docker compose down
-docker logs -f sofascore_app
+docker compose -f compose.yaml -f compose.prod.yaml up -d
+docker compose -f compose.yaml -f compose.prod.yaml down
+docker logs -f sofascore-app
 docker exec -it sofascore-pg psql -U sofascore -d sofascore_odds -c "SELECT 1;"
 ufw allow from YOUR_HOME_IP to any port 5432 proto tcp
 ufw deny 5432
@@ -599,6 +599,16 @@ You're set. Keep this file handy; it covers the most common operations you'll ne
 ```powershell
 # Discovery (Job A) now
 python main.py discovery
+
+# Secondary discovery (Job B) now
+python main.py discovery2
+
+# Daily discovery pass now
+python main.py daily-discovery
+
+# Tracked competition upcoming discovery / played recovery
+python main.py tracked-discovery --pages 1
+python main.py tracked-recovery --pages 2
 
 # Pre-start check (Job C) now
 python main.py pre-start
@@ -615,8 +625,17 @@ python main.py results-date --date 2026-11-25
 # Collect results (all finished) now
 python main.py results-all
 
+# Backfill missing results up to N events
+python main.py backfill-results --limit 50
+
+# Discover and map Oddspapi fixtures for a UTC day
+python main.py oddspapi-fixture-discovery --date 2026-11-25 --commit
+
 # Replay OddsPapi prematch recovery for a local date
 python main.py oddspapi-prematch-odds-recovery --date 2026-11-25
+
+# Collect disciplinary incidents (dry-run by default; pass --commit to persist)
+python main.py discipline --date 2026-11-25 --commit
 
 # Show status and scheduled jobs
 python main.py status
@@ -631,34 +650,53 @@ python main.py refresh-alerts
 **Server/Docker (run in container)**:
 ```bash
 # Discovery (Job A) now
-docker exec -it sofascore_app python /app/main.py discovery
+docker exec -it sofascore-app python /app/main.py discovery
+
+# Secondary discovery (Job B) now
+docker exec -it sofascore-app python /app/main.py discovery2
+
+# Daily discovery pass now
+docker exec -it sofascore-app python /app/main.py daily-discovery
+
+# Tracked competition upcoming discovery / played recovery
+docker exec -it sofascore-app python /app/main.py tracked-discovery --pages 1
+docker exec -it sofascore-app python /app/main.py tracked-recovery --pages 2
 
 # Pre-start check (Job C) now
-docker exec -it sofascore_app python /app/main.py pre-start
+docker exec -it sofascore-app python /app/main.py pre-start
 
 # Midnight results sync now
-docker exec -it sofascore_app python /app/main.py midnight
+docker exec -it sofascore-app python /app/main.py midnight
 
 # Collect results (finished events) now
-docker exec -it sofascore_app python /app/main.py results
+docker exec -it sofascore-app python /app/main.py results
 
 # Collect results for a missed local date
-docker exec -it sofascore_app python /app/main.py results-date --date 2026-11-25
+docker exec -it sofascore-app python /app/main.py results-date --date 2026-11-25
 
 # Collect results (all finished) now
-docker exec -it sofascore_app python /app/main.py results-all
+docker exec -it sofascore-app python /app/main.py results-all
+
+# Backfill missing results up to N events
+docker exec -it sofascore-app python /app/main.py backfill-results --limit 50
+
+# Discover and map Oddspapi fixtures for a UTC day
+docker exec -it sofascore-app python /app/main.py oddspapi-fixture-discovery --date 2026-11-25 --commit
 
 # Replay OddsPapi prematch recovery for a local date
-docker exec -it sofascore_app python /app/main.py oddspapi-prematch-odds-recovery --date 2026-11-25
+docker exec -it sofascore-app python /app/main.py oddspapi-prematch-odds-recovery --date 2026-11-25
+
+# Collect disciplinary incidents (dry-run by default; pass --commit to persist)
+docker exec -it sofascore-app python /app/main.py discipline --date 2026-11-25 --commit
 
 # Show status and scheduled jobs
-docker exec -it sofascore_app python /app/main.py status
+docker exec -it sofascore-app python /app/main.py status
 
 # Show recent events (override limit)
-docker exec -it sofascore_app python /app/main.py events --limit 20
+docker exec -it sofascore-app python /app/main.py events --limit 20
 
 # Refresh alert materialized views
-docker exec -it sofascore_app python /app/main.py refresh-alerts
+docker exec -it sofascore-app python /app/main.py refresh-alerts
 ```
 
 The [recovery job guide](../jobs/results-collection.md#oddspapi-prematch-odds-recovery)
@@ -717,15 +755,7 @@ docker compose exec postgres rm /tmp/latest_backup.dump.gz
 docker compose exec postgres psql -U sofascore -d sofascore_odds -c "VACUUM (ANALYZE);"
 ```
 
-A restored database has no planner statistics until it is analyzed, and autovacuum reaches the large odds tables only some time later. Without them the pre-start odds trajectory query took 18 s instead of 18 ms (measured 2026-12-22), over the 5 s `PRE_START_ODDS_TRAJECTORY_QUERY_TIMEOUT_MS`, so pillars were evaluated without odds. Run this after any `pg_restore`, including the manual and first-run restores above.
-
-4.5) Add computed columns (required after server backup restore)
-```powershell
-# Server backups now include these columns, so they are not necessary to run now.
-docker compose exec postgres psql -U sofascore -d sofascore_odds -c "ALTER TABLE event_odds ADD COLUMN IF NOT EXISTS var_one NUMERIC(6,2) GENERATED ALWAYS AS ((one_final - one_open)::numeric(6,2)) STORED;"
-docker compose exec postgres psql -U sofascore -d sofascore_odds -c "ALTER TABLE event_odds ADD COLUMN IF NOT EXISTS var_x NUMERIC(6,2) GENERATED ALWAYS AS ((x_final - x_open)::numeric(6,2)) STORED;"
-docker compose exec postgres psql -U sofascore -d sofascore_odds -c "ALTER TABLE event_odds ADD COLUMN IF NOT EXISTS var_two NUMERIC(6,2) GENERATED ALWAYS AS ((two_final - two_open)::numeric(6,2)) STORED;"
-```
+A restored database has no planner statistics until it is analyzed, and autovacuum reaches the large odds tables only some time later. Without them the pre-start odds trajectory query took 18 s instead of 18 ms (measured 2026-12-22), over the 5 s `PRE_START_ODDS_TRAJECTORY_QUERY_TIMEOUT_MS`, so pillars were evaluated without odds. Run this after any `pg_restore`, including manual restores above.
 
 4.6) Apply the current Alembic migrations to the restored database
 ```powershell
@@ -737,40 +767,38 @@ docker compose run --rm migrate
 
 4.7) Grant application permissions to sofascore_app (required after restore)
 ```powershell
-# Because pg_restore runs with --no-privileges, you must grant DML permissions to the app role:
+# Because pg_restore runs with --no-privileges, you must grant DML and refresh-function permissions to the app role:
 docker compose exec postgres psql -U sofascore -d sofascore_odds -c "
   GRANT USAGE ON SCHEMA public TO sofascore_app;
   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO sofascore_app;
   REVOKE INSERT, UPDATE, DELETE ON TABLE public.alembic_version FROM sofascore_app;
   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO sofascore_app;
+  GRANT EXECUTE ON FUNCTION public.refresh_reporting_view(text) TO sofascore_app;
   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO sofascore_app;
   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO sofascore_app;
 "
 ```
 
-4.8) Recreate views/materialized view locally (post-restore)
+4.8) Refresh reporting materialized views locally (post-restore)
 ```powershell
-# This will auto-create missing views (event_all_odds, mv_alert_events) and refresh the materialized view
+# Refreshes the materialized views created by Alembic migrations (mv_alert_events, mv_p5_price_memory)
 docker compose exec app python /app/main.py refresh-alerts
 ```
 
 Notes:
 - Server backups may not include the latest schema yet. Run migrations, restore permissions, and refresh reporting views after every restore.
-- The computed columns (var_one, var_x, var_two) are required before creating views that reference them.
-- Any `main.py` command initializes the system (creates views if missing). `refresh-alerts` is the shortest, and also refreshes the materialized view.
-- Step 4.6 is required to bring the restored schema to the revision expected by this checkout. Step 4.7 is mandatory because `pg_restore --no-privileges` omits schema grants; without it, the app can fail with permission errors, including `permission denied for table alembic_version`.
+- On PostgreSQL, `migrate` (Alembic) owns creating tables and reporting views; `main.py` never creates tables or views on PostgreSQL. `refresh-alerts` only refreshes the materialized views via `public.refresh_reporting_view(text)`.
+- Step 4.6 is required to bring the restored schema to the revision expected by this checkout. Step 4.7 is mandatory because `pg_restore --no-privileges` omits schema and function grants; without it, the app can fail with permission errors, including `permission denied for table alembic_version` or `permission denied for function refresh_reporting_view`.
 - The runtime role may read `alembic_version` to verify migrations, but must not modify it; migrations run as the database owner.
 
 5) Verify locally (port 5435)
 ```powershell
-# Check that computed columns exist
-docker compose exec postgres psql -U sofascore -d sofascore_odds -c "\d event_odds"
-
 # Check table counts
 docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM events;"
-docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM odds_snapshot;"
+docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM markets;"
+docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM market_choice_snapshots;"
 
-# Check that views were created successfully
+# Check that views are queryable
 docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM event_all_odds;"
 docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUNT(*) FROM mv_alert_events;"
 ```
@@ -778,7 +806,6 @@ docker compose exec postgres psql -U sofascore -d sofascore_odds -c "SELECT COUN
 Notes:
 - Your pgAdmin/DBeaver connection to LOCAL (127.0.0.1:5435) does not change; just click refresh to see the new data.
 - If a local-only marker table exists from earlier tests, it may be dropped by `--clean`. Recreate it if you still want the marker.
-- To start from an empty local DB and restore on first run, you can wipe the local volume and place a `backup.dump` in `db-init/`, then `docker compose up -d` (this rebuilds local data volume).
 
 ### 17) Copy logs and debugging files from server
 
@@ -794,7 +821,7 @@ scp root@143.244.179.129:/opt/sofascore/logs/12_December/week_3/sofascore_odds.l
 To pull debugging files from server `./debug/...` to local `./debug/...`:
 ```powershell
 # Ensure destination directories exist
-New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\debug\oddspapi_odds_responses"
+New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\debug\oddspapi\odds_responses"
 New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\debug\pillar_pipeline_objects"
 
 # Pull debugging directories from oddspapi odds responses (/odds and /historical-odds)
@@ -835,5 +862,4 @@ docker exec sofascore-pg pg_restore -U sofascore -d sofascore_odds --clean --if-
 docker exec sofascore-pg rm /tmp/local_backup.dump
 ```
 
-After restoring, repeat steps 4.6–4.8 of section 16 (migrations, `sofascore_app`
-grants and views) if the backup is older than the current code.
+After restoring, run step 4d (`VACUUM (ANALYZE)`) of section 16, and repeat steps 4.6–4.8 (migrations, `sofascore_app` grants and refreshing reporting views) if the backup is older than the current code.

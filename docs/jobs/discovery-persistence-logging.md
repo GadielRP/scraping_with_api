@@ -6,7 +6,7 @@ Daily Discovery, Dropping Odds, and Secondary Sources emit a calendar summary at
 
 The summary records only events returned by successful committed event writes. It uses the persisted `Event.starts_at`, converted to `Config.TIMEZONE`, to determine `event_date`, and the persisted `Event.sport` for the sport grouping. This is the same local calendar basis used by date-based Results Collection.
 
-Daily Discovery includes `requested_date` and `slot` as separate context fields. Dropping Odds and Secondary Sources do not query one calendar date and record `none` for these fields. All summaries include `job` and `timezone`.
+`Discovery calendar` records include `job`, `requested_date`, `slot`, and `timezone`; Daily Discovery populates `requested_date` and `slot`, whereas Dropping Odds and Secondary Sources do not query one calendar date and record `None` for these fields. `Discovery persistence summary` logs `job` and `persisted_unique`.
 
 ## Counts
 
@@ -16,12 +16,16 @@ The log emits one `Discovery calendar` record per sport/local-date group, follow
 
 Filtered events, discard-memory exclusions, and failed event writes are excluded. A committed event remains included if optional odds persistence subsequently fails. The existing operation and odds counters remain separate from the calendar summary.
 
-Daily also logs each write batch with its source-admission counts and a final
-`Daily discovery summary` after the calendar audit. `events_filtered` includes
-source and pre-write filter rejections, with combined `event_filter_reasons`
-and separate stage counts. `events_blocked_by_discard_memory` counts prior
-discard-memory matches independently. Tournament filters and other calendar
-skips have their own counts and reasons; they are never added to event totals.
+Daily also logs each write batch (`Daily discovery batch`) with its
+source-admission counts, where `events_filtered`, combined
+`event_filter_reasons`, separate stage counts, and
+`events_blocked_by_discard_memory` appear alongside the returned `stats` dict.
+After the calendar audit, the final log audit emits `Discovery filters` stage
+tables followed by a compact `Daily discovery summary` (`filtered`,
+`discard_memory`, and tournament/write totals). `events_filtered` includes
+source and pre-write filter rejections, while discard-memory matches are
+counted independently. Tournament filters and other calendar skips have their
+own counts and reasons; they are never added to event totals.
 An admission-only trailing batch is logged even when no event reaches a write,
 and interrupted partial batches report their admitted `events_unprocessed`.
 These counts describe received occurrences, whereas `persisted_unique` describes

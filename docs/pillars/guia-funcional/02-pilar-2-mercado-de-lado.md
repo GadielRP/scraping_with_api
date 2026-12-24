@@ -2,7 +2,7 @@
 
 [Volver a la guía principal](00-flujo-principal.md) · [P1: estructura deportiva](01-pilar-1-estructura-deportiva.md) · [P3: totales](03-pilar-3-mercado-de-totales.md) · [P4: movimiento](04-pilar-4-movimiento-temporal.md) · [P5: memoria](05-pilar-5-memoria-de-precios.md)
 
-Este documento describe el motor `p2-signal-profile-v3` revisado el 9 de octubre de 2026. P2 pregunta **cómo se inclinan los precios hacia el local o el visitante y qué coincidencias o diferencias existen entre lecturas**. No combina resultados deportivos de P1 ni produce un único porcentaje de victoria.
+Este documento describe el motor `p2-signal-profile-v4.2-executive-summary` revisado el 23 de diciembre de 2026. P2 pregunta **cómo se inclinan los precios hacia el local o el visitante y qué coincidencias o diferencias existen entre lecturas**. No combina resultados deportivos de P1 ni produce un único porcentaje de victoria.
 
 Para seguir cómo se utilizan conjuntamente las definiciones y fórmulas, lea el [recorrido integrado del dato al resultado](#recorrido-integrado-del-dato-al-resultado), con pasos, ejemplo y lectura final.
 
@@ -144,7 +144,7 @@ Para AH y Handicap del exchange se conservan `LINE`, precios y cantidades BACK/L
 
 Las casas tienen una línea representativa para esta comparación solo si Pinnacle y bet365 coinciden en ella. La comparación de edges exige además que coincida con la del exchange. Entonces `GAP` es la diferencia absoluta de representantes y `RELATION` describe sus direcciones.
 
-Estas lecturas se mantienen separadas para tiempo completo y periodos secundarios soportados.
+Betfair se lee **solo en tiempo completo**; la primera mitad y las primeras cinco entradas se leen con Pinnacle y bet365.
 
 ## 8. Tiempo completo frente al periodo secundario
 
@@ -156,6 +156,10 @@ Cuando existen representantes de ganador en ambos periodos:
 
 No se escala la primera mitad para predecir tiempo completo. En béisbol, los campos de esa lectura se presentan como primeras cinco entradas para conservar el significado deportivo.
 
+## Mercados que el evento no tiene
+
+No todas las casas cubren todos los mercados. Una lectura sin datos **no genera señal**: el resumen ejecutivo la nombra en `missing_markets` (por ejemplo, `bet365 · Asian Handicap · Full Time`). Las señales `BLOCKED` quedan para casos con datos que no permiten el cálculo, como líneas distintas.
+
 ## 9. Diccionario de entradas, objetos y resultados
 
 | Campo u objeto | Explicación |
@@ -164,7 +168,7 @@ No se escala la primera mitad para predecir tiempo completo. En béisbol, los ca
 | `MarketSnapshotRequest` | Petición de una lectura: mercado, casa, resultados y, si aplica, BACK o LAY. |
 | `ChoiceRequest` | Resultado concreto solicitado, por ejemplo local. |
 | `QuotePoint` | Un precio con su cantidad opcional y procedencia. |
-| `trace` | Identidad del evento, mercado, casa, proveedor, resultado, línea, quote/snapshot, timestamps y lado/nivel del exchange. |
+| `trace` | Mercado, casa, proveedor, resultado, línea, quote/snapshot, timestamps y lado/nivel del exchange. |
 | `ThreeWayMarketSnapshot` | Precios local, empate y visitante con procedencia del mismo contrato. |
 | `TwoWayMarketSnapshot` / variante parcial | Par local/visitante del mismo mercado, completo o incompleto. |
 | `PartialAsianHandicapSnapshot` | Par de hándicap con línea, conservando ausencias. |
@@ -176,8 +180,8 @@ No se escala la primera mitad para predecir tiempo completo. En béisbol, los ca
 | `P2SignalProfile` | Perfil que reúne todos esos bloques. |
 | `FT`, `1H`, `FIRST_FIVE_INNINGS` | Tiempo completo, primera mitad y primeras cinco entradas. |
 | `EXCHANGE`, `BOOK_EXCHANGE` | Lectura interna del exchange y comparación con las casas. |
-| `BETFAIR_FT_AH`, `BETFAIR_1H_AH` | AH del exchange por periodo. |
-| `BOOK_EXCHANGE_AH`, `BOOK_EXCHANGE_1H_AH` | Comparación de AH con las casas. |
+| `BETFAIR_FT_AH` | AH del exchange en tiempo completo. |
+| `BOOK_EXCHANGE_AH` | Comparación de AH con las casas. |
 | Bloques equivalentes `HANDICAP` | Mismas operaciones para Handicap estándar, sin mezclarlo con AH. |
 | `missing_inputs`, `invalid_inputs`, `ambiguous_inputs` | Entradas ausentes, presentes pero inválidas, o con más de un candidato posible. |
 

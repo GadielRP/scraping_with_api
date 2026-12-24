@@ -3,16 +3,16 @@
 Este documento detalla la arquitectura técnica utilizada en el proyecto para comunicarse con la API de SofaScore, incluyendo la gestión de sesiones con `curl_cffi`, TLS fingerprinting, proxies residenciales rotativos, políticas de reintentos y rate limiting. Asimismo, resume el diagnóstico técnico del bloqueo HTTP 403 (Cloudflare Challenge) y las directrices de mitigación.
 
 Referencia de código:
-* Cliente API: [`modules/sofascore/client.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/sofascore/client.py)
-* Proxy Identity Manager: [`infrastructure/network/proxy_manager.py`](file:///c:/Users/gadie/Documents/projects/sofascore/infrastructure/network/proxy_manager.py)
-* Configuración: [`infrastructure/settings/config.py`](file:///c:/Users/gadie/Documents/projects/sofascore/infrastructure/settings/config.py)
-* Documentos relacionados: [`docs/providers/pre_start_odds_ingestion.md`](file:///c:/Users/gadie/Documents/projects/sofascore/docs/providers/pre_start_odds_ingestion.md) y [`docs/sofascore_challenge_handling.md`](file:///c:/Users/gadie/Documents/projects/sofascore/docs/sofascore_challenge_handling.md).
+* Cliente API: [`modules/sofascore/client.py`](../../modules/sofascore/client.py)
+* Proxy Identity Manager: [`infrastructure/network/proxy_manager.py`](../../infrastructure/network/proxy_manager.py)
+* Configuración: [`infrastructure/settings/config.py`](../../infrastructure/settings/config.py)
+* Documentos y módulos relacionados: [`docs/providers/pre_start_odds_ingestion.md`](pre_start_odds_ingestion.md) y [`modules/sofascore/challenge.py`](../../modules/sofascore/challenge.py).
 
 ---
 
 ## 1. Arquitectura de Peticiones a SofaScore
 
-Todo el tráfico hacia SofaScore está centralizado y gestionado exclusivamente a través de la clase `SofaScoreAPI` ubicada en [`modules/sofascore/client.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/sofascore/client.py).
+Todo el tráfico hacia SofaScore está centralizado y gestionado exclusivamente a través de la clase `SofaScoreAPI` ubicada en [`modules/sofascore/client.py`](../../modules/sofascore/client.py).
 
 ### 1.1. Librería Base y TLS Fingerprinting
 
@@ -34,27 +34,31 @@ Todas las peticiones inyectan un conjunto riguroso de cabeceras de Chromium en e
 
 El cliente utiliza proxies residenciales rotativos gestionados mediante `ProxyIdentityManager`:
 
-* **Configuración:** Enrutamiento a través del gateway (`Config.PROXY_HOST:Config.PROXY_PORT`).
+* **Configuración:** Enrutamiento a través del gateway (`Config.PROXY_ENDPOINT`).
 * **Rotación por Conexión TCP:** El proveedor asigna una nueva IP residencial por cada conexión TCP iniciada.
 * **Sticky Sessions:** Al utilizar un Connection Pool en `curl_cffi`, la IP residencial asignada se mantiene estable durante la vida de la sesión HTTP.
 * **Rotación Forzada (`_rotate_proxy_identity`):** Al detectar un error 403 o 429 persistente, el cliente destruye la sesión `curl_cffi` existente e inicializa una nueva. Esto desencadena un nuevo handshake TCP que obtiene inmediatamente una IP residencial fresca y limpia.
 
 ### 1.4. Flujo de Reintentos y Excepciones
 
-El método central `_make_request` encapsula todas las llamadas HTTP:
+El método central `_request` (expuesto mediante `request_json` y `download_json`) encapsula todas las llamadas HTTP:
 
 * **HTTP 200 (OK):** Deserializa la respuesta JSON y resetea los contadores de fallas consecutivas.
 * **HTTP 404 (Not Found):** Se detiene sin reintentos innecesarios y levanta `SofaScoreNotFoundException` (o se maneja de forma controlada en la ingesta).
-* **HTTP 429 (Rate Limit) y HTTP 403 (Forbidden / Challenge):**
-  1. *Backoff Exponencial:* Pausa proporcional al número de intento.
-  2. *Rotación de Proxy:* Destruye la sesión actual y solicita una nueva IP residencial.
-  3. *Reintento:* Ejecuta la petición nuevamente.
-  4. *Exhausted:* Si supera `Config.MAX_RETRIES`, levanta `SofaScoreRateLimitException`.
+* **HTTP 403 (Challenge):**
+  1. *Circuit Breaker:* Antes de cada intento verifica si el circuito está abierto; al acumular `Config.SOFASCORE_CHALLENGE_CIRCUIT_THRESHOLD` respuestas de challenge consecutivas abre un enfriamiento de `Config.SOFASCORE_CHALLENGE_CIRCUIT_COOLDOWN_SECONDS` segundos, durante el cual las nuevas peticiones levantan `SofaScoreChallengeCircuitOpenException`.
+  2. *Rotación única en intento 0:* Si ocurre en el primer intento (`attempt == 0`), está habilitada la rotación de proxy y `Config.MAX_RETRIES > 1`, rota la identidad de proxy y realiza un único reintento inmediato.
+  3. *Fallo explícito:* Si persiste (o no aplica la rotación única), levanta `SofaScoreChallengeException`.
+* **HTTP 429 (Rate Limit) y HTTP 403 (Forbidden sin challenge):**
+  1. *Backoff Exponencial:* Pausa proporcional al número de intento (`wait_interruptibly`).
+  2. *Rotación de Proxy:* Si está habilitada, destruye la sesión actual y solicita una nueva IP residencial.
+  3. *Reintento:* Ejecuta la petición nuevamente hasta `Config.MAX_RETRIES`.
+  4. *Exhausted:* Si agota los reintentos, levanta `SofaScoreRateLimitException`.
 * **HTTP 5xx (Server Errors):** Reintentos breves asumiendo intermitencia en los servidores del proveedor, sin invalidar la IP residencial.
 
 ### 1.5. Rate Limiting Interno
 
-El método `_rate_limit()` implementa un semáforo con `threading.Lock()` y `time.sleep()`. Garantiza que las peticiones a los servidores de SofaScore respeten el intervalo mínimo fijado en `Config.SOFASCORE_RATE_LIMIT_DELAY` (o `SOFASCORE_REQUEST_DELAY_SECONDS`), previniendo bloqueos por ráfagas de tráfico.
+El método `_rate_limit()` usa `threading.Condition()` con una espera sensible a prioridad (`_priority_waiters`) y verificación de presupuesto de ejecución. Garantiza que las peticiones a los servidores de SofaScore respeten el intervalo mínimo fijado en `Config.REQUEST_DELAY_SECONDS`, previniendo bloqueos por ráfagas de tráfico.
 
 ---
 

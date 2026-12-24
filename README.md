@@ -6,7 +6,7 @@ This repository implements a modular monolith for ingesting sports events and od
 
 Key capabilities include:
 *   Event discovery and persistence – multiple discovery sources scan SofaScore feeds for upcoming games, deduplicate them and store events and opening odds in a unified schema.
-*   Selective odds extraction – key moments (120, 30, 5, 1, 0, and −5 minutes around kick‑off) trigger odds snapshots and market persistence. Alerts are dispatched according to configured precision alert gates (e.g. 30 and 5 minutes).
+*   Selective odds extraction – key moments (360, 120, 30, 5, 1, 0, and −5 minutes around kick‑off) trigger odds snapshots and market persistence. Alerts are dispatched according to configured precision alert gates (e.g. 30 and 5 minutes).
 *   Prediction & alerting pipeline – a multi-stage workflow synchronises supplemental OddsPortal data, evaluates dual process and matchup streak rules, and dispatches formatted notifications via Telegram. A separate basketball 4Q predictor uses historical momentum and rhythm models.
 *   Pillar signal architecture – modular analytical pillars (P1 through P5) evaluate structural strengths, market contexts, and price trajectories, persisting profiles through a standardized mining layer.
 *   Scheduled jobs with CLI – a built‑in scheduler runs discovery, pre‑start checks, midnight result collection and daily discovery at configurable times. All jobs can also be triggered ad‑hoc through main.py commands.
@@ -19,10 +19,11 @@ The remainder of this document describes the project structure, installation and
 ```text
 root_dir/
   main.py                      # entrypoint and CLI integration
-  app/                         # application layer: CLI parsing, initialization & commands
+  app/                         # application layer: CLI parsing, initialization, runtime & commands
     cli.py
     initialize.py
     logging_setup.py
+    runtime.py                 # application runtime wiring & job dispatch
     commands/                  # individual CLI command implementations
   docs/                        # technical architecture, pillar blueprints, and provider guides
     architecture/              # contracts, canonical market catalogs, and DB ingestion context
@@ -34,6 +35,9 @@ root_dir/
     archive/                   # historical migration records and audit reports
   modules/                     # domain logic organised by feature
     alerts/                    # alert transport & formatting engines
+    competition/               # competition identities, profiles, objective rules & berth allocation
+    discipline/                # disciplinary incidents collection & contracts
+    events/                    # canonical event round policies & event helpers
     jobs/                      # scheduled and ad‑hoc jobs
     observations/              # observations & sport‑specific enrichments
     oddsportal/                # Playwright scraper & models for OddsPortal
@@ -42,7 +46,14 @@ root_dir/
     pillars/                   # modular prediction pillars (P1–P5), mining layer & EventContext
     prediction/                # prediction logging & utilities
     sofascore/                 # SofaScore API client & helpers
-  infrastructure/              # cross‑cutting concerns: networking, persistence, scheduling, settings
+    sports/                    # canonical sport catalog & provider slug/ID mappings
+    standings/                 # standings calculation, tiebreakers & group resolution
+  infrastructure/              # cross‑cutting concerns: networking, persistence, runtime, scheduling, settings
+    network/                   # proxy rotation & HTTP helpers
+    persistence/               # SQLAlchemy models, Alembic migrations & repositories
+    runtime/                   # resource budgets & view-refresh exclusion
+    scheduler/                 # calendar registration & job scheduling
+    settings/                  # typed config, discovery policy & execution settings
   shared/                      # small helpers used across modules
   scripts/                     # one‑off scripts and maintenance tasks
 ```
@@ -70,6 +81,7 @@ The application is driven by main.py, which delegates to app/cli.py. cli.py defi
 | status | Prints database and scheduler status information. |
 | events --limit N | Displays a summary of recently discovered events. |
 | refresh-alerts | Requests and attempts refresh of the reporting views. |
+| discipline [--event-id ID \| --date YYYY-MM-DD \| --from-date YYYY-MM-DD --to-date YYYY-MM-DD] [--competition-id ID] [--season-id ID] [--limit N] [--commit] | Collects disciplinary incidents for matching events (dry-run by default; pass `--commit` to persist). |
 
 Run `python main.py --help` to list supported commands and options.
 
@@ -78,15 +90,15 @@ Run `python main.py --help` to list supported commands and options.
 
 Alert‑related logic lives under modules/alerts/. It contains a Telegram transport for sending messages and a set of formatters used by different alert types. The telegram_notifier.py module wraps the Telegram Bot API and automatically splits long messages into safe chunks. Sub‑packages include:
 
-alerts_formatter/ – classes responsible for constructing human‑readable alert messages. Each alert type (odds, dual process, matchup streak, Q4, time correction) implements a formatter here.
-basketball_4q/ – prediction engine for basketball fourth‑quarter analysis. It uses team rhythm, momentum and statistical ranges to project performance and exposes a run_basketball_4q.py script for manual execution. See [`docs/alerts/basketball-4q.md`](docs/alerts/basketball-4q.md).
+formatters/ – classes responsible for constructing human‑readable alert messages. Each alert type (odds, dual process, matchup streak, Q4, time correction) implements a formatter here.
+basketball_4q/ – prediction engine for basketball fourth‑quarter analysis. It uses team rhythm, momentum and statistical ranges to project performance and exposes a run_basketball_4q.py monitor. See [`docs/alerts/basketball-4q.md`](docs/alerts/basketball-4q.md).
 dual_process/ – implements the dual process alert strategy. The process_1 and process_2 submodules handle candidate search, evaluation and sport‑specific rules for football and other sports. The top‑level run_dual_process.py entrypoint orchestrates both phases.
-matchup_streak_analysis/ – analyses head‑to‑head records, historical form and standings. It defines constants.py, head_to_head.py, historical_form.py, standings_engine.py, standings_rules.py, standings_simulator.py and winning_odds.py. The run_matchup_streak_analysis.py script triggers this pipeline and uses the materialised view mv_alert_events for candidate lookup.
+matchup_streak_analysis/ – analyses head‑to‑head records and historical form. It defines head_to_head.py, historical_form.py, historical_form_service.py and run_matchup_streak_analysis.py (standings logic lives in modules/standings/ and modules/competition/, and winning odds in modules/sofascore/winning_odds.py).
 ### Jobs (modules/jobs)
 
 The application runtime dispatches jobs to separate pre-start, closing and maintenance workers. Highlights include:
 
-clean_league_cache/ – clears stale OddsPortal league cache rows before the day’s discovery.
+clean_league_cache/ – clears stale OddsPortal league cache rows every 3 days at 05:00 in `Config.TIMEZONE`.
 daily_discovery/ – runs an advance pass at 17:07 and an update at 08:07, with fixed UTC target dates and per-sport retries every 30 minutes, including overnight. It maintains progress via `DailyDiscoveryRepository`. See [`docs/jobs/daily-discovery.md`](docs/jobs/daily-discovery.md).
 tracked_discovery/ & tracked_recovery/ – keep tracked competitions complete: upcoming events after each daily pass, and missing played events or results after the midnight sync. See [tracked competition jobs](docs/jobs/discovery-tracked-competitions.md).
 discover_dropping_odds/ & discover_secondary_sources/ – run the A and B discovery paths. Secondary sources include high‑value streaks, team streaks, H2H, winning odds and optimisation filters.
@@ -106,11 +118,11 @@ The pre-start check runs repeatedly (every `POLL_INTERVAL_MINUTES`, default 5m) 
 2. **Recently Started Maintenance & Intraday Freshness (`_maintain_recently_started_events`)**:
    - Inspects matches that recently passed kickoff to detect late-breaking timestamp delays or rain delays.
    - Triggers intraday result freshness to finalize finished events early and invalidate standings caches when necessary.
-   - Filters out events stored in `scheduler.recently_rescheduled` to avoid querying stale schedules.
+   - Filters out events stored in `runtime.recently_rescheduled` to avoid querying stale schedules.
 
 3. **Candidate Plan Generation (`build_pre_start_event_candidates`)**:
    - Computes exact `minutes_until_start` for each event against UTC clock time.
-   - Evaluates whether the event aligns with key operational moments (`PRE_START_ODDS_MOMENTS`, e.g. `120, 30, 5, 1, 0, -5`).
+   - Evaluates whether the event aligns with key operational moments (`PRE_START_ODDS_MOMENTS`, e.g. `360, 120, 30, 5, 1, 0, -5`).
    - Runs `should_extract_odds_for_event`: calls the SofaScore `/event/{id}` endpoint when timestamp correction is enabled, ingests court surface / ground observations, captures rankings into `metadata_snapshot`, and handles rescheduled events.
    - Applies the general competition gate to `should_extract_odds`. Provider phases apply their own competition gates after the candidate plan is built.
    - Yields a unified `PreStartEventPlan` containing the active candidate list and an `event_id` index lookup.
@@ -122,8 +134,7 @@ The pre-start check runs repeatedly (every `POLL_INTERVAL_MINUTES`, default 5m) 
 
 results_collection_job/ – collects finished match results and updates prediction logs.
 
-Jobs are scheduled through the infrastructure/scheduler using the schedule
- library. The pre‑start job runs repeatedly at a configurable polling interval; discovery and midnight jobs run at specific times. All timings are configurable via environment variables and the settings/config.py file.
+Jobs are scheduled through `infrastructure/scheduler/schedules.py` (`configure_calendar`) and wired in `app/runtime.py` using the `schedule` library. The pre‑start job runs repeatedly at a configurable polling interval; discovery and midnight jobs run at specific times. All timings are configurable via environment variables, `infrastructure/settings/config.py`, and `infrastructure/settings/discovery.py`.
 
 ### Observations (modules/observations)
 
@@ -137,12 +148,12 @@ The pillars package implements specialized analytical and statistical signal eng
 
 * `context.py`: Defines the typed lifecycle data model (`EventContext`). It encapsulates normalized participants, competition data, trajectory contexts, observations, and prediction reports without relying on unstructured dictionaries. See [`docs/pillars/inputs.md`](docs/pillars/inputs.md).
 * `streak_analysis_resolver.py`: Centralized resolver that coordinates matchup streak evaluation and form analysis across alert and pillar pipelines.
-* `competition_metadata_resolver.py`: Enriches and caches league structure details (e.g. number of teams, total regular season games, standings groupings).
+* Competition profiles (`modules/competition/competition_profiles.py`): Static sporting configuration defining league structure details (e.g. number of teams, total regular season games, standings groupings, and objective rules).
 * `pillar_1_team_structure/`: Multilayer side and totals engine (Base Strength, Offensive Profile, Direct Matchup, Quality-Adjusted Immediate State, Structural Drift, Opponent Expectation, etc.).
 * `pillar_2_side_market/`: Evaluates side market dynamics, spreads, and market consensus.
 * `pillar_3_totals_market_context/`: Evaluates totals market context, distribution expectations, and line stability.
 * `pillar_4/`: Evaluates market movement over time. See the [P4 guide](docs/pillars/guia-funcional/04-pilar-4-movimiento-temporal.md).
-* `pillar_5/`: Analyzes price memory, stability and exact quote distribution across bookmakers (`run_pillar_5`).
+* `pillar_5/`: Analyzes price memory, stability and exact quote distribution across bookmakers (`calculate_pillar_5` in `run_pillar_5.py`).
 * `mining/`: Unified persistence and feature extraction layer (`PillarMiningRepository`) storing JSONB signal profiles for analytical pillars. See [`docs/pillars/mining-persistence.md`](docs/pillars/mining-persistence.md).
 
 ### OddsPortal Scraping (modules/oddsportal)
@@ -186,10 +197,9 @@ The SofaScore modules provide the primary source of events and odds for the plat
 Under infrastructure/ are cross‑cutting utilities shared by the modules:
 
 Network & proxies – network/proxy_manager.py manages proxy rotation and failure handling for both SofaScore HTTP calls and OddsPortal scraping.
-Persistence – persistence/ defines SQLAlchemy models (models.py), canonical market catalogs (see [`docs/architecture/canonical_markets_list.md`](docs/architecture/canonical_markets_list.md) and [`docs/architecture/odds_db_ingestion_context.md`](docs/architecture/odds_db_ingestion_context.md)), repository patterns for each domain (repositories/*.py) and the main database.py for creating sessions and applying migrations. The repositories perform inserts, updates and queries for events, seasons, odds, markets, results, observations and caches.
-Scheduler – scheduler/job_scheduler.py wraps the schedule library to register jobs and run them on separate threads. When you call python main.py start, this scheduler initialises the job list based on configuration.
-Settings – settings/config.py reads environment variables (via python‑dotenv
-) and exposes typed configuration. Important options include database URL, polling intervals, discovery times, timezone, proxy toggles, and Telegram credentials.
+Persistence – persistence/ defines SQLAlchemy models (models.py), canonical market catalogs (see [`docs/architecture/canonical_markets_list.md`](docs/architecture/canonical_markets_list.md) and [`docs/architecture/odds_db_ingestion_context.md`](docs/architecture/odds_db_ingestion_context.md)), repository patterns for each domain (repositories/*.py) and the main database.py for creating sessions (PostgreSQL schema migrations are applied via Alembic). The repositories perform inserts, updates and queries for events, seasons, odds, markets, results, observations and caches.
+Scheduler – scheduler/schedules.py (`configure_calendar`) registers recurring jobs and app/runtime.py wires them to execution workers via scheduler/job_scheduler.py. When you call `python main.py start`, the runtime initialises the job calendar based on configuration.
+Settings – infrastructure/settings/config.py reads environment variables (via python‑dotenv) and exposes typed configuration. Important options include database URL, polling intervals, discovery times, timezone, proxy toggles, and Telegram credentials.
 ## Shared Utilities
 
 The shared/ package houses cross-cutting helpers that don’t belong to a specific module:
@@ -200,15 +210,13 @@ The shared/ package houses cross-cutting helpers that don’t belong to a specif
 * `shutdown.py` – clean process termination handling.
 ## Scripts
 
-One‑off scripts live under scripts/. They support administrative tasks such as:
+One‑off scripts live under `scripts/`. They support administrative and maintenance tasks such as:
 
-backfill_results.py – backfill missing result rows.
-backup_server.py – export and backup the PostgreSQL database.
-csv_migration.py, generate_oddsportal_split.py, process_null_seasons.py – perform data migrations and cleanup.
-extract_historical_results.py – download historical results into CSV.
-maintenance/ – contains specialist scripts, e.g. correcting tennis classifications.
+* `scripts/operations/canonical/backup_server.py` – export and backup the PostgreSQL database.
+* `scripts/legacy/canonical/` (`backfill_results_legacy_event_odds.py`, `collect_yesterday_odds_legacy_event_odds.py`, `csv_migration_legacy_event_odds.py`, `extract_historical_results_legacy_event_odds.py`, `process_null_seasons_legacy_event_odds.py`) – legacy `event_odds` backfill, migration, export and cleanup scripts.
+* `scripts/maintenance/` – specialist maintenance scripts, e.g. season group sync, Oddspapi line repair, and SofaScore cleanup.
 
-These scripts can be invoked directly with python -m scripts/<name>.py. Some are integrated into CLI commands (e.g., backfilling results).
+These scripts can be invoked directly with Python's dotted module syntax (without `.py`), e.g. `python -m scripts.operations.canonical.backup_server`. Some workflows are integrated into CLI commands (e.g., `backfill-results`).
 
 ## Installation & Setup
 
@@ -217,7 +225,7 @@ git clone https://github.com/GadielRP/scraping_with_api.git
 cd scraping_with_api
 ```
 
-Create a virtual environment and install dependencies. The project requires Python ≥ 3.9. The dependencies listed in requirements.txt include requests, psycopg2-binary, python-dotenv, schedule, sqlalchemy, alembic, curl-cffi, pydantic, rich, pytz and playwright. After installing, run playwright install to download browser binaries.
+Create a virtual environment and install dependencies. The project requires Python ≥ 3.11. The dependencies listed in requirements.txt include requests, psycopg[binary], python-dotenv, schedule, sqlalchemy, alembic, curl-cffi, pydantic, rich, pytz and playwright. After installing, run playwright install to download browser binaries.
 
 ```bash
 python -m venv .venv
@@ -226,13 +234,13 @@ pip install -r requirements.txt
 playwright install
 ```
 Set up environment variables. Copy .env.example to .env and populate the required fields:
-*   `DATABASE_URL` – PostgreSQL connection string (postgresql+psycopg2://user:pass@host/dbname).
+*   `DATABASE_URL` – PostgreSQL connection string (`postgresql+psycopg://user:pass@host/dbname`).
 *   `TIMEZONE` – local timezone (default America/Mexico_City).
 *   `POLL_INTERVAL_MINUTES` – polling interval for the pre‑start check job.
 *   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `PERSONAL_CHAT_ID` – credentials for Telegram alerts.
 *   `ODDSPAPI_FREE_KEYS` and optional `ODDSPAPI_PAID_KEY` – OddsPapi credentials. See the [provider configuration](docs/providers/pre_start_odds_ingestion.md#oddspapi-configuration) for capture and recovery settings.
 *   Proxy toggles and credentials (if scraping behind a proxy).
-*   Optional toggles like `ENABLE_TIMESTAMP_CORRECTION`, `ENABLE_ODDS_EXTRACTION`, `SUPPORTED_SPORTS`, `STREAK_ALERT_MIN_RESULTS`.
+*   Optional toggles like `ENABLE_TIMESTAMP_CORRECTION`, `ENABLE_ODDS_EXTRACTION`, `SUPPORTED_SPORTS`.
 
 Configure discovery schedules and admission policy in
 [`infrastructure/settings/discovery.py`](infrastructure/settings/discovery.py),
@@ -245,13 +253,14 @@ The existing odds-first admission in team streaks remains enabled through
 `SOFASCORE.team_streaks_require_odds`; disable it to persist admitted events
 without requiring an odds response first.
 
-Initialise the database. Run:
+Initialise the database. On PostgreSQL, the application does not auto-create tables or views; run Alembic migrations first, then verify status:
 
 ```bash
+alembic upgrade head
 python main.py status
 ```
 
-This will create tables and materialised views if they do not exist and verify connectivity to PostgreSQL.
+This applies the PostgreSQL schema and reporting views via Alembic and verifies connectivity and migration state.
 
 ## Running the System
 ### Full Scheduler
@@ -307,11 +316,11 @@ competitions or tournaments, and it does not call any Oddspapi odds endpoint.
 
 The default discovery window is the current UTC calendar day: midnight UTC
 through midnight UTC of the following day. A requested window larger than 48
-hours is split into smaller API requests. The default sports are:
+hours is split into smaller API requests. The default sports (8 routes) are:
 
 ```text
 soccer=10, basketball=11, tennis=12, baseball=13,
-american-football=14, ice-hockey=15
+american-football=14, ice-hockey=15, handball=22, volleyball=23
 ```
 
 #### Job package
@@ -322,8 +331,9 @@ The runtime implementation is under `modules/jobs/oddspapi/fixture_discovery/`:
   intentionally free of job-specific exports.
 * `fixture_discovery/__init__.py` exposes the current job, summary dataclasses
   and programmatic runner.
-* `fixture_discovery/constants.py` defines the discovery sport IDs, status/language defaults,
-  UTC window defaults, queue default and maximum API request window.
+* Discovery defaults (status/language, UTC lookahead, queue default, max API
+  request window, persistence chunk size) live in `infrastructure/settings/discovery.py`
+  and sport IDs live in `modules/sports/catalog.py`.
 * `fixture_discovery/response_utils.py` extracts fixture lists from raw arrays or defensive
   wrapper objects (`fixtures`, `data` or `items`), formats UTC timestamps for
   Oddspapi and splits long windows into chunks.
@@ -357,9 +367,11 @@ For each sport and each API window, the job:
 6. Reuses the deterministic Layer 3 matcher. Successful matches are persisted
    with `match_method=deterministic_candidate_match` when commit mode is
    enabled.
-7. Leaves unresolved fixtures out of
-   `event_source_resolution_queue` by default. `--persist-queue` is opt-in,
-   and pure no-candidate noise is still excluded.
+7. Leaves most unresolved fixtures out of
+   `event_source_resolution_queue` by default (`--persist-queue` is opt-in,
+   and pure no-candidate noise is still excluded), except
+   `needs_review_ambiguous_candidates`, which is always queued when `--commit`
+   is enabled even without `--persist-queue`.
 
 The Oddspapi client enforces the documented fixtures endpoint cooldown,
 currently two seconds by default, and honors retry information returned for
@@ -400,11 +412,13 @@ python main.py oddspapi-fixture-discovery \
   --log-json
 ```
 
-Useful options include `--from-date` and `--to-date` for an explicit UTC
-window, `--lookahead-days` for a date-based window, `--status-id`,
+Useful options include `--lookahead-days` for a date-based window,
 `--max-fixtures-per-sport` for controlled validation runs and
-`--persist-queue` for opt-in review queue persistence. Unknown sport slugs
-fail with a list of supported values.
+`--persist-queue` for opt-in review queue persistence. `--from-date`,
+`--to-date` (explicit UTC window) and `--status-id` apply to the standalone
+module runner (`python -m modules.jobs.oddspapi.fixture_discovery.run_fixture_discovery`),
+not `main.py oddspapi-fixture-discovery`. Unknown sport slugs fail with a
+validation error.
 
 #### Automatic execution
 
@@ -416,7 +430,7 @@ python main.py start
 
 `infrastructure/scheduler/schedules.py` registers fixture discovery at
 `ODDSPAPI.scheduled_times` in `infrastructure/settings/discovery.py`.
-`ODDSPAPI.reconciliation_enabled` defaults to `True`: newer Daily Discovery completion allows a successful fixture run to reconcile again. Set it to `False` to disable that replay while preserving retries for missing, failed or interrupted runs.
+`ODDSPAPI.reconciliation_enabled` defaults to `False`: retries still cover missing, failed or interrupted runs, while setting it to `True` allows a newer Daily Discovery completion to reconcile an already successful fixture run again.
 
 The default schedule is `17:47` in `Config.TIMEZONE`. Edit the provider settings and restart,
 for example:
@@ -435,10 +449,10 @@ job is explicitly invoked with queue persistence enabled. Use
 
 The modular monolith design encourages adding new features without breaking existing ones. Guidelines:
 
-Add new alert types under modules/alerts/alerts_formatter/ and wire them into the alert_pipeline.py. Ensure the formatter produces concise, chunk‑safe output for Telegram.
-Create new jobs by adding a sub‑package under modules/jobs/ with a run_<name>.py script. Register it in infrastructure/scheduler/job_scheduler.py and expose a CLI command.
+Add new alert types under modules/alerts/formatters/ and wire them into the alert_pipeline.py. Ensure the formatter produces concise, chunk‑safe output for Telegram.
+Create new jobs by adding a sub‑package under modules/jobs/ with a run_<name>.py script. Register recurring schedules in infrastructure/scheduler/schedules.py (`configure_calendar`), wire handlers in app/runtime.py, and expose a CLI command in app/cli.py.
 Interact with SofaScore or OddsPortal by extending the clients in modules/sofascore/ and modules/oddsportal/. Use repository classes in infrastructure/persistence/ to persist data.
-Keep configuration in .env and settings/config.py so that new modules remain configurable without code changes.
+Keep configuration in .env and infrastructure/settings/config.py so that new modules remain configurable without code changes.
 Write tests to cover new logic. While this project currently focuses on operational scripts, adding unit tests will help prevent regressions.
 ## Contribution Workflow
 *   Fork the repository and create a feature branch.
@@ -447,4 +461,4 @@ Write tests to cover new logic. While this project currently focuses on operatio
 *   The repository maintainer will review and merge after tests pass.
 ## License
 
-This project is provided for educational and personal use. Consult the repository’s LICENSE file for the full license text.
+This project is provided for educational and personal use. No license file is bundled in this repository.

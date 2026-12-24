@@ -24,7 +24,7 @@ Responses are saved into dedicated folders under `debug/sofascore/`:
 - `comments_responses/`: Event comments
 - `lineups_responses/`: Event lineups
 - `statistics_responses/`: Event statistics
-- `standings_responses/`: Tournament standings
+- `standings/`: Tournament standings (saved under `debug/sofascore/standings/<sport>/<tournament_slug>/<season_year>/`)
 - `team_last_results_responses/`: Team results
 - `team_streaks_responses/`: Team streaks
 - `team_nearest_event_responses/`: Nearest team events

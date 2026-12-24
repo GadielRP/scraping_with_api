@@ -8,7 +8,7 @@ P1 resuelve el perfil una vez en `_prepare_p1`, antes del historial. `Competitio
 
 Las competiciones con perfil y temporada utilizan el servicio de historial de DB, que calcula las tablas antes de cada partido y excluye el evento analizado y los partidos posteriores. No existe una lista adicional de competiciones recolectadas para habilitar esa ruta. Las solicitudes sin perfil o sin temporada conservan la consulta de historial por API.
 
-Los destinos conservan información descriptiva. El tamaño y la duración de cada edición y fase solo existen en `edition_standings_formats` y se leen con `resolve_standings_format`. El catálogo no se guarda con las evaluaciones: cada una guarda solo el formato resuelto de su propia temporada (`current_season_format`). Se aplica el perfil vigente incluso a eventos históricos. Un ID desconocido no recibe una configuración alternativa desde la base o la API: el contexto queda sin metadatos deportivos y el cálculo de tablas informa del perfil ausente.
+Los destinos conservan información descriptiva. El tamaño y la duración de cada edición y fase solo existen en `edition_standings_formats` y se leen con `resolve_standings_format`. El catálogo no se guarda con las evaluaciones: cada una guarda solo el formato resuelto de su propia temporada (`current_season_format`). `get_competition_profile(identity, season_year)` consulta primero `HISTORICAL_PROFILES` cuando existe una configuración específica para esa edición (por ejemplo, Argentina 2025/2026, Liga Portugal 2025 o AHL 2025) y usa el perfil vigente de `COMPETITION_PROFILES` en los demás casos; a su vez, `resolve_standings_format` selecciona el tamaño y la duración propios de cada edición (por ejemplo, NHL con 82 partidos en 2025 y 84 desde 2026). Un ID desconocido no recibe una configuración alternativa desde la base o la API: el contexto queda sin metadatos deportivos y el cálculo de tablas informa del perfil ausente.
 
 M1, M4, M7 y Totals leen los metadatos del contexto. M4 y M7 no reconstruyen el tamaño contando filas ni suponiendo 20. M1 conserva la comprobación de cobertura. Las tablas y resultados permanecen en `streak_analysis`.
 
@@ -20,13 +20,13 @@ La captura existente de `p1` incluye identidad, contexto y análisis antes del c
 - **Pendiente (`PENDING`):** el objetivo existe, pero falta determinar su frontera efectiva, elegibilidad o tabla decisoria. Los puestos base conocidos pueden registrarse sin autorizarlos como frontera efectiva.
 - **Configurado (`CONFIGURED`):** regla deportiva confirmada en el perfil. Su cálculo todavía puede requerir soporte de M5.
 
-Cada regla hereda la temporada de referencia de `CompetitionRules`; incorpora destino, temporada de destino cuando es otra competición, vía, ámbito de tabla, alcance temporal, selección, zona y referencia cuando están resueltas. Los campos vacíos expresan información pendiente; no activan valores por defecto deportivos.
+Cada regla incorpora destino, vía, ámbito de tabla, alcance temporal, selección, zona y referencia cuando están resueltas; el desplazamiento de temporada hacia competiciones destino externas se declara en `QualificationSources.destination_season_offset`. Los campos vacíos expresan información pendiente; no activan valores por defecto deportivos.
 
 Los valores canónicos son `COMPETITION_QUALIFICATION`, `PHASE_QUALIFICATION` y `DIVISION_RETENTION`. M5 devuelve `NO_APPLICABLE_OBJECTIVE` solo para un equipo sin ninguna frontera en las escaleras de su competición. Se mantienen `objective_type`, `points_cutoff`, `gap`, `n_league` y `final_cost`.
 
 ## Catálogo y revisión deportiva
 
-Los 25 perfiles se conservan en `competition_profiles.py`. La migración de vocabulario mantiene todos los rangos, cupos, tamaños, puntuaciones y temporadas de referencia actuales. No certifica su exactitud deportiva. Se retiraron las fuentes anteriores y la investigación de fronteras queda para una revisión posterior del vocabulario.
+Los 24 perfiles se conservan en `competition_profiles.py`. La migración de vocabulario mantiene todos los rangos, cupos, tamaños y puntuaciones actuales. No certifica su exactitud deportiva. Se retiraron las fuentes anteriores y la investigación de fronteras queda para una revisión posterior del vocabulario.
 
 ## Cálculo y diagnósticos de M5
 
@@ -95,9 +95,9 @@ Cada equipo conserva en `raw` la frontera elegida (`boundary_side`, `outcome`, `
 
 ## Límites y mantenimiento
 
-Los perfiles se seleccionan únicamente por ID canónico. Un ID desconocido o ausente recibe `competitive_rules=None` y metadatos deportivos sin resolver; no se intenta adivinar el perfil mediante nombres, caché ni datos del proveedor. Para un ID conocido se aplica siempre su configuración vigente, incluido NHL con 84 partidos, independientemente del texto de temporada.
+Los perfiles se seleccionan únicamente por ID canónico. Un ID desconocido o ausente recibe `competitive_rules=None` y metadatos deportivos sin resolver; no se intenta adivinar el perfil mediante nombres, caché ni datos del proveedor. Para un ID conocido, `get_competition_profile(identity, season_year)` aplica el perfil de `HISTORICAL_PROFILES` cuando esa edición tiene un override específico (por ejemplo, Argentina 2025/2026, Liga Portugal 2025 o AHL 2025) y el perfil vigente de `COMPETITION_PROFILES` en los demás casos; además, `resolve_standings_format` selecciona el tamaño y la duración propios de cada edición (por ejemplo, NHL con 82 partidos en 2025 y 84 a partir de 2026).
 
-No se añaden adquisiciones, migraciones ni reconstrucciones históricas. El filtro de temporada regular y la lista operativa permanecen vigentes. Las tablas por grupos solo pueden calcularse si el análisis existente expone identificador de grupo, posiciones locales y población completa; no se fabrican a partir de una tabla general. Las rutas internas de playoffs de Liiga quedan pendientes de mayor detalle reglamentario.
+No se añaden adquisiciones, migraciones ni reconstrucciones históricas. El filtro de temporada regular y la lista operativa permanecen vigentes. Las tablas por grupos solo pueden calcularse si el análisis existente expone identificador de grupo, posiciones locales y población completa; no se fabrican a partir de una tabla general.
 
 Para actualizar la configuración vigente se modifica el `CompetitionRules` asociado al ID canónico en `competition_profiles.py`. Los campos y fórmulas generales de resultados y los contratos de minería conservan su forma.
 
@@ -107,9 +107,9 @@ Las pruebas de paridad usan una política sintética explícita equivalente a la
 
 ## Ejemplo comprobado: evento 447123, Parma–Udinese
 
-El archivo guardado identifica Serie A con `competition_id=88` y la temporada como `Serie A 26/27`. Antes, la lectura de esa etiqueta dejaba el perfil vacío. Ahora se busca directamente `COMPETITION_PROFILES[88]`: el contexto recibe 20 equipos, 38 partidos y las reglas de Serie A, con procedencia `competition_rules`.
+El archivo guardado identifica Serie A con `competition_id=88` y la temporada como `Serie A 26/27`. Antes, la lectura de esa etiqueta dejaba el perfil vacío. Ahora se busca por `CompetitionIdentity` (`competition_ids.SERIE_A`): el contexto recibe 20 equipos, 38 partidos y las reglas de Serie A, con el formato de la edición en `current_season_format`.
 
-La comprobación se realizó leyendo los JSON existentes, resolviendo un contexto nuevo y calculando Side y Totals en memoria. No se reescribieron los JSON ni las evaluaciones previas. M4 y M7 utilizan 20 desde el contexto. M5 recibe el perfil y sus 3 puntos por victoria; permanece inactivo porque la referencia de 9 partidos de 38 representa un 23.68 %, inferior al 80 %. Side conserva `NO_BET`.
+La comprobación se realizó leyendo los JSON existentes, resolviendo un contexto nuevo y calculando Side y Totals en memoria. No se reescribieron los JSON ni las evaluaciones previas. M4 y M7 utilizan 20 desde el contexto. M5 recibe el perfil y sus 3 puntos por victoria; permanece inactivo porque la referencia de 9 partidos de 38 representa un 23.68 %, inferior al 70 %. Side conserva `NO_BET`.
 
 ## Puntuación, clasificación y agrupación compartidas
 
@@ -123,7 +123,7 @@ M5 calcula los partidos y puntos restantes por participante, utilizando sus prop
 
 El flujo propaga `debug_mode` al motor de tablas como `send_debug_standings`. Cuando está activo, la tabla se escribe en el log tanto en cálculos nuevos como en lecturas de caché. Este reporte del motor no envía mensajes de Telegram.
 
-Todos los perfiles comparten los tipos de `rule_terms.py`. PFL conserva `objectives=None`; WNBA conserva sus reglas actuales hasta la revisión deportiva. Ninguna de estas decisiones implica validar sus fronteras.
+Todos los perfiles comparten los tipos de `rule_terms.py`.
 
 La agrupación argentina está declarada como grupos. Si los datos no permiten asignar un equipo a su grupo, queda identificado como `UNKNOWN`; no se inventa su pertenencia. M5 exige los grupos y poblaciones correctos para operar. La tabla anual y los promedios los declara solo el Clausura, porque necesitan las dos mitades de la temporada; el Apertura solo tiene los octavos por grupo. Los promedios suman las temporadas anteriores según su formato: `SeasonAggregateProfile.earlier_formats` declara la Liga Profesional 2024 (28 clubes, 27 partidos, sin playoffs), y 2025 usa Apertura y Clausura en fase regular.
 
@@ -141,17 +141,18 @@ Una plaza directa a la ronda clasificatoria de Champions se configura con la ide
 
 Una vía desconocida se representa con `None` únicamente en una regla `PENDING`. En esas reglas también puede faltar la fase cuando todavía no se conoce el destino deportivo concreto. Puede faltar el ID de destino en una clasificación externa pendiente cuando no exista una fila general apropiada; se conserva la identidad específica y la fase, sin sustituir un destino directo por una fila de grupo o eliminatorias.
 
-Las referencias generales de AFC Champions League Two, Libertadores, Sudamericana y FIBA Intercontinental Cup quedaron pendientes porque el catálogo consultado solo contiene filas de grupos, previas o eliminatorias. Se conserva la previa de Libertadores mediante su ID específico. Este ajuste no modifica los rangos ni las cuotas; tres reglas previamente configuradas pasan a pendientes por la identidad ausente.
+Las referencias generales de `CONMEBOL_LIBERTADORES`, `CONMEBOL_SUDAMERICANA` y `AFC_CHAMPIONS_LEAGUE_TWO` utilizan identidades de familia con `source_tournament_id=None`, mientras que sus previas conservan su identificador específico de torneo. Con este diseño todos los objetivos continentales están en estado `CONFIGURED` y el catálogo no tiene objetivos `PENDING`.
 
-El catálogo construye `CompetitionRules` directamente. Los constructores de objetivos completan tipo y puesto de referencia. El constructor externo se llama `create_competition_qualification_rule`; no hay un wrapper para generar tuplas de reglas pendientes. Copa del Rey de fútbol (448) y EFL Cup (391) quedan identificadas para definir sus asignaciones después de investigar las condiciones deportivas. No se implementa una política de reasignación supuesta.
+El catálogo construye `CompetitionRules` directamente. Los constructores de objetivos completan tipo y puesto de referencia. El constructor externo se llama `create_competition_qualification_rule`; no hay un wrapper para generar tuplas de reglas pendientes. Copa del Rey y EFL Cup están configuradas en `tournament_berths` con `reallocate_to_table=True`.
 
 
 Las referencias deportivas usan `CompetitionIdentity(source_unique_tournament_id,
 source_tournament_id, source="sofascore")`. La pareja distingue, por ejemplo,
 Conference League `(17015, 138316)` de Conference League Qualification
 `(17015, 93604)`. El nombre de destino conserva el sufijo Qualification.
-Los 25 perfiles se buscan por identidad exacta de proveedor; los destinos
-pendientes conservan identidad `None`, fase conocida, comentario y estado PENDING.
+Los 24 perfiles se buscan por identidad exacta de proveedor; las referencias de
+familia continental utilizan `source_tournament_id=None`, y todos los objetivos
+del catálogo están en estado `CONFIGURED` (0 objetivos `PENDING`).
 El contexto de P1 usa sus campos del proveedor directamente. Los consumidores
 que reciben claves foráneas locales las resuelven mediante el repositorio; la
 lista de seguimiento también traduce sus identidades a IDs de la base actual.

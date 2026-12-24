@@ -110,6 +110,7 @@ en otro entorno se deben detener writers antiguos y tomar un respaldo.
 - `collected_at`: instante UTC real del lote de observación/persistencia. No es el COMMIT exacto ni una fecha simulada.
 - `source_collected_at`: hora del proveedor o NULL, incluido SofaScore.
 - Cada checkpoint alcanzado selecciona el último tick del instrumento con fuente <= objetivo, sin caducidad por antigüedad. Desempates: fuente, observación e ID.
+- La corrida de un checkpoint empieza en su instante nominal o segundos después. Un tick que esa corrida capturó (`collected_at` entre el objetivo y el objetivo más la tolerancia) y cuya fuente tampoco supera ese límite pertenece al checkpoint y tiene prioridad. Un tick traído por una corrida posterior no.
 - Sin tick admisible con fuente, se utiliza una observación sin fuente dentro de la tolerancia y hasta `evaluation_as_of`. No se arrastra a checkpoints distantes anteriores.
 - La adquisición de inputs se limita por su captura real y `collected_at <= evaluation_as_of`. Tampoco se admiten fuentes posteriores al corte; no se alteran sus fechas para admitirlas.
 - CHECKPOINT_VIEW sitúa la reconstrucción en su objetivo; ADAPTIVE_VIEW mantiene las horas originales y añade un cierre lógico cuando corresponde. Los timestamps originales se preservan.

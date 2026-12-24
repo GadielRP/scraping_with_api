@@ -1,5 +1,7 @@
 # Canonical Bookies
 
+> Note: This table mirrors `odds_papi/bookmakers_data/bookmakers_list.json` (which contains an upstream duplicate name `3et (Pre Prod)` across slugs `3etpp`/`3et-preprod` that cannot both coexist under `Bookie.name` uniqueness in the database, and omits the internal `SofaScore`/`sofascore` bookie).
+
 | bookie_name | bookie_slug |
 |---|---|
 | 188BET | 188bet |

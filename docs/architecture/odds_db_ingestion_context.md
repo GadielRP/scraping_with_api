@@ -191,12 +191,13 @@ Campos relevantes:
 | `source` | Proveedor, normalmente `'oddspapi'`. |
 | `exchange_side`, `exchange_level` | Identidad de back/lay y nivel. |
 | `main_line` | Indica si la línea fue seleccionada como principal cuando aplica. |
+| `historical_reference` | `Boolean` nullable que marca si la línea se usa como referencia histórica (`NULL` cuando no fue evaluada, p. ej. datos anteriores). |
 | `source_market_id`, `source_outcome_id` | Identidad externa conservada para auditoría. |
 | `bookmaker_outcome_id` | ID adicional del bookmaker si el payload lo entrega. |
 | `source_limit` | Límite/tamaño de la cuota cuando aplica. |
 | `initial_odds` | Apertura normalizada, redondeada a la precisión SQL. |
 | `initial_captured_at` | Timestamp del proveedor para la apertura (`initialChangedAt`). |
-| `current_odds` | Cuota actual seleccionada para esa fuente. En el recovery de OddsPapi gana la observación elegible más reciente hasta T−5. |
+| `current_odds` | Cuota actual seleccionada para esa fuente. En el recovery de OddsPapi gana la observación elegible más reciente hasta el kickoff (T−0). |
 | `current_updated_at` | Hora de escritura del estado actual, no necesariamente el timestamp del proveedor. |
 | `movement` | `-1` bajó, `0` sin cambio, `+1` subió. |
 | `created_at`, `updated_at` | Auditoría de la fila. |
@@ -219,7 +220,7 @@ Es el histórico append-only de observaciones de un `quote_id`.
 
 ### Tipos de snapshots que puede contener
 
-- **Apertura y cuota actual ordinarias.** La ingestión normal puede escribir una observación de cada precio. El recovery usa el tick ganador hasta T−5 para la cuota actual y su snapshot. La apertura recuperada se guarda en la cuota y aparece también en el histórico si otro criterio selecciona ese tick.
+- **Apertura y cuota actual ordinarias.** La ingestión normal puede escribir una observación de cada precio. El recovery usa el tick ganador hasta el kickoff (T−0) para la cuota actual y su snapshot. La apertura recuperada se guarda en la cuota y aparece también en el histórico si otro criterio selecciona ese tick.
 - **Exchange.** Cada snapshot pertenece a su instrumento back o lay y a su nivel.
 - **Momentos fijos y cambios significativos.** Un momento fijo usa el tick vigente en su objetivo. El detector añade cambios por serie de bookmaker, mercado, outcome y jugador. En ambos casos, `collected_at` es la hora real del lote y `source_collected_at` conserva la hora del tick.
 
@@ -251,6 +252,7 @@ Cache auxiliar usado para enriquecer adquisiciones históricas/live con la selec
 | `source_outcome_id` | Outcome externo seleccionado. |
 | `canonical_market_key` | Mercado canónico resuelto. |
 | `is_exchange` | Si pertenece a exchange. |
+| `historical_reference` | `Boolean NOT NULL DEFAULT false` (`true` para fila de línea de referencia histórica; `false` para línea principal actual de `/odds`). Forma parte de `unique_oddspapi_mainline_outcome_cache` junto con `(event_id, bookmaker_slug, source_market_id, source_outcome_id)`. |
 | `captured_at` | Hora de actualización del cache. |
 
 Esta tabla no es un histórico de precios. Solo permite que una posterior respuesta de `/historical-odds` sepa qué outcomes/líneas deben conservarse como principales.

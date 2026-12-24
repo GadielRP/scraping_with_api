@@ -52,7 +52,8 @@ Los registros anteriores permanecen intactos y pueden no tener este bloque.
   que un empate entre las cuentas históricas. Solo P5 expone intensidad aquí.
 
 P2, P3 y P5 mantienen interpretación versión 1; P4 usa versión 2. Los engines
-de P2–P5 registran versión `v4.2` para incluir la síntesis ejecutiva.
+de P2–P4 registran versión `v4.2` (`v4.2-executive-summary`) y P5 registra
+`p5_price_memory_v4_3_available_moneyline` para incluir la síntesis ejecutiva.
 
 ## Resumen ejecutivo
 
@@ -72,8 +73,10 @@ quedan guardados dentro de `pillar_mining_runs.output_payload`.
 - P4 selecciona los contratos principales de `CHECKPOINT_VIEW`: 1X2, Asian
   Handicap y Over/Under. Para cada uno conserva endpoint, movimiento neto,
   tramo final y patrón. Las series completas siguen en `INTERPRETATION`.
-- P5 resume las muestras históricas 1X2 de tiempo completo por bookmaker,
-  incluyendo el tamaño y las cuentas HOME/DRAW/AWAY cuando existen.
+- P5 resume las muestras históricas del moneyline de tiempo completo cotizado
+  (`1X2` o `Home/Away`) por bookmaker, incluyendo el tamaño y las cuentas
+  HOME/AWAY (omitiendo `draw` en `Home/Away`) cuando existen, además de
+  `missing_markets`.
 
 La cadena es engine del pilar → interpretación → resumen ejecutivo → persistencia.
 Los periodos de P2/P3 incluyen `source_readings`, agrupado en `books`,
@@ -265,8 +268,7 @@ observación. Ver el [plan LAB + Outcome Resolver](../plans/lab-outcome-resolver
 Aplicar Alembic `20261012_01` durante el despliegue, antes de iniciar workers con este código.
 La revisión descarta únicamente el histórico minero anterior y crea el contrato nuevo,
 sin backfill ni lectores de compatibilidad. Conserva eventos, resultados y la vista P5.
-No agrega columnas a snapshots operativos ni reescribe sus filas. Antes de habilitar
-el pipeline, configurar la frontera de IDs descrita arriba.
+No agrega columnas a snapshots operativos ni reescribe sus filas.
 La transición no tiene downgrade de datos: una reversión requiere restaurar un respaldo.
 
 ## Validación PostgreSQL

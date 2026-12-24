@@ -19,11 +19,14 @@ El proceso de la aplicación verifica que
 tablas ni vistas en PostgreSQL. Si la revisión esperada no se puede resolver,
 el arranque falla.
 
-La revisión `20260919_02` instala las vistas de reporte, sus índices y la
-función `public.refresh_reporting_views()`; el refresco periódico invoca esa
-función. La función pertenece al rol que ejecuta Alembic. La misma revisión
-concede DML y `EXECUTE` al rol de aplicación indicado por `APP_DB_ROLE`, revoca
-las escrituras sobre `alembic_version` y configura permisos para tablas futuras.
+La revisión `20260919_02` instala las vistas de reporte y sus índices, concede
+DML al rol de aplicación indicado por `APP_DB_ROLE`, revoca las escrituras sobre
+`alembic_version` y configura permisos para tablas futuras. La revisión
+`20261003_01` reemplaza la antigua función de refresco por
+`public.refresh_reporting_view(text)` (propiedad del rol que ejecuta Alembic) y
+la tabla `reporting_refresh_state`; concede `EXECUTE` sobre
+`public.refresh_reporting_view(text)` y DML sobre `reporting_refresh_state` a
+`APP_DB_ROLE`, y el refresco periódico invoca esa función.
 La revisión `20260919_03` restaura la clave foránea de
 `event_source_mappings.event_id` con `ON DELETE CASCADE`. Si hay mappings
 huérfanos, la migración se detiene y comunica su cantidad para revisión; no
@@ -47,13 +50,15 @@ APP_DATABASE_URL=postgresql+psycopg://sofascore_app:use_a_unique_secret@postgres
 ```
 
 El servicio `migrate` usa `POSTGRES_USER`/`POSTGRES_PASSWORD`; `app` usa
-`APP_DATABASE_URL`. Si la revisión `20260919_02` ya se había aplicado antes de
-crear el rol de aplicación, ejecutar manualmente los `GRANT` equivalentes de
-esa revisión. Si la base todavía no tiene `alembic_version`, verificar
+`APP_DATABASE_URL`. Si las revisiones `20260919_02` y `20261003_01` ya se habían
+aplicado antes de crear el rol de aplicación, ejecutar manualmente los `GRANT`
+equivalentes (DML sobre tablas/secuencias, DML sobre `reporting_refresh_state` y
+`GRANT EXECUTE ON FUNCTION public.refresh_reporting_view(text)`). Si la base
+todavía no tiene `alembic_version`, verificar
 primero que coincide con el esquema histórico y aplicar la revisión base
 `alembic stamp 20260918_00` antes de ejecutar `up`. La revisión base no crea
 tablas en una base vacía.
 
 ## Procedencia de configuración de competición
 
-La revisión `20261029_01` renombra `competitions.league_config_source` a `competition_config_source`. No copia filas ni modifica sus valores. El código nuevo requiere la revisión aplicada; el downgrade restaura el nombre anterior. Las evaluaciones JSON históricas no se reescriben.
+La revisión `20261029_01` renombró `competitions.league_config_source` a `competition_config_source` sin modificar sus valores. Posteriormente, `20261209_01_drop_competition_format_columns.py` eliminó `competition_config_source` junto con el resto de columnas legadas de formato (`number_of_teams`, `total_regular_season_games`, `standings_grouping`, `has_standings_source_endpoint`); `modules/competition/competition_profiles.py` es ahora la única fuente de configuración deportiva. Las evaluaciones JSON históricas no se reescriben.

@@ -2,7 +2,9 @@
 
 ## Comportamiento
 
-Discovery sigue admitiendo eventos pasados y futuros dentro de su alcance actual.
+Discovery admite eventos según la política `DiscoveryFilters` de cada job
+(`future_only=True` por defecto en Daily, Dropping, Secondary y OddsPapi;
+`future_only=False` en `tracked_recovery`).
 Cuando un consumidor decide eliminar un evento, entrega un `DeletionBatch` con
 la clasificación de `results_parser`, la identidad del proveedor y su evidencia.
 El repositorio registra la memoria y elimina el evento en la misma transacción.
@@ -52,9 +54,9 @@ No se admite `finished`: la memoria representa descartes, no resultados válidos
 Un override existente en `.env` debe incluir los nuevos kinds para habilitarlos.
 
 La limpieza se ejecuta al comienzo de cada invocación de `run_daily_discovery_job`,
-antes de comprobar la ranura del día y si quedan deportes pendientes. Por eso
-también corre en heartbeats fuera de la ranura o cuando la caché indica que el
-trabajo ya terminó. El scheduler programa heartbeats en horarios fijos y reintentos.
+antes de comprobar pases y deportes pendientes. Por eso también corre en
+heartbeats sin pases o deportes pendientes en `daily_discovery_log`. El
+scheduler programa heartbeats en horarios fijos y reintentos.
 
 **La caducidad depende de la limpieza física.** Una fila con más de tres días
 continúa bloqueando hasta que el job la elimine. Con cleanup desactivado no se
@@ -102,8 +104,7 @@ hasta dos veces. Una operación de varios lotes puede quedar parcialmente confir
 
 El alcance sigue usando `tracked_competitions`: argumento omitido resuelve la
 configuración; `None` explícito desactiva el filtro; un conjunto vacío no permite
-ninguna competición. La reconciliación de temporadas y las listas independientes
-por proveedor/job quedan fuera de este cambio.
+ninguna competición.
 
 ## Logs operativos
 
@@ -114,13 +115,17 @@ cuenta filas realmente devueltas por `INSERT ... ON CONFLICT DO NOTHING RETURNIN
 `deleted_without_memory` las eliminaciones sin registro de memoria. El log incluye
 kind, conflictos de eliminación, IDs canónicos y duración del lote.
 
-Discovery registra los IDs externos bloqueados antes de normalizar y los que
-bloquea la comprobación final dentro de la transacción. Los resúmenes distinguen
-`events_persisted`, `events_inserted`, `events_updated` y
-`events_blocked_by_discard_memory`. El escritor de lotes usa
-`blocked_by_discard_memory`; estos bloqueos no son rechazos por filtros.
-Daily informa todos los rechazos como `events_filtered`, con el desglose
-`event_filter_reasons`, tanto por lote como en el resumen final.
+`admitted_events.py` (usado por Daily y los jobs de competiciones trackeadas)
+registra los IDs externos bloqueados antes de normalizar, mientras que Dropping
+y Secondary registran los conteos antes de normalizar; el escritor de lotes
+registra `blocked_source_event_ids` para la comprobación final dentro de la
+transacción. Los lotes y el diccionario `stats` distinguen `events_persisted`,
+`events_inserted`, `events_updated` y `events_blocked_by_discard_memory`. El
+escritor de lotes usa `blocked_by_discard_memory`; estos bloqueos no son
+rechazos por filtros. Daily informa todos los rechazos como `events_filtered`
+con `event_filter_reasons` en los lotes y en `stats`, mientras que la auditoría
+final emite tablas `Discovery filters` seguidas del `Daily discovery summary`
+compacto (`filtered`, `discard_memory`).
 `events_inserted` ahora significa exclusivamente eventos nuevos; anteriormente
 incluía todos los upserts. `updated` cuenta eventos existentes escritos, aunque
 sus valores de negocio no cambien; los contadores reflejan operaciones y no un

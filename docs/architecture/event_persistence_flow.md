@@ -25,7 +25,7 @@
 
 ## Discovery policies
 
-- Daily discovery persists all filtered calendar events, including past events. It reads bounded batches, prechecks discard memory before normalization, and writes through the common writer. A separate streamed odds pass joins only committed run members and rechecks live identity/kickoff before saving future-event odds. See [daily discovery](../jobs/daily-discovery.md).
+- Daily discovery persists filtered upcoming calendar events admitted by `SOFASCORE.filters` (`future_only=True`, `minimum_lead_minutes=10` by default). It reads bounded batches, prechecks discard memory before normalization, and writes through the common writer. A separate streamed odds pass joins only committed run members and rechecks live identity/kickoff before saving future-event odds. See [daily discovery](../jobs/daily-discovery.md).
 - Dropping/winning feeds use `persist_events_with_odds`: eligible events survive missing odds; available feed entries use `save_from_dropping_odds_map_entry`.
 - Team streaks uses `fetch_and_persist_events_with_odds`: only successful odds responses reach the event writer. Confirmed endpoint 404s update existing source mappings; temporary failures are distinguished from missing endpoints.
 - High-value streaks and H2H use `persist_events`, without an odds requirement.

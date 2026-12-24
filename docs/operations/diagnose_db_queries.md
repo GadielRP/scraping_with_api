@@ -73,15 +73,16 @@ WHERE esm.source = 'oddspapi'
       310,  -- Liga profesional de futbol argentino Clausura
       2476, -- Liga profesional de futbol argentino Apertura
       317,  -- Eredivisie
-      180,  -- SHL
-      5196, -- NHL
-      554,  -- AHL
+      -- Turned off in modules/competition/tracked_competitions.py:
+      -- 180,  -- SHL
+      -- 5196, -- NHL
+      -- 554,  -- AHL
       5153  -- NFL
   )
 ORDER BY e.starts_at DESC;
 ```
 
-This helps verify that tracked competitions are mapped correctly to the source provider.
+This helps verify that tracked competitions are mapped correctly to the source provider. Note that the local integer `competition_id` values above are environment-specific snapshots; verify them against your target database's `competitions` table and `modules/competition/tracked_competitions.py`.
 
 ### Sources per event id or source event id
 

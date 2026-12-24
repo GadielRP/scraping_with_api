@@ -43,7 +43,7 @@ mercados si quedan vacíos, aunque no haya debug. También se incluyen mercados
 deshabilitados sin línea. Los datos de otros proveedores se conservan.
 No se confunde un mercado habilitado sin selección válida con uno deshabilitado.
 
-El directorio predeterminado es `debug/oddspapi_odds_responses`; se puede cambiar
+El directorio predeterminado es `debug/oddspapi/odds_responses`; se puede cambiar
 con `--debug-root`. Se reconocen nombres antiguos sin momento/endpoint y se excluyen
 los nombres históricos. Cada JSON debe tener `bookmakerOdds` y su fixture debe
 pertenecer al evento indicado por el nombre del archivo.

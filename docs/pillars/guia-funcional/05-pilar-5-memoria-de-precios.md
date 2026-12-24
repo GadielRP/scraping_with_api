@@ -197,7 +197,7 @@ Cuando se conserva la auditoría, se guardan los miembros exactos de la poblaci�
 
 `sample_id` permite recuperar esa población. Consultarla después no vuelve a buscar en cuotas cambiantes: utiliza los miembros capturados para esa ejecución. La consulta paginada devuelve porciones de la muestra, metadatos y un cursor para continuar.
 
-Si no se conserva la muestra, las fórmulas siguen usando los conteos históricos y `sample_id` queda ausente. `audit_persisted` indica si se guardó la auditoría. Si guardar falla, no se mantienen referencias que aparenten apuntar a una muestra inexistente.
+Si no se conserva la muestra (por ejemplo, en una consulta sin captura), las fórmulas siguen usando los conteos históricos y `sample_id` queda ausente. En el flujo instrumentado, la captura de muestras comparte la misma transacción que la evaluación: si falla la persistencia, se revierte toda la evaluación y el error se propaga al coordinador.
 
 Esto añade reproducibilidad, no un peso al score.
 
@@ -281,7 +281,7 @@ Para completar el ejemplo, supongamos:
 | bet365 tiene cuatro eventos: dos HOME y dos AWAY. | Muestra suficiente con empate máximo: `memory_status = TIE`, válido, dirección NONE y P5 = 0. |
 | SofaScore tiene solo dos eventos coincidentes. | Muestra insuficiente: `P5_VALID = false` y P5 ausente; la señal queda BLOCKED por historial insuficiente. |
 | El evento no cotiza Home/Away. | P5 no genera ninguna señal de esa familia: no es un dato faltante. |
-| La familia existe, pero el vector de una casa está incompleto. | Esa lectura queda BLOCKED por falta de entrada, sin construir un vector con otra casa o familia. |
+| La familia existe, pero una casa no la cotiza o su vector está incompleto. | No genera señal y se nombra en `missing_markets`; no se construye un vector con otra casa o familia. |
 
 Un empate histórico calculado y una muestra insuficiente llegan a salidas distintas. La presencia de precios diagnósticos de Betfair tampoco reemplaza a una muestra insuficiente.
 
@@ -289,7 +289,7 @@ Un empate histórico calculado y una muestra insuficiente llegan a salidas disti
 
 Cada perfil aparece por casa, familia y periodo en `analysis`. `signals` publica su score o el motivo de indisponibilidad; `inputs` conserva el vector actual y el diagnóstico; `contracts` identifica el mercado; `coverage` describe ingredientes disponibles.
 
-Las referencias de señal permiten volver al vector. Cuando se guarda auditoría, `sample_id` permite volver a los eventos históricos exactos y `audit_persisted` indica esa conservación. El encabezado registra clave, filtros, corte y conteos; los miembros congelados permiten verificar que los cuatro resultados HOME, el empate y el visitante son los que se utilizaron.
+Las referencias de señal permiten volver al vector. Cuando se guarda auditoría, `sample_id` permite volver a los eventos históricos exactos dentro de la misma transacción que el resto de la evaluación. El encabezado registra clave, filtros, corte y conteos; los miembros congelados permiten verificar que los cuatro resultados HOME, el empate y el visitante son los que se utilizaron.
 
 Consultar después una página de cien miembros no limita a cien la muestra utilizada. En el ejemplo existen seis; en otro caso se utilizan todos los elegibles, aunque la lectura posterior requiera varias páginas.
 

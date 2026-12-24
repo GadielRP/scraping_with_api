@@ -69,7 +69,7 @@ Aplicación de SOLID: cada módulo tiene un motivo concreto de cambio; los casos
 | `modules/jobs/pre_start_check_job/runtime.py` | Dependencias explícitas y registro de reprogramaciones con expiración y acceso sincronizado |
 | `modules/jobs/pre_start_check_job/budget.py` | Presupuesto temporal, prioridad por vencimiento y comprobación antes de iniciar otra unidad |
 | `modules/jobs/oddspapi/fixture_discovery/recovery.py` | Calendario perdido y recuperación durable que hoy viven en JobScheduler |
-| `modules/jobs/daily_discovery/persistence.py` | Normalización y contadores de un lote diario ya filtrado, antes de abrir la transacción de eventos |
+| `modules/jobs/daily_discovery/pipeline.py`, `modules/jobs/discovery/admitted_events.py` | Pipeline acotado por lotes/cuotas diarios y normalización/contadores de lotes admitidos (compartidos con competiciones trackeadas) antes de abrir la transacción de eventos |
 | `modules/jobs/discovery/fetching.py`, `persistence.py`, `summary.py` | Consulta concurrente acotada, políticas explícitas de admisión/persistencia y presentación de la auditoría |
 | `modules/jobs/daily_discovery/event_source.py` | Iteración de torneos/eventos y filtros del proveedor, sin escrituras |
 | `modules/jobs/daily_discovery/run_daily_discovery.py` | Coordinación heartbeat/slot/deporte, limpieza y progreso; absorbe el coordinador del extractor |
@@ -79,7 +79,7 @@ Aplicación de SOLID: cada módulo tiene un motivo concreto de cambio; los casos
 | `modules/jobs/results_collection_job/batch_processor.py` | Resolución de un lote y aplicación de escrituras existentes |
 | `modules/jobs/view_refresh/run_view_refresh.py` | Caso de uso de refresh y recuperación; independiente de daily |
 | `infrastructure/persistence/repositories/reporting_refresh_repository.py` | Estado durable mínimo por vista: requested/completed generation, intentos y próximo intento |
-| `infrastructure/settings/job_execution.py` | Configuración tipada de límites/ejecución; defaults únicos, lectura centralizada del entorno |
+| `infrastructure/settings/job_execution.py` | Configuración tipada de límites/ejecución; defaults configurados en código, sin overrides de `.env` |
 
 La tabla es el diseño objetivo, no una obligación de crear archivos vacíos. Si una responsabilidad queda en pocas líneas cohesionadas con otra, mantenerla en el módulo correspondiente; no crear forwarding wrappers.
 
@@ -110,7 +110,7 @@ La tabla es el diseño objetivo, no una obligación de crear archivos vacíos. S
 
 ### Flujo propuesto
 
-1. Ejecutar cleanup de discard memory al entrar al heartbeat, antes de cache/slot, como hoy; conservar toggle y retención de tres días.
+1. Ejecutar cleanup de discard memory al entrar al heartbeat, antes de comprobar pases/deportes pendientes; conservar toggle y retención de tres días.
 2. Resolver fecha/slot una vez. Inicializar estados mediante un upsert de conjunto; no SELECT previo por deporte.
 3. Cargar el scope existente una vez por run. Distinguir scope vacío deliberado de error de acceso: un error no equivale a “no hay pendientes”.
 4. Iterar páginas de torneos y eventos. Filtrar y llenar un lote máximo de 100 eventos, sin `all_events`.
@@ -196,15 +196,15 @@ Además de mover su ejecución, retirar su dependencia del scheduler. `runtime.p
 
 ## 9. Configuración y presupuesto del servidor
 
-`infrastructure/settings/job_execution.py` define defaults, tipos y validación una sola vez. `.env` contiene overrides operativos; los casos de uso reciben configuración ya resuelta. Eliminar fallbacks encadenados de `getattr` y aliases de variables retiradas en el alcance migrado.
+`infrastructure/settings/job_execution.py` define defaults configurados en código, tipos y validación una sola vez, sin overrides de `.env`; los casos de uso reciben configuración ya resuelta. Eliminar fallbacks encadenados de `getattr` y aliases de variables retiradas en el alcance migrado.
 
 Parámetros a definir: capacidad de mantenimiento, tamaños de lectura/escritura, deadline por ciclo, límite de respuesta/elemento, cache temporal, retry/backoff de reporting, pool DB y timeouts. Número de workers de cada canal: uno por diseño inicial, sin un toggle que permita concurrencia insegura accidentalmente.
 
 Presupuesto de prueba, no recomendación ya validada: app 384 MiB, PostgreSQL 384 MiB y aproximadamente 189 MiB restantes sobre los 957 MiB observados. Comprobar además consumo del sistema, page cache y picos; si no cabe, reducir huellas o aumentar capacidad antes de desplegar. No inferir que estos límites garantizan estabilidad ni provocar OOM de PostgreSQL en producción para probarlos.
 
 - Pool DB explícitamente acotado, `max_overflow=0`, timeout finito. Calcular conexiones según ejecutores, scrapers y locks; verificar que mantenimiento no acapare las necesarias para cierre.
-- `shm_size` es un máximo de espacio compartido, no una reserva de RAM. Corregir el comentario actual que da por suficiente 512 MiB en un host de 1 GB.
-- Perfil de prueba limita el conjunto app + DB dentro de una máquina/cgroup padre de 1 GB. `compose.memory-test.yaml` actual solo limita app y no reproduce el OOM global.
+- `shm_size` es un máximo de espacio compartido, no una reserva de RAM. Implementado en `compose.prod.yaml` y `compose.memory-test.yaml` con `shm_size: "128m"` y el comentario corregido.
+- Perfil de producción (`compose.prod.yaml`) y de prueba (`compose.memory-test.yaml`) implementados con `mem_limit: 384m` por defecto en ambos servicios (`app` y `postgres`); `compose.memory-test.yaml` además desactiva swap y admite `EXECUTION_MEMORY_CGROUP_PARENT` para reproducir presión conjunta dentro de una máquina/cgroup padre de 1 GB.
 - Swap, si se habilita operativamente, es amortiguación; no cuenta como RAM disponible para cumplir deadlines. No modificar el droplet como parte de escribir este plan.
 
 ## 10. Observabilidad y criterios de aceptación
@@ -260,9 +260,9 @@ Candidatos a esa única tarea posterior, sujetos a confirmar referencias y datos
 
 | ID | Candidato | Condición de retirada |
 |---|---|---|
-| EXEC-001 | `_build_event_data_with_legacy_fallback` y export de compatibilidad `NBA_SEASONS` | Backfill de datos normalizados completo y todos los consumidores migrados; no perder datos por retirar el fallback antes |
-| EXEC-002 | Etiquetas históricas AM/PM de DailyDiscoveryLog | Cerrado por migración explícita a `current_utc_day` / `next_utc_day`; las filas históricas conservan su significado y los nombres AM/PM de variables de entorno siguen aceptándose como alias |
-| EXEC-003 | Funciones SQL antiguas de refresh/diagnóstico | Nuevos callers/grants desplegados y ausencia de scripts consumidores; retirada por nueva migración |
+| EXEC-001 | `_build_event_data_with_legacy_fallback` (export de compatibilidad `NBA_SEASONS` ya retirado de repositorios; `NBA_SEASONS` permanece en `modules/events/round_policy.py`) | Backfill de datos normalizados completo y todos los consumidores migrados; no perder datos por retirar el fallback antes |
+| EXEC-002 | Etiquetas históricas AM/PM de `DailyDiscoveryLog` | Cerrado por migración `20261007_01` a `anticipada` / `actualizacion`; las filas históricas conservan sus fechas y estados, los horarios se configuran en `infrastructure/settings/discovery.py` y no existen aliases de entorno |
+| EXEC-003 | Funciones SQL antiguas de refresh/diagnóstico | Cerrado por migración `20261003_01`; las funciones antiguas fueron retiradas y el schema guard/CLI/backfills usan la nueva función y coordinación |
 | EXEC-004 | APIs singulares antiguas de repositorio aún usadas fuera del alcance | Migrar consumidores concretos y eliminar en una sola pasada; registrar la lista real, no estimada |
 
 Esta tarea posterior será un único trabajo de código/documentación, no un job recurrente del scheduler. Las migraciones históricas quedan como historia válida, no se borran por contener SQL antiguo. No diferir a cleanup el código que este mismo cambio deja sin consumidores.

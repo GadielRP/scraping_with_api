@@ -15,7 +15,7 @@ Este documento describe el modelo acordado. Las fuentes deportivas anteriores pe
 | `standings_policies.py` | Orden y desempates de las tablas. |
 | `tracked_competitions.py` | Selección operativa de competiciones procesadas. |
 
-Las identidades concretas son datos; no forman parte del enum de comportamientos. Las constantes representan `competition_id`, nunca `source_tournament_id` ni `source_unique_tournament_id`. El cálculo no necesita acceder a la base de datos para resolver sus nombres.
+Las identidades concretas son datos; no forman parte del enum de comportamientos. Las referencias deportivas en `competition_ids.py` usan `CompetitionIdentity(source_unique_tournament_id, source_tournament_id, source="sofascore")`, nunca claves autoincrementales locales `competition_id`. La pareja distingue, por ejemplo, Conference League `(17015, 138316)` de Conference League Qualification `(17015, 93604)`, conservando el sufijo Qualification en el nombre de destino. El cálculo no necesita acceder a la base de datos para resolver sus nombres; los consumidores que reciben claves foráneas locales las resuelven mediante el repositorio, y la lista de seguimiento traduce sus identidades a IDs de la base actual.
 
 ## Destinos
 
@@ -25,7 +25,7 @@ Las identidades concretas son datos; no forman parte del enum de comportamientos
 | `PHASE_QUALIFICATION` | `destination_phase`: fase actual; `destination_competition_identity` opcional para un torneo distinto de esa fase. |
 | `DIVISION_RETENTION` | Ninguno; conservar la categoría actual ya está expresado por el tipo. |
 
-`DestinationPhase` contiene `LEAGUE_PHASE`, `GROUP_STAGE`, `QUALIFICATION_ROUND`, `PLAYOFFS` para la fase de disputa del título posterior a la clasificación regular, y `PLAY_IN` para la fase previa que decide el acceso a playoffs. `DestinationRound` identifica la ronda concreta de entrada dentro de esa fase cuando se conoce (por ejemplo, `FIRST_ROUND` o `QUARTER_FINALS`). Esa descripción no permite calcular exenciones ni ventajas por saltarse rondas.
+`DestinationPhase` contiene `LEAGUE_PHASE`, `GROUP_STAGE`, `QUALIFICATION_ROUND`, `PLAYOFFS` para la fase de disputa del título posterior a la clasificación regular, y `PLAY_IN` para la fase previa que decide el acceso a playoffs. `CompetitionRound` identifica la ronda concreta de entrada dentro de esa fase cuando se conoce (por ejemplo, `ROUND_OF_16` o `QUARTERFINAL`). Esa descripción no permite calcular exenciones ni ventajas por saltarse rondas.
 
 El nombre legible vive en `destination_competition_identity.competition_name` y se serializa dentro de esa identidad, también en el diagnóstico de M5. Los identificadores del proveedor determinan la igualdad de la identidad.
 
@@ -50,15 +50,15 @@ Para distinguir filas se revisaron nombre canónico y visible, slug, unique_slug
 | Copa del Rey | 329 / 150 | Fútbol; no futsal, baloncesto ni balonmano |
 | EFL Cup | 21 / 17 | Fútbol |
 
-La fase de destino se expresa en `destination_phase` (por ejemplo, `QUALIFICATION_ROUND`) y la vía en `qualification_path` (por ejemplo, `DIRECT` o `VIA_DOMESTIC_PLAYOFF`). La identidad señala la fila específica del proveedor, incluida una previa; destination_phase expresa su significado deportivo canónico.
+La fase de destino se expresa en `destination_phase` (por ejemplo, `QUALIFICATION_ROUND`) y la vía en `qualification_path` (`AccessPath`, por ejemplo, `DIRECT` o `PLAYOFF`). La identidad señala la fila específica del proveedor, incluida una previa; destination_phase expresa su significado deportivo canónico.
 
 No se presupone el número de ronda de acceso. Las filas adicionales de play-off UEFA no se emplean para inventar una ronda aún no investigada.
 
 ## Registros generales ausentes
 
-AFC Champions League Two, CONMEBOL Libertadores, CONMEBOL Sudamericana y FIBA Intercontinental Cup solo tienen filas de grupos, previa o eliminatorias en el catálogo consultado. Incluso las filas 360/363 con slug general tienen un nombre visible de eliminatorias. Siguiendo la decisión acordada, no se usan como sustituto de una identidad general de acceso directo.
+AFC Champions League Two, CONMEBOL Libertadores y CONMEBOL Sudamericana solo tienen filas de grupos, previa o eliminatorias en el catálogo consultado. Incluso las filas 360/363 con slug general tienen un nombre visible de eliminatorias. Siguiendo la decisión acordada, no se usan como sustituto de una identidad general de acceso directo.
 
-Cuando el proveedor solo ofrece registros por fase, se usa una identidad de familia con `source_unique_tournament_id` y `source_tournament_id=None`; `destination_phase` identifica el destino deportivo. Así AFC Champions League Two, Libertadores y Sudamericana pueden tener identidad a nivel de torneo sin apuntar a un grupo o a una eliminatoria concreta. Los destinos múltiples de Argentina y la fase de FIBA Intercontinental Cup siguen `PENDING` porque la ruta o fase no está resuelta.
+Cuando el proveedor solo ofrece registros por fase, se usa una identidad de familia con `source_unique_tournament_id` y `source_tournament_id=None`; `destination_phase` identifica el destino deportivo. Así AFC Champions League Two, Libertadores y Sudamericana tienen identidad a nivel de torneo sin apuntar a un grupo o a una eliminatoria concreta, y las reglas de Libertadores y Sudamericana de Argentina quedan en estado `CONFIGURED` (0 reglas `PENDING` en el catálogo actual).
 
 No se crean IDs ficticios ni se insertan registros en la base de datos.
 
@@ -70,7 +70,7 @@ create_competition_qualification_rule(
     end=4,
     destination_competition_identity=competition_ids.UEFA_CHAMPIONS_LEAGUE,
     destination_phase=DestinationPhase.LEAGUE_PHASE,
-    path=QualificationPath.DIRECT,
+    path=AccessPath.DIRECT,
 )
 
 create_phase_qualification_rule(
@@ -87,22 +87,8 @@ Los números ilustran la configuración conservada; no constituyen una confirmac
 
 La dataclass rechaza destinos incompatibles con el tipo de objetivo, vías de descenso en clasificaciones, ausencia de destino en reglas externas configuradas, fases desconocidas y selecciones configuradas por rango sin puestos. Una identidad pendiente puede estar ausente sin inventar un destino.
 
-Se compararon los 25 perfiles y 85 reglas contra una instantánea anterior a la migración. Se conservaron rangos, puestos de referencia, cupos, tamaños, puntuación, temporadas de referencia, ámbitos, métodos de selección, vías y criterios de orden. Los cambios de estado se limitan a las tres referencias generales ausentes descritas arriba.
+El catálogo actual comprende 24 perfiles y 83 reglas de objetivos, con 0 reglas en estado `PENDING` (incluidas las clasificaciones de Argentina a Libertadores y Sudamericana, ya en estado `CONFIGURED`). Los perfiles se buscan por identidad exacta de proveedor; el contexto de P1 usa sus campos del proveedor directamente y una nueva fila del proveedor requiere actualizar su referencia específica en el catálogo.
 
 Las pruebas cubren nombres explícitos, destinos internos/externos, IDs de previa, identidades pendientes, combinaciones inválidas, serialización y consumidores actuales.
 
-La investigación de fronteras y políticas de reasignación queda pendiente. Registrar Copa del Rey y EFL Cup permite referenciarlas después; no añade todavía reglas de plazas ni automatiza sus condiciones.
-
-
-Las referencias deportivas usan `CompetitionIdentity(source_unique_tournament_id,
-source_tournament_id, source="sofascore")`. La pareja distingue, por ejemplo,
-Conference League `(17015, 138316)` de Conference League Qualification
-`(17015, 93604)`. El nombre de destino conserva el sufijo Qualification.
-Los 25 perfiles se buscan por identidad exacta de proveedor; los destinos
-pendientes conservan identidad `None`, fase conocida, comentario y estado PENDING.
-El contexto de P1 usa sus campos del proveedor directamente. Los consumidores
-que reciben claves foráneas locales las resuelven mediante el repositorio; la
-lista de seguimiento también traduce sus identidades a IDs de la base actual.
-Los IDs autoincrementales siguen siendo claves internas y no aparecen como
-identificadores en la configuración deportiva. Una nueva fila del proveedor
-requiere actualizar su referencia específica en el catálogo.
+Copa del Rey y EFL Cup están configuradas activamente en `QualificationSources.tournament_berths` y sus plazas son asignadas por `modules/competition/berth_allocation_engine/`.

@@ -144,9 +144,7 @@ The real order is:
 5. Evaluate the enabled alert and pillar pipelines.
 6. With remaining execution budget, run recently started event maintenance and then in-game checks.
 
-OddsPortal is therefore launched before timestamp maintenance. If maintenance later removes or reschedules an event, an already-selected OddsPortal task is not cancelled.
-
-If no upcoming events remain after maintenance, the main pre-start function returns, but an already-launched OddsPortal worker continues independently.
+OddsPortal is therefore launched before `_maintain_recently_started_events()`, which runs after provider ingestion and evaluation. If maintenance later removes or reschedules an event, an already-selected OddsPortal task is not cancelled, and any running OddsPortal worker continues independently.
 
 ## 5. Candidate selection and shared synchronization state
 
@@ -215,7 +213,7 @@ _oddsportal_partial_match_data
 The league URL is built as:
 
 ```text
-https://www.{Config.ODDSPORTAL_DOMAIN}/{sport}/{country}/{league}/
+https://www.{ODDSPORTAL_SCRAPING_SETTINGS.domain}/{sport}/{country}/{league}/
 ```
 
 One local calendar date from `get_current_date()` is calculated for the batch and passed to every browser worker so all cache date decisions in that batch use the same reference date.
@@ -287,13 +285,24 @@ If package setting `browser.clear_state_before_navigation=True`, each attempt cl
 | `competition_id` | Sport | Country | League slug |
 |---:|---|---|---|
 | 176 | basketball | usa | nba |
-| 318 | football | brazil | serie-a |
+| 318 | football | brazil | serie-a-betano |
 | 129 | baseball | usa | mlb |
 | 167 | football | spain | laliga |
 | 88 | football | italy | serie-a |
 | 168 | football | england | premier-league |
 | 50 | football | saudi-arabia | saudi-professional-league |
 | 171 | football | germany | bundesliga |
+| 172 | football | france | ligue-1 |
+| 2192 | football | mexico | liga-mx |
+| 328 | football | mexico | liga-mx |
+| 429 | basketball | europe | euroleague |
+| 525 | hockey | finland | liiga |
+| 180 | hockey | sweden | shl |
+| 5196 | hockey | usa | nhl |
+| 310 | football | argentina | liga-profesional |
+| 247 | football | argentina | liga-profesional |
+| 261 | football | portugal | liga-portugal |
+| 5153 | football | usa | nfl |
 
 Adding a sport route to `SPORT_SCRAPING_ROUTES` does not make events eligible by itself. A canonical competition route is also required.
 
@@ -424,7 +433,7 @@ The active period codes are `1` for full time including overtime and `2` for reg
 | american-football | 1 | Home/Away | Full Time including OT | `#home-away;1` |
 | hockey | 1 | Home/Away | Full Time including OT | `#home-away;1` |
 
-No current competition mapping selects `american-football` or `hockey`, although their extraction plans exist.
+Only `"sport": "american-football"` is currently unselected by `ODDSPORTAL_COMPETITION_ROUTES`, although its extraction plan exists: `hockey` is mapped by competitions `525` (Liiga), `180` (SHL), and `5196` (NHL), while competition `5153` (NFL) is currently configured with `"sport": "football"`.
 
 The sole route step is loaded directly through its URL fragment. Tab-switching code remains available for future multi-step routes but is not exercised by the current plans.
 
@@ -732,12 +741,9 @@ The artifacts are diagnostic and may contain provider page content. Treat them a
 
 | Check | What it validates | Caveat |
 |---|---|---|
-| `pytest -q tests/test_oddsportal_tab_normalizer.py` | Spanish/English group and period tab normalization. | Pure unit test; no browser or DB. In this checkout, 7 of 8 test functions pass when invoked directly; the accent-normalization case fails because its source literal is mojibake (`prÃ³rroga`) while its expected value assumes correctly decoded `prórroga`. |
+| `pytest -q tests/test_oddsportal_tab_normalizer.py` | Spanish/English group and period tab normalization. | Pure unit test; no browser or DB (all 8 tests pass). |
 | `pytest -q tests/test_oddsportal_hover_parser.py` | Multi-entry regular/Betfair histories, localized title handling, fractional normalization, and movement-delta rejection. | Pure fixture-based unit tests; no browser or DB. |
 | `pytest -q tests/test_oddsportal_logging.py` | Dedicated-log namespace filtering, rejection of unrelated application logs, and explicit tagging for mixed modules. | Pure logging unit tests; no browser or DB. |
-| `pytest -q test_oddsportal_resume_recovery.py` | Resume semantics with scripted scraper attempts. | The final test references a legacy root `oddsportal_scraper` module that is absent, so the file is not currently a clean end-to-end suite without adjustment. |
-| `python tests/test_oddsportal_scheduler_sim.py <event_id> [<event_id> ...] --headless` | Manual DB-backed multi-event scraper simulation and persistence. | It is an executable integration script, not pytest assertions; it hard-codes `cuotasahora.com` when building league URLs. |
-| `python tests/test_oddsportal_process.py <event_id> --headless` | Legacy manual isolation/debug report. | It imports obsolete root `database` and `repository` modules and should not be considered runnable evidence for the current package without repair. |
 
 For a faithful production-path check, prefer `python main.py pre-start` with a safe test database/event set and verify all of the following:
 
@@ -794,18 +800,17 @@ Check bookie source resolution. Persistence uses `allow_create=False`; unrecogni
 Check:
 
 1. legacy alert pipeline is enabled;
-2. the event payload has a truthy normal-provider `odds_response`;
-3. the event was selected for OddsPortal in this cycle;
-4. URL resolution/queue phase completed;
-5. the per-event extraction completed within the post-claim wait budget;
-6. at least one external bookie resolved and persisted;
-7. the alert is at minute `5` or `30` (`ALLOWED_ODDS_ALERT_MINUTES = {30, 5}`).
+2. the event was selected for OddsPortal in this cycle;
+3. URL resolution/queue phase completed;
+4. the per-event extraction completed within the post-claim wait budget;
+5. at least one external bookie resolved and persisted (read back via `MarketOddsReadRepository.get_market_odds_state()`, independent of any normal-provider payload);
+6. the alert is at minute `5` or `30` (`ALLOWED_ODDS_ALERT_MINUTES = {30, 5}`).
 
 ## 21. Reliability boundaries and non-obvious facts
 
 - OddsPortal selection is configured at `Config.ODDSPORTAL_OPENING_CAPTURE_MINUTES` (default `120`); changing `PRE_START_ODDS_MOMENTS` alone does not move it.
 - `competition_id` controls provider routing; `season_id` controls only league-cache scope.
-- Visible rows are read from the page, then the persistence allowlist/limit is applied. Hover has its own allowlist/limit but can only select from that retained set.
+- `bookmakers.hover_names` and `bookmakers.hover_limit` form a single regular-bookmaker allowlist and cap applied consistently in browser-side extraction, hover, and persistence (see Section 12.3).
 - Decimal and fractional display tokens are auto-detected and normalized to decimal; there is no runtime format toggle.
 - Browser chunks are concurrent; events inside one chunk are sequential.
 - Current dispatcher code does not implement the previously documented resolver-seed architecture.

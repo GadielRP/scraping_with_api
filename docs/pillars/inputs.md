@@ -21,13 +21,12 @@ El coordinador está en [pillar_pipeline.py](../../modules/jobs/pre_start_check_
 
 El flujo actual hace lo siguiente:
 
-1. Construye y completa `EventContext` con la identidad y los antecedentes deportivos del partido.
-2. Carga por lote un diccionario `trajectories_by_event_id`: identificador de evento → lista de `OddsTrajectoryPoint`.
-3. Después de esa lectura fija `evaluation_as_of`, el corte UTC compartido de la evaluación.
-4. Al comenzar un partido, su procesador retira la lista del diccionario del lote y construye un `OddsTrajectoryContext` local. Utiliza inicio, minutos restantes y corte.
-5. Obtiene `EventIdentity` mediante `to_identity()`, elige un `TargetMinuteSelection` y prepara un `EventMarketEvaluation`.
-6. P2, P3, P4 y P5 reciben los mismos objetos compartidos. Cada uno calcula sus lecturas.
-7. P1 recibe la identidad, el contexto competitivo y `streak_analysis`. La evaluación guarda las observaciones y contratos de mercado para auditoría.
+1. Construye `EventContext` con la identidad del partido y carga por lote un diccionario `trajectories_by_event_id` (identificador de evento → lista de `OddsTrajectoryPoint`).
+2. Al comenzar un partido, su procesador prepara primero P1 (`_prepare_p1`: perfil competitivo, `streak_analysis` y plazas), retira su lista de cuotas del diccionario del lote, obtiene `EventIdentity` mediante `to_identity()` y construye `OddsTrajectoryContext`, `TargetMinuteSelection` y `EventMarketEvaluation`.
+3. Al abrir la transacción de evaluación, `prepare_pillar_5` captura las muestras históricas de P5; inmediatamente después fija `evaluation_as_of`, el corte UTC de esa evaluación, y construye la fotografía de entradas compartidas.
+4. P1 calcula lado y totales con `EventIdentity`, el contexto competitivo y `streak_analysis`.
+5. P2, P3, P4 y P5 calculan sus lecturas con los objetos de mercado compartidos (y las muestras ya preparadas en P5).
+6. La evaluación persiste de forma atómica el snapshot, los seis ámbitos y las muestras; las observaciones y contratos de mercado quedan guardados para auditoría.
 
 Se organiza el historial una vez por partido. Las vistas de los pilares conservan referencias a los datos; no reconstruyen cuatro historias independientes. El contexto de mercado queda local al procesador y no se instala en `EventContext` en este recorrido de producción.
 
@@ -51,7 +50,6 @@ Definido en [context.py](../../modules/pillars/context.py). Puede completarse du
 | `participants_label` | Texto de presentación, por ejemplo «A vs B». |
 | `slug` | Nombre preparado para identificar el encuentro en rutas o fuentes. |
 | `gender`, `country`, `round` | Categoría de género, país y fase deportiva. |
-| `created_at`, `updated_at` | Fechas de creación y actualización del registro. |
 
 ### Historia, observaciones y continuidad
 
@@ -60,11 +58,9 @@ Definido en [context.py](../../modules/pillars/context.py). Puede completarse du
 | `observations` | Datos adicionales del encuentro, como superficie o recinto. |
 | `streak_analysis` | Historia deportiva preparada: resultados, enfrentamientos y referencias de liga. Es la entrada deportiva de P1. |
 | `dual_report` | Reporte del análisis de alertas de doble proceso, cuando existe. |
-| `competition_metadata_resolved` | Indica si ya se intentó completar metadatos de competición. |
 | `success` | Si se pudo preparar el expediente para continuar. |
-| `alert_sent` | Si el recorrido correspondiente envió una alerta. |
 
-Las banderas de alertas y preparación no representan probabilidades ni pesos deportivos. El expediente actual **no contiene `odds_response`**: no debe construirse una segunda entrada de cuotas basada en ese campo antiguo.
+La bandera `success` y `dual_report` no representan probabilidades ni pesos deportivos. El expediente actual **no contiene `odds_response`**: no debe construirse una segunda entrada de cuotas basada en ese campo antiguo.
 
 El procesador de pilares recibe la trayectoria de cuotas por separado. `EventContext` conserva la identidad y la historia deportiva del evento.
 
@@ -83,8 +79,7 @@ El orquestador aplica un mínimo del 10 % de la temporada regular una vez por ev
 | `participant_id` | Identidad interna del participante. |
 | `source`, `source_participant_id` | Fuente e identidad del participante en ella. |
 | `name` | Nombre principal. |
-| `slug`, `short_name`, `code_name` | Nombre para rutas, nombre corto y código de presentación. |
-| `created_at`, `updated_at` | Fechas del registro. |
+| `slug` | Nombre para rutas o fuentes. |
 
 ### Competición
 
@@ -122,7 +117,9 @@ Con `--standings-json` imprime la clasificación en JSON en lugar de enviar mens
 | `starts_at`, `minutes_until_start` | Inicio y minutos de evaluación. |
 | `sport`, `round` | Deporte y fase. |
 | `competition_id`, `competition_name` | Identidad y nombre de competición. Para el nombre prioriza el presentado y después el canónico. |
-| `season_id`, `country` | Temporada y país. |
+| `season_id`, `season_name`, `season_year` | Identificador, nombre y año de temporada. |
+| `home_team_name`, `away_team_name` | Nombres del participante local y visitante. |
+| `country` | País. |
 
 Esta ficha no transporta objetos completos de participantes, historia deportiva ni cuotas. P2–P5 también pueden aceptar `EventContext` en sus entradas independientes, pero el procesador actual les entrega `EventIdentity`. P1 necesita el expediente completo.
 
@@ -158,7 +155,7 @@ Definido en el [repositorio de trayectorias](../../infrastructure/persistence/re
 
 `Decimal` representa cantidades decimales, como cuotas, líneas o minutos precisos. No es un porcentaje por ser decimal.
 
-Los minutos precisos de la fila y los del contexto preparado no deben intercambiarse sin considerar sus relojes: el contexto acota el momento del proveedor por la recogida, como se explica en la sección 7.
+Los minutos precisos de la fila y los del contexto preparado deben interpretarse distinguiendo sus relojes: el contexto usa `source_collected_at` cuando existe y `collected_at` en su ausencia (sin recortar `source_collected_at` a `collected_at`), mientras que la disponibilidad se controla con `collected_at`, como se explica en la sección 7.
 
 ## 6. OddsTrajectoryContext: historial organizado y compartido
 
@@ -234,11 +231,11 @@ La [política común](market-evaluation-v1.md#4-selección-temporal-compartida) 
 
 **instante nominal = starts_at − target_minute minutos.**
 
-**momento efectivo = mínimo(source_collected_at, collected_at)**, cuando hay momento de proveedor; en otro caso, `collected_at`.
+**momento efectivo = `source_collected_at`**, cuando existe momento del proveedor; en otro caso, `collected_at` (sin recortar `source_collected_at` a `collected_at`).
 
 **minutos precisos del contexto = segundos entre inicio y momento efectivo ÷ 60.**
 
-`collected_at` define disponibilidad y cercanía al checkpoint. `source_collected_at` sitúa el cambio de mercado, acotado por esa recogida. Una observación sin recogida no se puede situar en el eje compartido.
+`collected_at` define disponibilidad y, solo cuando falta `source_collected_at`, cercanía al checkpoint dentro de la tolerancia. Cuando existe `source_collected_at`, el checkpoint selecciona el último tick con `source_collected_at <= nominal_at` (o el último tick capturado durante la propia ejecución del checkpoint dentro de la ventana). Una observación sin recogida no se puede situar en el eje compartido.
 
 `TargetMinuteSelection` reúne `target_minute`, `reason` y `diagnostics`. Entre minutos presentes y permitidos elige el menor que sea mayor o igual a `evaluation_minute`. A T−5 puede elegir 5 o un momento anterior, como 30; no utiliza T−1.
 
@@ -334,7 +331,7 @@ Las entradas pueden ser:
 
 El resultado conserva esos motivos y el minuto elegido. Las señales mantienen `input_refs` y `contract_refs` para recorrer su procedencia. P4 conserva también las referencias de series constituyentes.
 
-P2–P5 usan `EvaluationResult` formato 4. ACTIVE significa alguna señal calculada, incluido cero; INSUFFICIENT_DATA, ninguna calculada sin errores; ERROR, ninguna calculada con errores; SKIPPED, ausencia de participación. La [política de mercados](market-evaluation-v1.md#7-cobertura-y-estados) desarrolla estos estados y la cobertura.
+P2–P5 usan `EvaluationResult` formato 5. ACTIVE significa alguna señal calculada, incluido cero; INSUFFICIENT_DATA, ninguna calculada sin errores; ERROR, ninguna calculada con errores; SKIPPED, ausencia de participación. La [política de mercados](market-evaluation-v1.md#7-cobertura-y-estados) desarrolla estos estados y la cobertura.
 
 La conservación mantiene ingredientes, contratos, señales y explicaciones. Consulte [mining-persistence.md](mining-persistence.md) para entender cómo se guardan y se vuelven a leer.
 

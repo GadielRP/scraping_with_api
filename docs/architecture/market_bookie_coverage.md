@@ -2,125 +2,149 @@
 
 ## Comportamiento
 
-La unidad de cobertura es **bookie + periodo + minuto seleccionado**. La falta de
-cobertura, un precio inválido o un contrato ambiguo de una casa no descartan las
-lecturas válidas de las demás. No se completan contratos combinando casas, líneas,
-proveedores ni minutos diferentes.
+La cobertura de mercado es independiente del éxito analítico para cada bookmaker
+configurado (`pinnacle` `302`, `bet365` `3`, `betfair` `4`). La falta de
+cobertura, un precio inválido (`INVALID`) o una ambigüedad de fuente sobre el
+mismo contrato (`AMBIGUOUS`) en una casa no invalidan las lecturas válidas de
+las demás. No se completan contratos mezclando casas, líneas, proveedores,
+periodos ni minutos diferentes (incluyendo los lados BACK y LAY de Betfair en
+periodos distintos).
 
-| Pilar | Bookie completo en Full Time | Papel de Betfair |
-| --- | --- | --- |
-| P2 Side | Pinnacle o bet365: 1X2/Home-Away completo y AH **o** Handicap completo de esa misma casa | BACK y LAY completos del mercado de lado; puede habilitar el perfil por sí solo |
-| P3 Totals | Pinnacle o bet365: línea, Over y Under completos | O/U BACK y LAY completos, con la misma línea y periodo; puede habilitar un perfil parcial por sí solo |
+Un solo bookmaker completo basta para producir señales `COMPUTED` y estado
+`ACTIVE` sin exigir contrapartes:
 
-Full Time sigue siendo necesario: al menos un bookie debe estar completo allí.
-First Half no sustituye datos faltantes de Full Time. Los bookies disponibles
-pueden ser distintos en Full Time y First Half.
+| Pilar | `pillar_id` | Familias soportadas | Periodos soportados |
+| --- | --- | --- | --- |
+| P2 Side | `pillar_2_side_market` | `1X2`, `Home/Away`, `Asian Handicap`, `Handicap` | `Full Time Including Overtime`, `Full Time`, `1st Half`, `1st to 5th Inning` |
+| P3 Totals | `pillar_3_totals_market_context` | `Over/Under` | `Full Time Including Overtime`, `Full Time`, `1st Half` |
 
-En P2, cada casa puede usar su propia alternativa de spread: Pinnacle AH y bet365
-Handicap cuentan como dos casas completas. Las familias conservan su identidad.
-Para una comparación entre casas se prefiere una familia común completa: AH,
-después Handicap. Se conservan las lecturas granulares de 1H existentes.
+Las lecturas de `Full Time` / `Full Time Including Overtime` y `1st Half` (o
+`1st to 5th Inning`) permanecen independientes cuando provienen de bookmakers
+distintos. Una lectura individual no equivale a consenso: si falta una
+contraparte comparable del mismo periodo o contrato, la relación, el gap o el
+representante entre contrapartes queda `null` (por ejemplo `FT_1H` o
+`BACK_LAY_RELATION` / `REPRESENTATIVE.EDGE`), sin inventar promedios ni
+sustituir por cero.
 
-## Estados y contrato de salida
+## Estados y contrato de salida (esquema v5)
 
-- `COMPLETE`: cobertura completa de los bookies requeridos por el periodo.
-- `PARTIAL`: existe al menos un bookie completo, pero falta cobertura requerida.
-- `AMBIGUOUS`, `INVALID`, `INCOMPLETE`: ningún bookie completo; se conserva el motivo.
-- Estado del pilar: `ACTIVE` si FT y 1H cumplen su cobertura requerida; `PARTIAL`
-  si FT es utilizable y falta cobertura; `INSUFFICIENT_DATA` sin FT utilizable.
+El contrato versionado vive en `modules/pillars/evaluation_contracts.py`
+(`PAYLOAD_SCHEMA_VERSION = 5`, `POLICY_VERSION = "market-evaluation-v3-source-reconstruction"`).
 
-Betfair O/U sigue siendo opcional para que P3 sea `ACTIVE`. Su ausencia no degrada
-dos casas de apuestas completas. Sus errores se reportan en `exchange_ou` y
-`exchange_ou_1h`, y en su diagnóstico local de bookie.
+- **Estado del pilar (`EvaluationResult.status`):**
+  - `ACTIVE`: existe al menos una señal `COMPUTED`.
+  - `INSUFFICIENT_DATA`: no hay señales `COMPUTED` ni `ERROR`.
+  - `ERROR`: no hay señales `COMPUTED` y al menos una señal falló con `ERROR`.
+  - `SKIPPED`: el resultado fue marcado explícitamente con `skipped=True`.
+- **Estado de ejecución (`execution_status`):** `COMPLETED`,
+  `COMPLETED_WITH_ERRORS`, `FAILED` o `SKIPPED`.
+- **Evaluación independiente por señal (`SignalResult`):** cada señal expone
+  `key`, `status` (`COMPUTED`, `BLOCKED`, `ERROR`), `value`, `reason`
+  (obligatorio en `BLOCKED`/`ERROR`, p. ej. `MISSING_INPUT`, `INVALID_VALUE`,
+  `AMBIGUOUS_CANDIDATE`, `INCOMPATIBLE_CONTRACT`, `CALCULATION_ERROR`),
+  `input_refs`, `contract_refs` y `evidence`. En P2, las ausencias de mercado
+  (`MISSING_INPUT`) no se emiten como señales; se reportan en `coverage` y en
+  `EXECUTIVE_SUMMARY["missing_markets"]`.
+- **Celdas de cobertura (`CoverageCell` en `coverage[]`):** registran
+  `key`, `bookie_id`, `family`, `period`, `status` (`COMPLETE`, `INCOMPLETE`,
+  `MISSING`, `INVALID`, `AMBIGUOUS`, `EXCLUDED`, `NOT_APPLICABLE`),
+  `contract_refs`, `missing`, `reason`, `line_value`, `exchange_side` y
+  `observed_status`.
 
-Ambos pilares usan el mismo contrato en `PERIODS` y `raw.periods`:
+`EvaluationResult.to_dict()` produce la estructura común de ambos pilares:
 
 ```json
 {
-  "full_time": {
-    "status": "PARTIAL",
-    "missing_inputs": ["PIN_FT_UNDER_ODDS"],
-    "invalid_inputs": [],
-    "ambiguous_inputs": [],
-    "available_bookies": ["bet365"],
-    "bookies": {
-      "pinnacle": {
-        "status": "INCOMPLETE",
-        "missing_inputs": ["PIN_FT_UNDER_ODDS"],
-        "invalid_inputs": [],
-        "ambiguous_inputs": []
-      },
-      "bet365": {
-        "status": "COMPLETE",
-        "missing_inputs": [],
-        "invalid_inputs": [],
-        "ambiguous_inputs": []
-      }
-    }
-  }
+  "event_id": 123,
+  "pillar_id": "pillar_3_totals_market_context",
+  "engine_version": "p3-signal-profile-v4.2-executive-summary",
+  "payload_schema_version": 5,
+  "policy_version": "market-evaluation-v3-source-reconstruction",
+  "target_minute": 5,
+  "selected_full_time_period": "Full Time",
+  "selection": {},
+  "checkpoint": { "target_minute": 5 },
+  "status": "ACTIVE",
+  "execution_status": "COMPLETED",
+  "signals": [],
+  "coverage": [],
+  "evidence": { "computed_signals": 1, "blocked_signals": 0 },
+  "inputs": {},
+  "contracts": {},
+  "analysis": {},
+  "diagnostics": { "signals": {}, "details": [] }
 }
 ```
 
-El ejemplo omite el bookie opcional Betfair por brevedad. Los campos existentes
-`P2_STATUS`/`P3_STATUS`, `P2_SIGNAL_PROFILE`/`P3_SIGNAL_PROFILE`, inputs y nombres de
-métricas se mantienen. `EXCHANGE` y `BOOK_EXCHANGE` de P2 pueden ser `null`.
-Ambos `raw` incluyen `inputs`, `input_trace`, `periods`, `extraction_diagnostics`,
-`target_minutes_expected`, `target_minutes_present` y, cuando aplica, `reason`.
-
-Una lectura disponible no equivale a consenso: los representantes entre casas
-mantienen la media de dos casas comparables. Si falta una contraparte, su relación,
-gap o representante queda `null`; no se reemplaza por cero ni se inventa una media.
-Los nuevos resultados usan `p2-signal-profile-v2` y `p3-signal-profile-v2` para
-distinguirlos de los resultados históricos de la política anterior.
+Los puntos de entrada (`calculate_pillar_2` y `calculate_pillar_3`) añaden
+`INTERPRETATION` y `EXECUTIVE_SUMMARY` sobre ese diccionario. Los motores
+activos emiten las versiones `p2-signal-profile-v4.2-executive-summary` y
+`p3-signal-profile-v4.2-executive-summary`.
 
 ## Responsabilidades
 
-El flujo existente se conserva:
-
 1. `modules/jobs/pre_start_check_job/pillar_pipeline.py` construye/reutiliza
-   `OddsTrajectoryContext` y selecciona un minuto común.
-2. `modules/pillars/market_snapshot_extractor.py` lee el contexto tipado, valida
-   escalares y conserva el linaje de las cotizaciones.
-3. `market_candidate_selection.py` selecciona un contrato único. Prefiere el único
-   candidato completo; no combina candidatos parciales. La ambigüedad queda local
-   a la solicitud del bookie.
-4. Cada `snapshot_policy.py` declara solicitudes y aplica requisitos propios del
-   mercado. P2 comparte la misma política por bookie para FT y 1H.
-5. `market_coverage.py` contiene `PeriodDiagnostics`, agregación por bookie y estados
-   comunes. Los módulos anteriores reexportan sus nombres para compatibilidad.
-6. `models.py`, `signal_engine.py`, `metrics.py` y `relations.py` conservan los
-   contratos y cálculos específicos de Side y Totals.
-7. `mining/serialization.py` serializa inputs y metadatos. Los orquestadores ensamblan la
-   respuesta.
-8. `mining/adapters/pillar_2.py` y `pillar_3.py` incluyen tanto periodos `COMPLETE`
-   como `PARTIAL` en las dimensiones persistidas.
-
-Las configuraciones de periodos y los DTO de cada dominio permanecen explícitos.
-No se introduce una clase base universal para los motores ni se trasladan reglas
-de Side al código de Totals.
+   `OddsTrajectoryContext` y selecciona el minuto objetivo.
+2. `modules/pillars/market_evaluation.py` define bookmakers, `CAPABILITIES`,
+   `CANONICAL_CONTRACTS`, la selección de periodo (`selected_full_time_period`),
+   las vistas por contrato y la matriz de `CoverageCell`.
+3. `modules/pillars/market_snapshot_extractor.py` y
+   `modules/pillars/market_candidate_selection.py` leen el contexto tipado,
+   validan escalares, conservan el linaje de las cotizaciones y mantienen la
+   ambigüedad local al bookie y contrato.
+4. `modules/pillars/profile_evaluation.py` (`evaluate_snapshot_profile` y
+   `profile_signals`) evalúa de forma independiente cada scope/línea, genera
+   los `SignalResult`, resuelve el motivo de bloqueo desde `coverage` y
+   construye `EvaluationResult.to_dict()`.
+5. `modules/pillars/evaluation_contracts.py` concentra `SignalResult`,
+   `CoverageCell`, `EvaluationResult`, los tipos de interpretación y los
+   helpers de proyección ejecutiva.
+6. `modules/pillars/market_math.py` provee las primitivas numéricas compartidas
+   (`side_edge`, `ou_edge`, `absolute_gap`, `pair_mean`, `relative_spread`).
+7. `modules/pillars/pillar_2_side_market/` y
+   `modules/pillars/pillar_3_totals_market_context/` mantienen sus respectivos
+   `snapshot_policy.py`, `models.py`, `periods.py`, `relations.py`,
+   `signal_engine.py` y `run_pillar_2.py`/`run_pillar_3.py`.
+8. `modules/pillars/mining/adapters/market.py` (`MarketMiningAdapter`), junto
+   con `pillar_2.py` (`P2MiningAdapter`, `pillar_id="pillar_2_side_market"`,
+   `result_scope="side_market"`) y `pillar_3.py` (`P3MiningAdapter`,
+   `pillar_id="pillar_3_totals_market_context"`,
+   `result_scope="totals_market_context"`), transforman el resultado esquema v5
+   en `PillarMiningRun` con su unidad `summary` y unidades hijas `signal`.
 
 ## Memoria, CPU y PostgreSQL
 
-El selector compartido conserva referencias a un candidato completo y uno parcial
-y sus contadores; evita listas temporales adicionales. `QuotePoint`, `QuoteTrace`
-y `MarketCandidate` usan `slots`. Las identidades de una solicitud se normalizan
-una sola vez antes de recorrer las líneas. También se eliminan copias redundantes
-de diccionarios en la composición del snapshot de P2.
+`SignalResult`, `CoverageCell`, `EvaluationResult` y las estructuras de lectura
+usan `slots`. Las vistas de `market_evaluation.py` conservan referencias a las
+trayectorias sin copiar ni cachear snapshots fuera de la vida útil de la
+evaluación del evento.
 
-Los pilares no añaden consultas, no reconstruyen el contexto desde PostgreSQL y
-no introducen cachés globales de eventos. Se conserva la persistencia existente
-y su upsert por evento/pilar/ámbito/slot/versión. No se requieren migraciones ni
-índices nuevos. La validación incluye persistencia con SQLite y compilación del
-upsert PostgreSQL; no constituye un benchmark contra un PostgreSQL real.
+Los pilares no añaden consultas a PostgreSQL durante el cálculo. La persistencia
+de mining en `PillarMiningRepository` es **append-only e inmutable**: cada
+`PillarMiningRun` se identifica por `(evaluation_id, pillar_id, result_scope)` y
+se inserta con `ON CONFLICT DO NOTHING` validando `content_hash` (un conflicto
+con contenido distinto lanza `ValueError` en lugar de sobreescribir historia).
+Las unidades y métricas se insertan por lotes (y vía `COPY` con `psycopg` en
+PostgreSQL).
 
 ## Pruebas
 
-`tests/pillars/test_market_bookie_coverage.py` cubre cada bookie por separado,
-persistencia de perfiles parciales, cobertura distinta en FT/1H, alternativas
-AH/Handicap por casa, ambigüedad local, valores inválidos, candidatos parciales
-alternativos, ausencia de empate y contratos de periodos diferentes.
+`tests/pillars/test_market_bookie_coverage.py` contiene 5 pruebas que verifican
+el aislamiento de cobertura y el contrato v5:
 
-Las suites existentes de P2/P3 mantienen los cálculos de cobertura completa y
-actualizan las expectativas que antes exigían abortar por la falta de una casa.
-También se verifican el extractor, el contexto de trayectoria, los adaptadores,
-el repositorio de mining, la carga del pipeline y sus límites de ejecución.
+1. `test_one_book_produces_success_without_required_counterparts`: para P2 y P3,
+   cada bookmaker (`302`, `3`, `4`) en solitario produce `status == "ACTIVE"`,
+   construye y valida un `PillarMiningRun` mediante `P2MiningAdapter` /
+   `P3MiningAdapter`, y deja celdas `MISSING` en `coverage`.
+2. `test_different_books_in_ft_and_half_remain_independent`: bookmakers
+   distintos en FT y 1H mantienen el pilar `ACTIVE` con `FT_1H` en `None`.
+3. `test_invalid_book_does_not_poison_valid_counterpart`: precios inválidos
+   (`"1"`, `"0"`, `"-2"`, `"NaN"`, `"Infinity"`) marcan `INVALID` en `coverage`
+   para esa casa sin afectar la contraparte válida (`status == "ACTIVE"`).
+4. `test_same_contract_source_ambiguity_is_local`: la ambigüedad de proveedor en
+   el mismo contrato marca `AMBIGUOUS` localmente para Pinnacle (`302`) sin
+   bloquear a bet365 (`3`).
+5. `test_periods_are_not_mixed_even_between_exchange_sides`: en P3 con Betfair
+   `back` en `Full Time` y `lay` en `Full Time Including Overtime`, selecciona
+   `Full Time Including Overtime` sin mezclar periodos (`BACK_LAY_RELATION` y
+   `REPRESENTATIVE.EDGE` permanecen `None`).

@@ -1,9 +1,9 @@
 # Canonical Market Types Catalog
 
-Source of truth: [`infrastructure/persistence/catalogs/canonical_market_types.py`](file:///c:/Users/gadie/Documents/projects/sofascore/infrastructure/persistence/catalogs/canonical_market_types.py)  
-Resolver: [`modules/odds_ingestion/canonical_market_resolver.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/odds_ingestion/canonical_market_resolver.py)  
-Normalizer: [`modules/odds_ingestion/choice_normalization.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/odds_ingestion/choice_normalization.py)  
-Database model: `CanonicalMarketType` in [`infrastructure/persistence/models.py`](file:///c:/Users/gadie/Documents/projects/sofascore/infrastructure/persistence/models.py)
+Source of truth: [`infrastructure/persistence/catalogs/canonical_market_types.py`](../../infrastructure/persistence/catalogs/canonical_market_types.py)  
+Resolver: [`modules/odds_ingestion/canonical_market_resolver.py`](../../modules/odds_ingestion/canonical_market_resolver.py)  
+Normalizer: [`modules/odds_ingestion/choice_normalization.py`](../../modules/odds_ingestion/choice_normalization.py)  
+Database model: `CanonicalMarketType` in [`infrastructure/persistence/odds_models.py`](../../infrastructure/persistence/odds_models.py) (re-exported by [`infrastructure/persistence/models.py`](../../infrastructure/persistence/models.py))
 
 ---
 
@@ -11,9 +11,9 @@ Database model: `CanonicalMarketType` in [`infrastructure/persistence/models.py`
 
 The canonical market catalog defines the normalized reference types used across all sports and data providers (SofaScore, OddspAPI, OddsPortal).
 
-* **Total canonical market types:** 39
-* **Markets enabled for ingestion:** 15 core market types (`1X2`, `Home/Away`, `Over/Under`, `Asian Handicap`, `Handicap` across full-time, 1st half, 1st-to-5th inning, and OT periods) have `enabled_for_ingestion = True`. All specials, props, team totals, quarters, and 1st periods are set to `False`.
-* **Trajectory-tracked markets:** 21 markets have `enabled_for_trajectory = True` for price velocity and line drift analysis (Pillar 4 and trajectory repositories).
+* **Total canonical market types:** 42
+* **Markets enabled for ingestion:** 18 core market types (`1X2`, `Home/Away`, `To Qualify`, `Over/Under`, `Asian Handicap`, `Handicap` across full-time, 1st half, 1st-to-5th inning, and OT periods) have `enabled_for_ingestion = True`. All specials, props, team totals, quarters, and 1st periods are set to `False`.
+* **Trajectory-tracked markets:** 19 markets have `enabled_for_trajectory = True` for price velocity and line drift analysis (Pillar 4 and trajectory repositories).
 * **Renamed keys:** Historical key migrations are managed automatically by `CANONICAL_MARKET_KEY_RENAMES`.
 
 ---
@@ -33,7 +33,15 @@ The canonical market catalog defines the normalized reference types used across 
 | `first_set_winner_1st_set` | First Set Winner 1st Set | First Set Winner | 1st Set | `side_2way` | No | No | 24 |
 | `current_set_winner_current_set` | Current Set Winner Current Set | Current Set Winner | Current Set | `side_2way` | No | No | 25 |
 | `home_away_first_to_fifth_inning` | Home/Away First To Fifth Inning | Home/Away | 1st to 5th Inning | `side_2way` | No | Yes | 26 |
+| `to_qualify_full_time_including_overtime` | To Qualify Full Time Including Overtime | To Qualify | Full Time Including Overtime | `side_2way` | No | No | 27 |
+| `to_qualify_full_time` | To Qualify Full Time | To Qualify | Full Time | `side_2way` | No | No | 28 |
 | `draw_no_bet_full_time` | Draw No Bet Full Time | Draw No Bet | Full Time | `side_2way` | No | No | 60 |
+
+`to_qualify_*` prices who advances from the tie, not who wins the match: on two-legged ties it depends on the other leg. The pillars do not read it. Nothing stored says whether a tie is single-match or two-legged; a consumer that needs it can use:
+
+* **Past events:** the same teams with home and away swapped, in the same season and less than 30 days apart. Not finding that fixture does not prove a single match; treat it as unknown.
+* **Second leg, before kickoff:** SofaScore sends `previousLegEventId` and `homeScore.aggregated` (not stored today). `previousLegEventId` alone is not enough: MLB and WNBA series also carry it.
+* **First leg, before kickoff:** `KnockoutFormat.two_leg_rounds` in `modules/competition/competitive_rules.py`, only where configured.
 
 ---
 
@@ -79,9 +87,12 @@ Handicap and spread markets require `line_value` to specify the spread or handic
 | `asian_handicap_full_time` | Asian Handicap Full Time | Asian Handicap | Full Time | `spread_2way` | Yes | Yes | 50 |
 | `asian_handicap_1st_half` | Asian Handicap 1st Half | Asian Handicap | 1st Half | `spread_2way` | Yes | Yes | 51 |
 | `asian_handicap_full_time_including_overtime` | Asian Handicap Full Time Including Overtime | Asian Handicap | Full Time Including Overtime | `spread_2way` | Yes | Yes | 52 |
+| `handicap_full_time` | Handicap Full Time | Handicap | Full Time | `spread_2way` | Yes | Yes | 53 |
 | `handicap_full_time_including_overtime` | Handicap Full Time Including Overtime | Handicap | Full Time Including Overtime | `spread_2way` | Yes | Yes | 53 |
 | `handicap_first_to_fifth_inning` | Handicap First To Fifth Inning | Handicap | 1st to 5th Inning | `spread_2way` | Yes | Yes | 54 |
 | `european_handicap_full_time` | European Handicap Full Time | European Handicap | Full Time | `side_3way` | Yes | No | 53 |
+
+`handicap_full_time` (regulation handicap of hockey, handball and rugby) is ingested but not read by the pillars yet; see the note above `CANONICAL_CONTRACTS` in `modules/pillars/market_evaluation.py`.
 
 ---
 
@@ -102,7 +113,7 @@ Handicap and spread markets require `line_value` to specify the spread or handic
 
 ## Canonical Market Families & Choice Normalization
 
-The ingestion normalizer ([`modules/odds_ingestion/choice_normalization.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/odds_ingestion/choice_normalization.py)) standardizes choices according to the `market_family` attribute:
+The ingestion normalizer ([`modules/odds_ingestion/choice_normalization.py`](../../modules/odds_ingestion/choice_normalization.py)) standardizes choices according to the `market_family` attribute:
 
 | Market Family | Canonical Choice Roles | Parameterized By `line_value` | Notes |
 | :--- | :--- | :---: | :--- |
@@ -119,7 +130,7 @@ The ingestion normalizer ([`modules/odds_ingestion/choice_normalization.py`](fil
 
 ## Key Aliases and Renames
 
-Defined in `CANONICAL_MARKET_KEY_RENAMES` ([`infrastructure/persistence/catalogs/canonical_market_types.py`](file:///c:/Users/gadie/Documents/projects/sofascore/infrastructure/persistence/catalogs/canonical_market_types.py)):
+Defined in `CANONICAL_MARKET_KEY_RENAMES` ([`infrastructure/persistence/catalogs/canonical_market_types.py`](../../infrastructure/persistence/catalogs/canonical_market_types.py)):
 
 ```python
 CANONICAL_MARKET_KEY_RENAMES = {
@@ -127,4 +138,4 @@ CANONICAL_MARKET_KEY_RENAMES = {
 }
 ```
 
-When ingesting or querying historical records, `corners_2_way_full_time` is automatically mapped to `total_corners_full_time`.
+Applied during `CanonicalMarketTypeRepository.seed_canonical_market_types()` to migrate existing `canonical_market_types` and `market_source_mappings` rows from `corners_2_way_full_time` to `total_corners_full_time` (not dynamically aliased during runtime ingestion or queries).

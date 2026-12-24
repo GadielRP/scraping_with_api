@@ -1,9 +1,9 @@
 # Basketball 4th Quarter Prediction & Alert System
 
-Source of truth: [`modules/alerts/basketball_4q/`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/alerts/basketball_4q/)  
-Predictor engine: [`modules/alerts/basketball_4q/predictor.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/alerts/basketball_4q/predictor.py)  
-Live monitor: [`modules/alerts/basketball_4q/run_basketball_4q.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/alerts/basketball_4q/run_basketball_4q.py)  
-Alert formatter: [`modules/alerts/alerts_formatter/q4_alert.py`](file:///c:/Users/gadie/Documents/projects/sofascore/modules/alerts/alerts_formatter/q4_alert.py)
+Source of truth: [`modules/alerts/basketball_4q/`](../../modules/alerts/basketball_4q/)  
+Predictor engine: [`modules/alerts/basketball_4q/predictor.py`](../../modules/alerts/basketball_4q/predictor.py)  
+Live monitor: [`modules/alerts/basketball_4q/run_basketball_4q.py`](../../modules/alerts/basketball_4q/run_basketball_4q.py)  
+Alert formatter: [`modules/alerts/formatters/q4_alert.py`](../../modules/alerts/formatters/q4_alert.py)
 
 ---
 
@@ -15,7 +15,7 @@ The **Basketball 4Q Prediction System** monitors live basketball games (primaril
 2. **In-Game Rhythm**: Pace factor computed from actual Q1–Q3 scoring relative to historical benchmarks.
 3. **Score Differential Momentum**: Game-state adjustments based on blowouts or tight leads.
 4. **Statistical Volatility & Confidence**: Standard deviations derived from database records.
-5. **Instant Alert Delivery**: Rich Telegram messages dispatched via `modules.alerts.pre_start_notifier`.
+5. **Instant Alert Delivery**: Rich Telegram messages dispatched via `modules.alerts.telegram_notifier.pre_start_notifier`.
 
 ---
 
@@ -32,7 +32,7 @@ flowchart TD
     G --> H[Apply Momentum Differential Adjustment]
     H --> I[Compute Volatility & Score Projections]
     I --> J[create_q4_alert_message]
-    J --> K[pre_start_notifier.notify_q4_alert Telegram]
+    J --> K[pre_start_notifier.send_telegram_message Telegram]
     K --> L[Mark event_id in tracked_events]
 ```
 
@@ -90,9 +90,9 @@ $$\Delta_{\text{score}} = \text{total\_q1\_q3}_{\text{home}} - \text{total\_q1\_
 * **Explosiveness (Quarter Volatility)**:
   $$\text{explosiveness} = \sigma_{\text{q4}} \times 0.5$$
 * **Final Projected Totals**:
-  $$\text{final\_projected}_{\text{home}} = \text{total\_q1\_q3}_{\text{home}} + \text{adj\_q4}_{\text{home}}$$
-  $$\text{final\_projected}_{\text{away}} = \text{total\_q1\_q3}_{\text{away}} + \text{adj\_q4}_{\text{away}}$$
-  $$\text{total\_game\_projected} = \text{final\_projected}_{\text{home}} + \text{final\_projected}_{\text{away}}$$
+  $$\text{predicted\_final\_home} = \text{total\_q1\_q3}_{\text{home}} + \text{adj\_q4}_{\text{home}}$$
+  $$\text{predicted\_final\_away} = \text{total\_q1\_q3}_{\text{away}} + \text{adj\_q4}_{\text{away}}$$
+  *(The combined game total is computed by consumers as `predicted_final_home + predicted_final_away`; it is not a separate key in the returned dictionary.)*
 
 ---
 
@@ -110,7 +110,7 @@ If either condition is met and the event has not been processed in the current r
 
 ### Alert Notification
 
-Builds a formatted HTML Telegram message with calculation steps and dispatches via `pre_start_notifier.notify_q4_alert(message)`. Once sent, `event_id` is added to `self.tracked_events`.
+Builds a formatted HTML Telegram message with calculation steps and dispatches via `pre_start_notifier.send_telegram_message(message)`. Once sent, `event_id` is added to `self.tracked_events`.
 
 ---
 
@@ -119,7 +119,7 @@ Builds a formatted HTML Telegram message with calculation steps and dispatches v
 ### Programmatic Usage
 
 ```python
-from modules.alerts.basketball_4q import predictor_4q
+from modules.alerts.basketball_4q.predictor import predictor_4q
 
 # Predict Q4 scores given quarter scores
 prediction = predictor_4q.predict_4th_quarter(
@@ -132,11 +132,9 @@ prediction = predictor_4q.predict_4th_quarter(
 
 print(prediction["predicted_final_home"])
 print(prediction["predicted_final_away"])
-print(prediction["total_projected"])
+print(prediction["predicted_final_home"] + prediction["predicted_final_away"])
 ```
 
-### Live Monitor Job
+### Live Monitor Execution
 
-```bash
-python -m modules.alerts.basketball_4q.run_basketball_4q
-```
+`modules/alerts/basketball_4q/run_basketball_4q.py` does not define a `__main__` entrypoint. It runs as part of the pre-start check job via [`modules/jobs/pre_start_check_job/in_game_checks.py`](../../modules/jobs/pre_start_check_job/in_game_checks.py), which invokes `basketball_4q_monitor.check_nba_4th_quarter()`.

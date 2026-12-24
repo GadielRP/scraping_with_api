@@ -6,20 +6,21 @@ Este documento registra los problemas de diseño e integridad identificados en
 la capa de persistencia. No prescribe cambios inmediatos: cada iniciativa debe
 pasar primero por análisis, decisión arquitectónica, plan de migración y pruebas.
 
-Regla de alcance: **DB-001 es la única iniciativa activa. No comenzar DB-002 ni
-las siguientes hasta recibir una indicación explícita del propietario del
-proyecto.**
+Regla de alcance: **`DB-001` y `DB-002` están completadas. Las iniciativas
+diferidas restantes (`DB-003` a `DB-010`) requieren análisis, decisión
+arquitectónica y aprobación explícita antes de ejecutarse (algunos ítems
+puntuales ya se completaron como parte de cambios posteriores).**
 
 Estados usados:
 
 - `ACTIVE`: problema actualmente en estudio.
 - `DEFERRED`: reconocido, pero fuera del alcance actual.
 - `BLOCKED`: requiere una decisión o información externa.
-- `DONE`: implementado, migrado y verificado en PostgreSQL.
+- `COMPLETED`: implementado, migrado y verificado en PostgreSQL.
 
 ## DB-001 — Semántica temporal inequívoca
 
-**Estado:** `ACTIVE — contrato global implementado y migrado; pruebas operacionales ampliadas aún pendientes`
+**Estado:** `COMPLETED — desplegado y verificado en PostgreSQL; ver docs/architecture/temporal-contract.md`
 
 **Problema:** La aplicación mezcla instantes UTC, horas locales de Ciudad de
 México y objetos `datetime` sin `tzinfo`. Varias columnas llamadas `_utc` son
@@ -208,20 +209,24 @@ nombre antiguo `start_time_utc`.
 - [x] Eliminar helpers legacy y búsquedas residuales después de que las
   pruebas y reconciliaciones sean verdes.
 
-## Backlog diferido
+## DB-002 — Una sola fuente de verdad para el esquema
 
-### DB-002 — Una sola fuente de verdad para el esquema
+**Estado:** `COMPLETED` — Alembic es la única fuente de verdad del esquema, las
+migraciones imperativas fueron retiradas de `infrastructure/persistence/database.py`,
+el DDL automático de arranque fue eliminado de `app/initialize.py` y el arranque
+valida el esquema en modo fail-closed mediante `verify_schema_at_head()` en
+`infrastructure/persistence/schema_version.py`.
 
-**Estado:** `DEFERRED`
-
-- [ ] Adoptar Alembic como historial autoritativo y reproducible.
-- [ ] Inventariar y convertir las migraciones imperativas de `database.py`.
-- [ ] Evitar DDL automático durante el arranque normal de la aplicación.
-- [ ] Hacer fallar el despliegue si una migración crítica no se aplica.
-- [ ] Reservar `Base.metadata.create_all()` para escenarios claramente
-  delimitados, principalmente pruebas.
+- [x] Adoptar Alembic como historial autoritativo y reproducible.
+- [x] Inventariar y convertir las migraciones imperativas de `database.py`.
+- [x] Evitar DDL automático durante el arranque normal de la aplicación.
+- [x] Hacer fallar el despliegue si una migración crítica no se aplica (`verify_schema_at_head()` en `schema_version.py`).
+- [x] Reservar `Base.metadata.create_all()` para escenarios claramente
+  delimitados, principalmente pruebas (solo SQLite en `DatabaseManager.create_tables()`).
 - [ ] Añadir prueba de upgrade desde cada versión soportada y prueba de esquema
   nuevo desde cero.
+
+## Backlog diferido
 
 ### DB-003 — Identidad canónica multi-proveedor
 
@@ -254,7 +259,7 @@ nombre antiguo `start_time_utc`.
 - [ ] Documentar la fuente autoritativa de cada campo duplicado.
 - [ ] Completar y retirar los campos legacy de Event mediante backfill y
   migración de consumidores.
-- [ ] Revisar duplicación de datos canónicos en MarketSourceMapping.
+- [x] Revisar duplicación de datos canónicos en `MarketSourceMapping` (retirada en la migración `20260918_04`).
 - [ ] Revisar `EventObservation.sport` y otros valores derivados.
 - [ ] Decidir si sets/periodos de Result requieren una tabla consultable.
 - [ ] Separar estados operacionales como `alert_sent` de las entidades de
@@ -309,8 +314,8 @@ nombre antiguo `start_time_utc`.
 
 **Estado:** `DEFERRED`
 
-- [ ] Separar modelos ORM, definición de vistas y operaciones de mantenimiento.
-- [ ] Organizar modelos por contexto sin crear dependencias circulares.
+- [x] Separar modelos ORM, definición de vistas y operaciones de mantenimiento (definiciones de vistas separadas en `infrastructure/persistence/views/`).
+- [x] Organizar modelos por contexto sin crear dependencias circulares (modelos de cuotas separados en `odds_models.py` con base declarativa en `orm_base.py`).
 - [ ] Modernizar el estilo declarativo de SQLAlchemy 2 cuando no interfiera con
   cambios funcionales.
 - [ ] Mantener pruebas unitarias rápidas en SQLite solo donde sus semánticas

@@ -57,8 +57,8 @@ events
 ```
 
 - `markets` identifies one canonical market instance.
-- `market_choices` identifies outcomes such as `1`, `X`, `2`, `Over`, or
-  `Under`.
+- `market_choices` identifies outcomes such as `1`, `x`, `2`, `over`, or
+  `under`.
 - `market_choice_quotes` stores the current provider/side/depth instrument.
 - `market_choice_snapshots` stores append-only price observations.
 

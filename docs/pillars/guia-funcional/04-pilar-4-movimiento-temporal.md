@@ -2,7 +2,7 @@
 
 [Volver a la guía principal](00-flujo-principal.md) · [P1: estructura](01-pilar-1-estructura-deportiva.md) · [P2: lado](02-pilar-2-mercado-de-lado.md) · [P3: totales](03-pilar-3-mercado-de-totales.md) · [P5: memoria](05-pilar-5-memoria-de-precios.md)
 
-P4, motor `p4-signal-profile-v3` revisado el 9 de octubre de 2026, estudia **cómo se movieron precios, líneas y lecturas derivadas hasta el momento evaluado**. Conserva magnitud, dirección, recorrido, cambios de sentido y concentración temporal. No crea un único score de «dinero informado» ni demuestra quién originó un movimiento.
+P4, motor `p4-signal-profile-v4.2-executive-summary` revisado el 9 de octubre de 2026, estudia **cómo se movieron precios, líneas y lecturas derivadas hasta el momento evaluado**. Conserva magnitud, dirección, recorrido, cambios de sentido y concentración temporal. No crea un único score de «dinero informado» ni demuestra quién originó un movimiento.
 
 Para seguir cómo se utilizan conjuntamente las definiciones y fórmulas, lea el [recorrido integrado del dato al resultado](#recorrido-integrado-del-dato-al-resultado), con pasos, ejemplo y lectura final.
 

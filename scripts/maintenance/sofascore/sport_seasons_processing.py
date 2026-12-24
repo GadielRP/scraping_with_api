@@ -58,6 +58,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 season_to_process = [
+    # basketball regular leagues
     {"season_name": "WNBA 2026", "tournament_id": 486, "season_id": 89004},
     {"season_name": "NBA 26/27", "tournament_id": 132, "season_id": 100772},
     {"season_name": "NBA 25/26", "tournament_id": 132, "season_id": 80229},
@@ -66,6 +67,8 @@ season_to_process = [
     {"season_name": "NBA 22/23", "tournament_id": 132, "season_id": 45096},
     {"season_name": "NBA 21/22", "tournament_id": 132, "season_id": 38191},
     {"season_name": "NBA 20/21", "tournament_id": 132, "season_id": 34951},
+
+    # football reguar leagues
     {"season_name": "Laliga 2026", "tournament_id": 8, "season_id": 97268},
     {"season_name": "Laliga 2025", "tournament_id": 8, "season_id": 77559},
     {"season_name": "Laliga 2024", "tournament_id": 8, "season_id": 61643},
@@ -93,9 +96,7 @@ season_to_process = [
     {"season_name": "MLB 2024", "tournament_id": 11205, "season_id": 57577},
     {"season_name": "NHL 2026", "tournament_id": 234, "season_id": 98450},
     {"season_name": "NHL 2025", "tournament_id": 234, "season_id": 78476},
-
     {"season_name": "Liiga 2026", "tournament_id":134, "season_id": 96425},
-
     {"season_name": "Serie A 2026", "tournament_id": 23, "season_id": 95836},
     {"season_name": "Serie A 2025", "tournament_id": 23, "season_id": 76457},
     {"season_name": "Bundesliga 2026", "tournament_id": 35, "season_id": 97464},
@@ -118,6 +119,7 @@ season_to_process = [
     {"season_name": "Liga MX Apertura 2026", "tournament_id": 11621, "season_id": 96191},
     {"season_name": "Liga MX Apertura 2025", "tournament_id": 11621, "season_id": 76500},
     {"season_name": "Liga MX Clausura 2025", "tournament_id": 11620, "season_id": 87699},
+
     # trophy/cup seasons (not leagues) - these are often used for international competitions
     {"season_name": "FA Cup 2026", "tournament_id": 19, "season_id": 102079},
     {"season_name": "FA Cup 2025", "tournament_id": 19, "season_id": 82557},
@@ -132,6 +134,14 @@ season_to_process = [
     {"season_name": "US Open Cup 2025", "tournament_id": 495, "season_id": 71737},
     {"season_name": "Copa Argentina 2026", "tournament_id": 1024, "season_id": 88177},
 
+    # international competitions
+    {"season_name": "UEFA Champions League 2026", "tournament_id": 7, "season_id": 96518},
+    {"season_name": "UEFA Champions League 2025", "tournament_id": 7, "season_id": 76953},
+    {"season_name": "CONMEBOL Libertadores 2026", "tournament_id": 384, "season_id": 87760},
+    {"season_name": "CONMEBOL Libertadores 2025", "tournament_id": 384, "season_id": 70083},
+    {"season_name": "CONMEBOL Sudamericana 2026", "tournament_id": 480, "season_id": 87770},
+    {"season_name": "CONMEBOL Sudamericana 2025", "tournament_id": 480, "season_id": 70070}
+    
 ]
 
 

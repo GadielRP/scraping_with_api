@@ -7,7 +7,8 @@ No se escribe disciplina en observaciones.
 ## Componentes y vocabulario
 
 `modules/discipline/contracts.py` define los términos canónicos: `yellow_card`,
-`red_card`, `ejection`, `foul_out`; origen `reported`/`derived`; lado `home`/`away`.
+`red_card`, `red_card_second_yellow`, `ejection`, `foul_out`; origen
+`reported`/`derived`; lado `home`/`away`.
 Los hechos y DTO son inmutables. `policies.py` procesa hechos sin HTTP ni ORM;
 el adaptador SofaScore interpreta únicamente su formato. El servicio recibe
 proveedor, almacenamiento y exclusión. `ApplicationRuntime` compone esas piezas.
@@ -70,13 +71,18 @@ o lados inválidos nunca producen una escritura parcial. Una lista vacía conser
 lo previo. Un feed válido sin incidencias tampoco elimina el detalle anterior;
 para fútbol se intenta recuperar totales desde statistics.
 
-**Control de validación del proveedor:** cuando `DisciplineSettings.full_feed_verified`
-es `False`, la CLI permite dry-run, pero la composición rechaza
-`--commit` hasta verificar el contrato de partido completo y establecer ese valor
-en `True`. Si se descubre paginación, implementar su recorrido completo antes de
-activar escrituras. La automatización requiere además `after_midnight_results_enabled=True` y se entrega
-desactivada. Las pruebas usan snapshots conocidos para validar el writer de forma
-independiente de esa decisión operativa.
+**Control de validación del proveedor:** actualmente `full_feed_verified`,
+`after_midnight_results_enabled` y `after_intraday_results_enabled` son `True`
+por defecto en `DisciplineSettings` (`infrastructure/settings/discipline.py`).
+Cuando `DisciplineSettings.full_feed_verified` es `False`, la CLI permite
+dry-run, pero la composición rechaza `--commit` y la automatización hasta
+verificar el contrato de partido completo y establecer ese valor en `True`. Si
+se descubre paginación, implementar su recorrido completo antes de activar
+escrituras. La automatización tras resultados nocturnos o intradía requiere
+además `after_midnight_results_enabled=True` o
+`after_intraday_results_enabled=True`, según el flujo. Las pruebas usan
+snapshots conocidos para validar el writer de forma independiente de esa
+decisión operativa.
 
 ## Adquisición, memoria y escritura
 
@@ -138,11 +144,12 @@ que acepta el runner (por defecto Football y Basketball). La elegibilidad de
 deporte y, si aplica, de competición seguida se evalúa en el runner; el callback,
 repositorio y proveedores no mantienen listas duplicadas de deportes.
 
-`statistics_for_all_events=False` consulta statistics solo cuando comments no
-aporta incidencias utilizables. Con `True` se consulta para cada evento admitido,
-sea cual sea su deporte. El parser únicamente usa `yellowCards` y `redCards` en
-`period="ALL"`; no deduce expulsiones desde `totalFouls` ni otras estadísticas
-de equipo.
+`statistics_for_all_events` es `True` por defecto en `DisciplineSettings`, por
+lo que consulta statistics para cada evento admitido, sea cual sea su deporte.
+Con `statistics_for_all_events=False` consulta statistics solo cuando comments
+no aporta incidencias utilizables. El parser únicamente usa `yellowCards` y
+`redCards` en `period="ALL"`; no deduce expulsiones desde `totalFouls` ni otras
+estadísticas de equipo.
 
 `open_event_statistics` usa descarga temporal y lectura incremental con los mismos
 límites de transporte. El parser separado acepta solo `period="ALL"`, claves
@@ -189,7 +196,9 @@ extremo `--to-date` es exclusivo y las fechas usan `Config.TIMEZONE`. Sin `--com
 siempre es dry-run; `updated` significa que cambiaría el snapshot. La salida de un
 solo evento muestra incidencias normalizadas; el resumen incluye `dry_run`,
 `scanned`, `updated`, `unchanged`, `unavailable`, `invalid`, `deferred`,
-`mapping_conflict`, `failed`, `last_processed_event_id` y `limit_reached`.
+`mapping_conflict`, `skipped_unsupported_sport`, `skipped_untracked`, `failed`,
+`statistics_attempted`, `statistics_used`, `last_processed_event_id` y
+`limit_reached`.
 
 Los scripts de consulta también permiten persistir un partido elegible y con
 resultado completo. Admiten ID de SofaScore por defecto o ID interno con

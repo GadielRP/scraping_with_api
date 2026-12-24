@@ -22,7 +22,7 @@ Los engines también colocan un `EXECUTIVE_SUMMARY` compacto junto a la
 interpretación detallada. Selecciona conclusiones que el propio pilar ya obtuvo:
 P2 resume FT y el periodo secundario; P3 mantiene cada periodo y su comparabilidad
 de líneas; P4 selecciona contratos principales de `CHECKPOINT_VIEW`; P5 resume
-la memoria 1X2 de tiempo completo por bookmaker. P1 Side y P1 Totals exponen su
+la memoria del moneyline de tiempo completo cotizado (1X2 o Home/Away) por bookmaker. P1 Side y P1 Totals exponen su
 propia síntesis, conservando separados el score direccional y el composite de
 P1 Totals. El adaptador persiste ambos bloques y el logger solo renderiza el
 resumen ejecutivo, con detalle opcional en modo diagnóstico. Esta capa no cambia
@@ -152,15 +152,15 @@ La tolerancia habitual es de tres minutos. Si el llamador no aporta hora de eval
 
 `SnapshotTargetWindow` conserva `target_minute`, `nominal_at`, `earliest_at` y `latest_at`. Los extremos están incluidos.
 
-Dentro de la ventana se prefiere la observación más cercana al instante nominal. En igualdad se prefiere el momento efectivo más reciente, después la recogida más reciente y después el identificador mayor de observación.
+Para ticks con `source_collected_at`, el checkpoint se reconstruye seleccionando el último estado con `source_collected_at <= nominal_at` (o el último tick capturado durante la propia ejecución del checkpoint dentro de `[nominal_at, latest_at]`). Cuando no existe tick admisible con fuente, entre las observaciones sin `source_collected_at` dentro de la ventana se prefiere la más cercana al instante nominal, desempatando por recogida más reciente y después por el identificador mayor de observación.
 
 ### 4.3. Dos relojes
 
-`collected_at` es la fecha de recogida asignada a la observación guardada. Se utiliza para comprobar disponibilidad y cercanía al checkpoint. En una historia reconstruida puede ser aproximada; la tolerancia se aplica de forma común.
+`collected_at` es la fecha de recogida asignada a la observación guardada. Se utiliza para comprobar disponibilidad y, cuando falta `source_collected_at`, cercanía al checkpoint dentro de la tolerancia. En una historia reconstruida puede ser aproximada; la tolerancia se aplica de forma común.
 
 `source_collected_at` es el momento informado por el proveedor. Para situar el cambio en la trayectoria:
 
-**momento efectivo = menor entre momento del proveedor y recogida**, si existen ambos; sin momento de proveedor se utiliza la recogida.
+**momento efectivo = momento del proveedor (`source_collected_at`)**, cuando existe; en su ausencia se utiliza `collected_at` (sin recortar `source_collected_at` a `collected_at`).
 
 Ejemplo: el partido comienza a las 03:10:00 UTC. T−5 corresponde a 03:05:00. Una cuota recogida a 03:05:15 puede representar ese checkpoint si la evaluación se realiza a 03:05:16. Una recogida a 03:05:45 no estaba disponible para esa evaluación.
 
@@ -233,7 +233,7 @@ Una `SignalResult` contiene `key`, `status`, `value`, `input_refs`, `contract_re
 | `BLOCKED` | No se reunieron sus requisitos. |
 | `ERROR` | Falló su consulta o cálculo. |
 
-Motivos como `MISSING_INPUT`, `INVALID_VALUE`, `AMBIGUOUS_CANDIDATE`, `INCOMPATIBLE_CONTRACT`, `INSUFFICIENT_OBSERVATIONS`, `MISSING_ENDPOINT`, `NON_CONTIGUOUS_GAP` e `INSUFFICIENT_HISTORY` explican el problema local. No significan que todos los cálculos del pilar hayan fallado.
+Motivos como `MISSING_INPUT`, `INVALID_VALUE`, `AMBIGUOUS_CANDIDATE`, `INCOMPATIBLE_CONTRACT`, `INSUFFICIENT_OBSERVATIONS`, `MISSING_ENDPOINT` y `NON_CONTIGUOUS_GAP` explican el problema local. No significan que todos los cálculos del pilar hayan fallado.
 
 ### 7.3. Resultado global
 
@@ -283,13 +283,13 @@ Captura y resultado se conservan en una misma transacción: se confirman juntos 
 
 `Pillar5PriceMemoryRepository.get_sample_page(sample_id, cursor, page_size)` devuelve una página de miembros y un cursor para seguir. El tamaño predeterminado es 100, el máximo 1.000; el orden es fecha de inicio e identificador descendentes. Lee la muestra conservada sin rehacer la consulta contra precios posteriores.
 
-Sin conservación, P5 puede consultar los agregados históricos y calcular el mismo perfil; `sample_id` queda ausente y `audit_persisted` es falso. Si guardar falla, el pipeline elimina referencias a muestras no conservadas y registra PERSISTENCE_ERROR, manteniendo cálculos disponibles.
+Sin captura habilitada, P5 puede consultar los agregados históricos y calcular el mismo perfil con `sample_id` ausente. En el flujo instrumentado, los errores de persistencia abortan y revierten toda la transacción de la evaluación, propagando el fallo al coordinador.
 
 ## 10. Conservación, versiones y fuentes
 
-P2–P5 usan respectivamente `p2-signal-profile-v3`, `p3-signal-profile-v3`, `p4-signal-profile-v3` y `p5_price_memory_v4_0`, con formato 4.
+P2–P5 usan respectivamente `p2-signal-profile-v4.2-executive-summary`, `p3-signal-profile-v4.2-executive-summary`, `p4-signal-profile-v4.2-executive-summary` y `p5_price_memory_v4_3_available_moneyline`, con formato 5 (`payload_schema_version = 5`).
 
-La minería normaliza ACTIVE como SUCCESS y conserva cada señal. Los resultados nuevos no usan PARTIAL global por cobertura incompleta. Los formatos históricos 1–3 conservan sus significados; no se reescriben con reglas nuevas. La [guía de persistencia](mining-persistence.md) explica identidad, reemplazo, muestras y consultas.
+En el esquema 5, la minería conserva directamente los estados globales `ACTIVE`, `INSUFFICIENT_DATA`, `ERROR` y `SKIPPED` junto con cada señal independiente; no existe normalización a `SUCCESS` ni `PARTIAL` global por cobertura incompleta. La [guía de persistencia](mining-persistence.md) explica identidad, inmutabilidad, muestras y consultas.
 
 | Fuente | Responsabilidad |
 |---|---|
@@ -304,4 +304,4 @@ La minería normaliza ACTIVE como SUCCESS y conserva cada señal. Los resultados
 | [market.py](../../modules/pillars/mining/adapters/market.py) | Conservación del formato de mercados. |
 | [Repositorio de memoria P5](../../infrastructure/persistence/repositories/pillar_5_price_memory_repository.py) | Población histórica, captura y lectura de muestras. |
 
-Los detalles de adquisición están en [recopilación previa de cuotas](../providers/pre_start_odds_ingestion.md). Las instrucciones de evolución del esquema se concentran en [persistencia](mining-persistence.md#12-notas-para-mantenimiento-del-esquema). Las mediciones de rendimiento son registros históricos de una revisión concreta, disponibles en la [auditoría de minería](../audits/2026-10-04-pillar-mining-performance.md); no son garantías actuales de consumo.
+Los detalles de adquisición están en [recopilación previa de cuotas](../providers/pre_start_odds_ingestion.md). Las instrucciones de evolución y migración del esquema se concentran en [persistencia](mining-persistence.md#migración). Las mediciones de rendimiento son registros históricos de una revisión concreta, disponibles en la [auditoría de minería](../audits/2026-10-04-pillar-mining-performance.md); no son garantías actuales de consumo.
