@@ -879,32 +879,6 @@ def build_p2_signal_profile(
         expected_spread_type="handicap",
         debug_mode=debug_mode,
     )
-    exchange_ah_1h = _build_exchange_ah_signal(
-        None if snapshot.first_half is None else snapshot.first_half.betfair_ah,
-        period_label="1H",
-        debug_mode=debug_mode,
-    )
-    book_exchange_ah_1h = _build_book_exchange_ah_signal(
-        first_half,
-        exchange_ah_1h,
-        period_label="1H",
-        debug_mode=debug_mode,
-    )
-    exchange_handicap_1h = _build_exchange_ah_signal(
-        None if snapshot.first_half is None else snapshot.first_half.betfair_handicap,
-        period_label="1H",
-        spread_label="HANDICAP",
-        debug_mode=debug_mode,
-    )
-    book_exchange_handicap_1h = _build_book_exchange_ah_signal(
-        first_half,
-        exchange_handicap_1h,
-        period_label="1H",
-        spread_label="HANDICAP",
-        expected_spread_type="handicap",
-        debug_mode=debug_mode,
-    )
-
     profile = P2SignalProfile(
         full_time=full_time,
         first_half=first_half,
@@ -913,12 +887,8 @@ def build_p2_signal_profile(
         book_exchange=book_exchange,
         exchange_ah=exchange_ah,
         book_exchange_ah=book_exchange_ah,
-        exchange_ah_1h=exchange_ah_1h,
-        book_exchange_ah_1h=book_exchange_ah_1h,
         exchange_handicap=exchange_handicap,
         book_exchange_handicap=book_exchange_handicap,
-        exchange_handicap_1h=exchange_handicap_1h,
-        book_exchange_handicap_1h=book_exchange_handicap_1h,
     )
     if debug_mode:
         logger.info(
@@ -1107,14 +1077,16 @@ def interpret_p2_result(result):
                             )
                 branches[family] = reading
             exchanges, comparisons = {}, {}
-            exchange_keys = {"1X2": "EXCHANGE"} if period == "FT" else {}
-            suffix = period
-            exchange_keys.update(
-                {
-                    family: f"BETFAIR_{suffix}_{family}"
-                    for family in ("AH", "HANDICAP") if family in branches
-                }
-            )
+            # Betfair is read for full time only.
+            exchange_keys = {}
+            if period == "FT":
+                exchange_keys["1X2"] = "EXCHANGE"
+                exchange_keys.update(
+                    {
+                        family: f"BETFAIR_FT_{family}"
+                        for family in ("AH", "HANDICAP") if family in branches
+                    }
+                )
             for family, key in exchange_keys.items():
                 raw = profile.get(key) or {}
                 exchanges[family] = _interpret_side_pair(
@@ -1135,7 +1107,7 @@ def interpret_p2_result(result):
                 comparison_key = (
                     "BOOK_EXCHANGE"
                     if family == "1X2"
-                    else f"BOOK_EXCHANGE_{'' if period == 'FT' else suffix + '_'}{family}"
+                    else f"BOOK_EXCHANGE_{family}"
                 )
                 comparison = profile.get(comparison_key) or {}
                 book_direction, exchange_direction = book.get("DIRECTION"), raw.get(

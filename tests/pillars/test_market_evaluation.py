@@ -166,7 +166,8 @@ def test_back_only_is_independent_and_size_is_optional(pillar, group):
         and s["status"] == "COMPUTED"
         for s in result["signals"]
     )
-    assert any(s["status"] == "BLOCKED" for s in result["signals"])
+    # P2 lists an absent market instead of blocking a signal; P3 still blocks.
+    assert any(s["status"] == "BLOCKED" for s in result["signals"]) == (pillar == 3)
 
 
 def test_overtime_choice_is_global_and_does_not_maximize_coverage():

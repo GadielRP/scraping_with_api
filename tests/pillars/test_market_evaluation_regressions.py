@@ -279,8 +279,9 @@ def test_p5_reports_only_the_quoted_moneyline_family(group, period):
     signals = result["signals"]
 
     assert {signal["evidence"]["market_group"] for signal in signals} == {group}
-    # A bookmaker without the quoted market is still missing data.
-    assert {signal["status"] for signal in signals} == {"COMPUTED", "BLOCKED"}
+    # A bookmaker without the quoted market is listed, not signalled.
+    assert {signal["status"] for signal in signals} == {"COMPUTED"}
+    assert f"bet365 · {group} · {period}" in result["EXECUTIVE_SUMMARY"]["missing_markets"]
     summary = result["EXECUTIVE_SUMMARY"]["bookmakers"]
     assert summary["pinnacle"]["state"] == "HISTORICAL_OUTCOME_READING"
     assert ("draw" in summary["pinnacle"]) is (group == "1X2")

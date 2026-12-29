@@ -10,6 +10,9 @@ from modules.pillars.market_evaluation import (
     prepare_event_markets,
     context_view,
     contract_key,
+    FT,
+    FT_OT,
+    missing_markets,
 )
 from modules.pillars.market_snapshot_extractor import (
     MarketIdentity,
@@ -151,15 +154,17 @@ def prepare_pillar_5(
                         choice.ambiguous,
                         choice.invalid,
                     )
-                signals.append(
-                    SignalResult(
-                        namespace,
-                        "BLOCKED",
-                        reason=reason,
-                        contract_refs=refs,
-                        evidence=signal_evidence,
+                # A bookmaker without the market is listed as missing, not signalled.
+                if reason != "MISSING_INPUT":
+                    signals.append(
+                        SignalResult(
+                            namespace,
+                            "BLOCKED",
+                            reason=reason,
+                            contract_refs=refs,
+                            evidence=signal_evidence,
+                        )
                     )
-                )
                 continue
             points = choice.candidate.choices
             vector = ThreeWayMarketSnapshot(
@@ -410,6 +415,13 @@ def calculate_pillar_5(
     result["INTERPRETATION"] = interpret_p5_result(result)
     result["EXECUTIVE_SUMMARY"] = build_p5_executive_summary(
         result, result["INTERPRETATION"]
+    )
+    selected = prepared.selection.get("selected_period")
+    result["EXECUTIVE_SUMMARY"]["missing_markets"] = missing_markets(
+        result["coverage"],
+        {contract["market_group"] for contract in prepared.contracts.values()}
+        & {"1X2", "Home/Away"},
+        {selected} if selected else {FT, FT_OT},
     )
     return result
 

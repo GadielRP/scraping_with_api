@@ -13,15 +13,9 @@ from .periods import (
     EXCHANGE_AH_LINE_INPUT_NAME,
     EXCHANGE_AH_ODDS_INPUT_NAMES,
     EXCHANGE_AH_SIZE_TRACE_INPUT_NAMES,
-    EXCHANGE_AH_1H_LINE_INPUT_NAME,
-    EXCHANGE_AH_1H_ODDS_INPUT_NAMES,
-    EXCHANGE_AH_1H_SIZE_TRACE_INPUT_NAMES,
     EXCHANGE_HANDICAP_LINE_INPUT_NAME,
     EXCHANGE_HANDICAP_ODDS_INPUT_NAMES,
     EXCHANGE_HANDICAP_SIZE_TRACE_INPUT_NAMES,
-    EXCHANGE_HANDICAP_1H_LINE_INPUT_NAME,
-    EXCHANGE_HANDICAP_1H_ODDS_INPUT_NAMES,
-    EXCHANGE_HANDICAP_1H_SIZE_TRACE_INPUT_NAMES,
     FIRST_HALF_SIDE_SCOPE,
     FULL_TIME_SIDE_SCOPE,
     SidePeriodScope,
@@ -216,8 +210,6 @@ class P2FirstHalfSnapshot:
     bet365_ah: PartialAsianHandicapSnapshot | None
     pinnacle_handicap: PartialHandicapSnapshot | None
     bet365_handicap: PartialHandicapSnapshot | None
-    betfair_ah: PartialAsianHandicapExchangeSnapshot | None = None
-    betfair_handicap: PartialAsianHandicapExchangeSnapshot | None = None
 
     def has_any_input(self) -> bool:
         return any(
@@ -229,8 +221,6 @@ class P2FirstHalfSnapshot:
                 self.bet365_ah,
                 self.pinnacle_handicap,
                 self.bet365_handicap,
-                self.betfair_ah,
-                self.betfair_handicap,
             )
         )
 
@@ -312,20 +302,7 @@ def _side_inputs(
             ),
         )
         if scope.includes_exchange
-        else (
-            (
-                snapshot.betfair_ah,
-                EXCHANGE_AH_1H_LINE_INPUT_NAME,
-                EXCHANGE_AH_1H_ODDS_INPUT_NAMES,
-                EXCHANGE_AH_1H_SIZE_TRACE_INPUT_NAMES,
-            ),
-            (
-                snapshot.betfair_handicap,
-                EXCHANGE_HANDICAP_1H_LINE_INPUT_NAME,
-                EXCHANGE_HANDICAP_1H_ODDS_INPUT_NAMES,
-                EXCHANGE_HANDICAP_1H_SIZE_TRACE_INPUT_NAMES,
-            ),
-        )
+        else ()
     )
     for exchange, line, odds, sizes in optional:
         values.update(
@@ -355,15 +332,6 @@ class P2MarketSnapshot:
             return values
         for name in FIRST_HALF_SIDE_SCOPE.input_names():
             values[name] = None
-        for name in (
-            EXCHANGE_AH_1H_LINE_INPUT_NAME,
-            *EXCHANGE_AH_1H_ODDS_INPUT_NAMES,
-            *EXCHANGE_AH_1H_SIZE_TRACE_INPUT_NAMES,
-            EXCHANGE_HANDICAP_1H_LINE_INPUT_NAME,
-            *EXCHANGE_HANDICAP_1H_ODDS_INPUT_NAMES,
-            *EXCHANGE_HANDICAP_1H_SIZE_TRACE_INPUT_NAMES,
-        ):
-            values[name] = None
         return values
 
     def input_trace(self) -> dict[str, dict[str, Any]]:
@@ -381,11 +349,7 @@ class P2ExtractionResult:
     full_time: PeriodDiagnostics
     first_half: PeriodDiagnostics
     exchange_ah: PeriodDiagnostics = field(default_factory=PeriodDiagnostics.empty)
-    exchange_ah_1h: PeriodDiagnostics = field(default_factory=PeriodDiagnostics.empty)
     exchange_handicap: PeriodDiagnostics = field(
-        default_factory=PeriodDiagnostics.empty
-    )
-    exchange_handicap_1h: PeriodDiagnostics = field(
         default_factory=PeriodDiagnostics.empty
     )
     full_time_snapshot: P2FullTimeSnapshot | None = None
@@ -410,9 +374,7 @@ class P2ExtractionResult:
             "full_time": self.full_time.to_dict(),
             "first_half": self.first_half.to_dict(),
             "exchange_ah": self.exchange_ah.to_dict(),
-            "exchange_ah_1h": self.exchange_ah_1h.to_dict(),
             "exchange_handicap": self.exchange_handicap.to_dict(),
-            "exchange_handicap_1h": self.exchange_handicap_1h.to_dict(),
         }
 
     @property
@@ -422,9 +384,7 @@ class P2ExtractionResult:
                 set(self.full_time.missing_inputs)
                 | set(self.first_half.missing_inputs)
                 | set(self.exchange_ah.missing_inputs)
-                | set(self.exchange_ah_1h.missing_inputs)
                 | set(self.exchange_handicap.missing_inputs)
-                | set(self.exchange_handicap_1h.missing_inputs)
             )
         )
 
@@ -435,9 +395,7 @@ class P2ExtractionResult:
                 set(self.full_time.invalid_inputs)
                 | set(self.first_half.invalid_inputs)
                 | set(self.exchange_ah.invalid_inputs)
-                | set(self.exchange_ah_1h.invalid_inputs)
                 | set(self.exchange_handicap.invalid_inputs)
-                | set(self.exchange_handicap_1h.invalid_inputs)
             )
         )
 
@@ -448,8 +406,6 @@ class P2ExtractionResult:
                 set(self.full_time.ambiguous_inputs)
                 | set(self.first_half.ambiguous_inputs)
                 | set(self.exchange_ah.ambiguous_inputs)
-                | set(self.exchange_ah_1h.ambiguous_inputs)
                 | set(self.exchange_handicap.ambiguous_inputs)
-                | set(self.exchange_handicap_1h.ambiguous_inputs)
             )
         )

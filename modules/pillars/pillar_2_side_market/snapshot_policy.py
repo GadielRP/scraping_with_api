@@ -30,10 +30,6 @@ from .models import (
     TwoWayMarketSnapshot,
 )
 from .periods import (
-    EXCHANGE_AH_1H_LINE_INPUT_NAME,
-    EXCHANGE_AH_1H_ODDS_INPUT_NAMES,
-    EXCHANGE_HANDICAP_1H_LINE_INPUT_NAME,
-    EXCHANGE_HANDICAP_1H_ODDS_INPUT_NAMES,
     EXCHANGE_HANDICAP_LINE_INPUT_NAME,
     EXCHANGE_HANDICAP_ODDS_INPUT_NAMES,
     FIRST_HALF_SIDE_SCOPE,
@@ -445,7 +441,6 @@ def extract_p2_market_snapshot(
             full_time=_empty_period_diagnostics(),
             first_half=_empty_period_diagnostics(),
             exchange_ah=_empty_period_diagnostics(),
-            exchange_ah_1h=_empty_period_diagnostics(),
             abort_reason=target_selection.reason,
             extraction_diagnostics={"target_selection": target_selection.diagnostics},
         )
@@ -465,24 +460,6 @@ def extract_p2_market_snapshot(
             odds_names=EXCHANGE_HANDICAP_ODDS_INPUT_NAMES,
         )
     )
-    exchange_ah_1h, exchange_ah_1h_diagnostics = _extract_optional_exchange_spread(
-        context,
-        target_minute,
-        spec=FIRST_HALF_SIDE_SCOPE.asian_handicap,
-        scope=FIRST_HALF_SIDE_SCOPE,
-        line_name=EXCHANGE_AH_1H_LINE_INPUT_NAME,
-        odds_names=EXCHANGE_AH_1H_ODDS_INPUT_NAMES,
-    )
-    exchange_handicap_1h, exchange_handicap_1h_diagnostics = (
-        _extract_optional_exchange_spread(
-            context,
-            target_minute,
-            spec=FIRST_HALF_SIDE_SCOPE.handicap,
-            scope=FIRST_HALF_SIDE_SCOPE,
-            line_name=EXCHANGE_HANDICAP_1H_LINE_INPUT_NAME,
-            odds_names=EXCHANGE_HANDICAP_1H_ODDS_INPUT_NAMES,
-        )
-    )
     full_time, full_time_diagnostics = _extract_full_time(
         context,
         target_minute,
@@ -490,31 +467,12 @@ def extract_p2_market_snapshot(
         betfair_handicap=exchange_handicap,
     )
     first_half, first_half_diagnostics = _extract_first_half(context, target_minute)
-    if exchange_ah_1h is not None or exchange_handicap_1h is not None:
-        if first_half is None:
-            first_half = P2FirstHalfSnapshot(
-                None, None, None, None, None, None, exchange_ah_1h, exchange_handicap_1h
-            )
-        else:
-            first_half = P2FirstHalfSnapshot(
-                first_half.pinnacle_1x2,
-                first_half.bet365_1x2,
-                first_half.pinnacle_ah,
-                first_half.bet365_ah,
-                first_half.pinnacle_handicap,
-                first_half.bet365_handicap,
-                exchange_ah_1h,
-                exchange_handicap_1h,
-            )
-
     return P2ExtractionResult(
         target_minute=target_minute,
         full_time=full_time_diagnostics,
         first_half=first_half_diagnostics,
         exchange_ah=exchange_ah_diagnostics,
-        exchange_ah_1h=exchange_ah_1h_diagnostics,
         exchange_handicap=exchange_handicap_diagnostics,
-        exchange_handicap_1h=exchange_handicap_1h_diagnostics,
         full_time_snapshot=full_time,
         first_half_snapshot=first_half,
         exchange_ah_snapshot=exchange_ah,

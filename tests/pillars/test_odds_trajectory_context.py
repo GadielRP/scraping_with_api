@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+
+import pytest
 
 from modules.pillars.odds_trajectory_context import build_odds_trajectory_context
 from modules.pillars.trajectory_selection import select_target_minute
@@ -487,7 +490,8 @@ def test_evaluation_minute_excludes_later_configured_targets() -> None:
         .choices["1"]
     )
 
-    assert len(choice.snapshots) == 3
+    # Prices the provider changed after T-5 are dropped, not merely left unprojected.
+    assert len(choice.snapshots) == 1
     assert choice.odds_values == {5: Decimal("2.05")}
     assert context.target_minutes_present == [5]
     assert context.missing_target_minutes == [0, -5]
@@ -511,3 +515,33 @@ def test_filtered_context_copies_snapshot_lists() -> None:
 
     assert filtered_choice.snapshots == original_choice.snapshots
     assert filtered_choice.snapshots is not original_choice.snapshots
+
+
+@pytest.mark.parametrize("minute", [5, 30])
+def test_prices_changed_after_the_evaluated_minute_never_enter_the_context(minute):
+    start = datetime(2026, 10, 1, 20, 0, tzinfo=timezone.utc)
+    checkpoint = start - timedelta(minutes=minute)
+    captured = checkpoint + timedelta(seconds=40)
+    base = _make_rows()[0]
+    rows = [
+        {
+            **base,
+            "snapshot_id": snapshot_id,
+            "collected_at": captured,
+            "source_collected_at": changed_at,
+        }
+        for snapshot_id, changed_at in (
+            (1, checkpoint),
+            (2, checkpoint + timedelta(seconds=27)),
+        )
+    ]
+
+    context = build_odds_trajectory_context(
+        rows,
+        evaluation_minute=minute,
+        event_starts_at=start,
+        evaluation_as_of=captured,
+    )
+
+    assert context.availability_diagnostics["source_after_target"] == 1
+    assert '"snapshot_id": 2' not in json.dumps(context.to_dict(), default=str)

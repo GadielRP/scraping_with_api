@@ -51,6 +51,11 @@ CAPABILITIES = MappingProxyType(
         5: (("1X2", "Home/Away"), (FT_OT, FT)),
     }
 )
+# Ingested but not read by the pillars:
+# - handicap_full_time (regulation handicap: hockey, handball, rugby). Hockey always selects the
+#   overtime period, so adding it changes no signal. Before enabling handball or rugby, review
+#   that selection: their Winner includes overtime and would discard 1X2, totals and handicap.
+# - to_qualify_*: who advances from the tie, not who wins this match.
 CANONICAL_CONTRACTS = MappingProxyType(
     {
         "1x2_full_time": ("1X2", FT),
@@ -71,6 +76,20 @@ CANONICAL_CONTRACTS = MappingProxyType(
         "handicap_first_to_fifth_inning": ("Handicap", FIRST_FIVE),
     }
 )
+
+
+def missing_markets(coverage, families, periods) -> list[str]:
+    """Name the readings a pillar wanted and has no quotes for; they are not signals."""
+    books = {book.id: book.name for book in SUPPORTED_BOOKMAKERS}
+    return sorted(
+        {
+            f"{books[cell['bookie_id']]} · {cell['family']} · {cell['period']}"
+            for cell in coverage
+            if cell['status'] in ("MISSING", "INCOMPLETE")
+            and cell['family'] in families
+            and cell['period'] in periods
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +127,7 @@ READING_CAPABILITIES = (
         ("Asian Handicap", "Handicap"),
         ("1", "2"),
         (BETFAIR.id,),
+        periods=(FT_OT, FT),
     ),
     ReadingCapability(
         3,

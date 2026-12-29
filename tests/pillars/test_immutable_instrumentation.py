@@ -32,6 +32,7 @@ def test_late_ingestion_cannot_be_relabelled_as_a_known_historical_tick():
     assert context.availability_diagnostics == {
         "unknown_availability": 1,
         "after_evaluation_as_of": 1,
+        "source_after_target": 0,
     }
     snapshots = [
         p

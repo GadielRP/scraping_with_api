@@ -1,6 +1,13 @@
 """Composition boundary for P2's independent market readings."""
 
-from modules.pillars.market_evaluation import prepare_event_markets
+from modules.pillars.market_evaluation import (
+    FIRST_FIVE,
+    FIRST_HALF,
+    FT,
+    FT_OT,
+    missing_markets,
+    prepare_event_markets,
+)
 from modules.pillars.profile_evaluation import evaluate_snapshot_profile
 from .signal_engine import (
     ENGINE_VERSION,
@@ -67,6 +74,19 @@ def calculate_pillar_2(
     result["INTERPRETATION"] = interpret_p2_result(result)
     result["EXECUTIVE_SUMMARY"] = build_p2_executive_summary(
         result, result["INTERPRETATION"]
+    )
+    selected = evaluation.selection.get("selected_period")
+    periods = {FIRST_HALF, *((selected,) if selected else (FT, FT_OT))}
+    families = {"Asian Handicap", "Handicap"}
+    families |= {
+        line.market_group
+        for line in evaluation.lines
+        if line.market_group in ("1X2", "Home/Away")
+    } or {"1X2"}
+    if any(line.market_period == FIRST_FIVE for line in evaluation.lines):
+        periods.add(FIRST_FIVE)
+    result["EXECUTIVE_SUMMARY"]["missing_markets"] = missing_markets(
+        result["coverage"], families, periods
     )
     return result
 

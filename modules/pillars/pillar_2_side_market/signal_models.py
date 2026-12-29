@@ -254,12 +254,8 @@ class P2SignalProfile:
     book_exchange: BookExchangeSignal | None
     exchange_ah: AsianHandicapExchangeSignal | None = None
     book_exchange_ah: AsianHandicapBookExchangeSignal | None = None
-    exchange_ah_1h: AsianHandicapExchangeSignal | None = None
-    book_exchange_ah_1h: AsianHandicapBookExchangeSignal | None = None
     exchange_handicap: AsianHandicapExchangeSignal | None = None
     book_exchange_handicap: AsianHandicapBookExchangeSignal | None = None
-    exchange_handicap_1h: AsianHandicapExchangeSignal | None = None
-    book_exchange_handicap_1h: AsianHandicapBookExchangeSignal | None = None
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -288,25 +284,11 @@ class P2SignalProfile:
                 if self.book_exchange_ah is None
                 else self.book_exchange_ah.to_dict()
             ),
-            "BETFAIR_1H_AH": (
-                None if self.exchange_ah_1h is None else self.exchange_ah_1h.to_dict()
-            ),
-            "BOOK_EXCHANGE_1H_AH": (
-                None
-                if self.book_exchange_ah_1h is None
-                else self.book_exchange_ah_1h.to_dict()
-            ),
         }
         if self.exchange_handicap is not None:
             result["BETFAIR_FT_HANDICAP"] = self.exchange_handicap.to_dict()
         if self.book_exchange_handicap is not None:
             result["BOOK_EXCHANGE_HANDICAP"] = self.book_exchange_handicap.to_dict()
-        if self.exchange_handicap_1h is not None:
-            result["BETFAIR_1H_HANDICAP"] = self.exchange_handicap_1h.to_dict()
-        if self.book_exchange_handicap_1h is not None:
-            result["BOOK_EXCHANGE_1H_HANDICAP"] = (
-                self.book_exchange_handicap_1h.to_dict()
-            )
         return result
 
 

@@ -90,6 +90,14 @@ def _blocked_reason(path, family, secondary, coverage):
         return "AMBIGUOUS_CANDIDATE"
     if "INVALID" in states:
         return "INVALID_VALUE"
+    # A contract nobody quotes (no standard Handicap here) is absent, not incomparable.
+    quoted = {
+        cell.family
+        for cell in coverage
+        if cell.reason != "UNSUPPORTED_CONTRACT" and cell.period in dependencies.periods
+    }
+    if not set(dependencies.families) <= quoted:
+        return "MISSING_INPUT"
     if states and all(state in ("COMPLETE", "NOT_APPLICABLE") for state in states):
         return "INCOMPATIBLE_CONTRACT"
     return "MISSING_INPUT"
@@ -316,13 +324,19 @@ def evaluate_snapshot_profile(
                             evidence={"error_class": type(exc).__name__},
                         )
                     )
+    result_signals = tuple({signal.key: signal for signal in signals}.values())
+    if pillar == 2:
+        # Coverage is never complete: absent markets are listed, not signalled.
+        result_signals = tuple(
+            signal for signal in result_signals if signal.reason != "MISSING_INPUT"
+        )
     return EvaluationResult(
         event_context.event_id,
         "pillar_2_side_market" if pillar == 2 else "pillar_3_totals_market_context",
         engine_version,
         evaluation.target_selection.target_minute,
         evaluation.selection,
-        tuple({signal.key: signal for signal in signals}.values()),
+        result_signals,
         coverage,
         inputs,
         evaluation.contracts(pillar),

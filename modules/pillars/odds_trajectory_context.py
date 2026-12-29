@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, List, Optional
 
@@ -763,10 +763,21 @@ def build_odds_trajectory_context(
     event_id: Optional[int] = None
     present_minutes: set[int] = set()
     available = False
-    availability_diagnostics = {"unknown_availability": 0, "after_evaluation_as_of": 0}
+    availability_diagnostics = {
+        "unknown_availability": 0,
+        "after_evaluation_as_of": 0,
+        "source_after_target": 0,
+    }
 
     if normalized_start is None:
         raise ValueError("event_starts_at is required to reconstruct checkpoints")
+    # A price the provider changed after T-n did not exist at the run's checkpoint.
+    # The ingestion tolerance applies to collected_at only, never to this cutoff.
+    source_cutoff = (
+        None
+        if normalized_evaluation_minute is None
+        else normalized_start - timedelta(minutes=normalized_evaluation_minute)
+    )
 
     for row in odds_trajectory:
         if row is None:
@@ -787,6 +798,10 @@ def build_odds_trajectory_context(
                 continue
             if source_at is not None and source_at > normalized_as_of:
                 availability_diagnostics["after_evaluation_as_of"] += 1
+                continue
+        if source_cutoff is not None and source_at is not None:
+            if source_at > source_cutoff:
+                availability_diagnostics["source_after_target"] += 1
                 continue
         market_group = _coerce_text(_row_val(row, "market_group"))
         market_period = _coerce_text(_row_val(row, "market_period"))
