@@ -46,9 +46,9 @@ _TRACKED_COMPETITIONS: Final[tuple[TrackedCompetition, ...]] = (
     TrackedCompetition(competition_ids.EREDIVISIE, "Eredivisie", "Football"),
 
     # TURNED OFF DUE TO LACK OF ODDS MARKETS DATA: CURRENTLY ODDSPAPI ONLY RETURNS FULL TIME DATA, NO 1ST HALF DATA
-    # TrackedCompetition(competition_ids.LIIGA, "Liiga", "Ice hockey"),
-    # TrackedCompetition(competition_ids.SHL, "SHL", "Ice hockey"),
-    # TrackedCompetition(competition_ids.NHL, "NHL", "Ice hockey"),
+    TrackedCompetition(competition_ids.LIIGA, "Liiga", "Ice hockey"),
+    TrackedCompetition(competition_ids.SHL, "SHL", "Ice hockey"),
+    TrackedCompetition(competition_ids.NHL, "NHL", "Ice hockey"),
     # TrackedCompetition(competition_ids.AHL, "AHL", "Ice hockey"),
 
 
