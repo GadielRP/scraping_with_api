@@ -157,7 +157,7 @@ Where to run commands:
    docker compose logs -f postgres
    
    # View local log files
-   Get-Content logs\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
+   Get-Content logs\<YYYY>\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
    ```
 
 ### D) Local Testing Commands
@@ -382,7 +382,7 @@ Logs:
 ```bash
 docker logs -f sofascore-app
 docker logs -f sofascore-pg
-tail -f /opt/sofascore/logs/<NN_Month>/week_<N>/sofascore_odds.log
+tail -f /opt/sofascore/logs/<YYYY>/<NN_Month>/week_<N>/sofascore_odds.log
 ```
 
 Health/status:
@@ -571,7 +571,7 @@ docker compose exec postgres psql -U sofascore -d sofascore_odds
 
 # Logs
 docker compose logs -f app
-Get-Content logs\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
+Get-Content logs\<YYYY>\<NN_Month>\week_<N>\sofascore_odds.log -Tail 50
 ```
 
 **Server Operations (PowerShell)**:
@@ -812,10 +812,14 @@ Notes:
 To pull logs from the server `./logs/...` to your local `./logs/...`:
 ```powershell
 # Ensure local destination directory exists first (prevents 'Broken pipe' error on Windows):
-New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\logs\09_September\week_3"
+New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\logs\2026\12_December\week_4"
 
-# use the following format: scp root@143.244.179.129:/opt/sofascore/logs/NN_Month/week_n/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\NN_Month\week_n\
-scp root@143.244.179.129:/opt/sofascore/logs/12_December/week_3/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\12_December\week_3\sofascore_odds.log
+# use the following format: scp root@143.244.179.129:/opt/sofascore/logs/YYYY/NN_Month/week_n/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\YYYY\NN_Month\week_n\
+scp root@143.244.179.129:/opt/sofascore/logs/2026/12_December/week_4/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\2026\12_December\week_4\sofascore_odds.log
+
+# Pull all sofascore_odds.log files into their matching local directories (uses cmd /c so PowerShell doesn't corrupt the binary tar stream):
+New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\logs" | Out-Null
+cmd /c 'ssh root@143.244.179.129 "cd /opt/sofascore/logs && find . -type f -name sofascore_odds.log -print0 | tar --null -T - -czf -" | tar -xzf - -C "C:\Users\gadie\Documents\projects\sofascore\logs"'
 ```
 
 To pull debugging files from server `./debug/...` to local `./debug/...`:

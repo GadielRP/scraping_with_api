@@ -271,7 +271,7 @@ To start the full platform with scheduled jobs, execute:
 python main.py start
 ```
 
-This initialises the database, loads configuration and starts the scheduler with discovery jobs (A and B), the pre‑start polling loop, midnight sync and daily discovery. Logs are written to logs/<Month>/week_<N>/sofascore_odds.log and logs/oddsportal/<Month>/week_<N>/oddsportal.log.
+This initialises the database, loads configuration and starts the scheduler with discovery jobs (A and B), the pre‑start polling loop, midnight sync and daily discovery. Logs are written to logs/<YYYY>/<Month>/week_<N>/sofascore_odds.log and logs/oddsportal/<YYYY>/<Month>/week_<N>/oddsportal.log.
 
 ### Manual Invocations
 
