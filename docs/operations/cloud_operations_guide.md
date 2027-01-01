@@ -815,7 +815,7 @@ To pull logs from the server `./logs/...` to your local `./logs/...`:
 New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\logs\2026\12_December\week_4"
 
 # use the following format: scp root@143.244.179.129:/opt/sofascore/logs/YYYY/NN_Month/week_n/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\YYYY\NN_Month\week_n\
-scp root@143.244.179.129:/opt/sofascore/logs/2026/12_December/week_4/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\2026\12_December\week_4\sofascore_odds.log
+scp root@143.244.179.129:/opt/sofascore/logs/2027/01_January/week_1/sofascore_odds.log C:\Users\gadie\Documents\projects\sofascore\logs\2027\01_January\week_1\sofascore_odds.log
 
 # Pull all sofascore_odds.log files into their matching local directories (uses cmd /c so PowerShell doesn't corrupt the binary tar stream):
 New-Item -ItemType Directory -Force -Path "C:\Users\gadie\Documents\projects\sofascore\logs" | Out-Null
