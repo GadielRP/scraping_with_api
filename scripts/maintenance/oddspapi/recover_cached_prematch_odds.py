@@ -151,6 +151,7 @@ def caches_from_debug(fixtures, payloads):
                 "event_id": event_id, "fixture_id": fixture_id,
                 "source_sport_id": None if sport is None else str(sport),
                 "captured_at": (kickoff - timedelta(minutes=capture_minutes)).isoformat(),
+                "minutes_until_start": capture_minutes,
                 "outcomes": outcomes,
             })
     return caches
@@ -174,6 +175,7 @@ def save_caches(caches):
     return sum(bool(OddspapiMainlineCacheRepository.save_mainline_outcomes(
         cache["event_id"], cache["fixture_id"], cache["source_sport_id"], cache["outcomes"],
         captured_at=datetime.fromisoformat(cache["captured_at"]),
+        minutes_until_start=cache.get("minutes_until_start", CACHE_CAPTURE_MINUTES),
     )) for cache in caches)
 
 

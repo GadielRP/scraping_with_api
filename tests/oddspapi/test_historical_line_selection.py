@@ -116,6 +116,7 @@ def test_adapter_keeps_reference_line_without_making_it_current():
 def test_cache_keeps_both_roles_apart(tmp_path, monkeypatch):
     from infrastructure.persistence import database
     from infrastructure.persistence.database import DatabaseManager
+    from infrastructure.persistence.models import OddspapiMainlineOutcomeCache
     from infrastructure.persistence.repositories import oddspapi_mainline_cache_repository as module
 
     manager = DatabaseManager(f"sqlite:///{tmp_path / 'cache.db'}")
@@ -134,6 +135,15 @@ def test_cache_keeps_both_roles_apart(tmp_path, monkeypatch):
 
     assert repository.get_mainline_outcome_ids_by_bookmaker(1) == {"bet365": {"101760", "101761"}}
     assert repository.get_historical_reference_outcome_ids_by_bookmaker(1) == {"bet365": {"10120", "10121"}}
+
+    # Reference rows take the key moment of the bookmaker's /odds rows.
+    repository.save_mainline_outcomes(1, "f1", "10", [row("10176", 0), row("10176", 1)], minutes_until_start=30)
+    repository.save_historical_reference_outcomes(1, "f1", "10", [row("1012", 0), row("1012", 1)], family)
+    with manager.get_session() as session:
+        stored = session.query(
+            OddspapiMainlineOutcomeCache.historical_reference, OddspapiMainlineOutcomeCache.minutes_until_start,
+        ).distinct().all()
+    assert {tuple(item) for item in stored} == {(False, 30), (True, 30)}
 
     repository.save_historical_reference_outcomes(1, "f1", "10", [], family)  # re-evaluated: no reference
     assert repository.get_historical_reference_outcome_ids_by_bookmaker(1) == {}

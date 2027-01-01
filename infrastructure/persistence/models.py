@@ -844,6 +844,8 @@ class OddspapiMainlineOutcomeCache(Base):
     # True: Historical Reference Line row; False: current main line from /odds.
     historical_reference = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     captured_at = Column(UTCDateTime(), default=utc_now, nullable=False)
+    # Key moment (minutes before kickoff) whose /odds capture filled this row.
+    minutes_until_start = Column(SmallInteger)
 
     __table_args__ = (
         UniqueConstraint(

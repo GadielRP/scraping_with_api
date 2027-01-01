@@ -31,6 +31,7 @@ class OddspapiMainlineCacheRepository:
         outcome: dict,
         *,
         captured_at,
+        minutes_until_start: int | None,
     ) -> dict | None:
         bookmaker_slug = str(outcome.get("bookmaker_slug") or "").strip().lower()
         source_market_id = normalize_source_id(outcome.get("source_market_id"))
@@ -56,6 +57,7 @@ class OddspapiMainlineCacheRepository:
             "canonical_market_key": canonical_market_key,
             "is_exchange": bool(outcome.get("is_exchange")),
             "captured_at": captured_at,
+            "minutes_until_start": minutes_until_start,
         }
 
     @staticmethod
@@ -66,10 +68,12 @@ class OddspapiMainlineCacheRepository:
         mainline_outcomes: list[dict],
         *,
         captured_at=None,
+        minutes_until_start: int | None = None,
     ) -> int:
         """Replace one event's cached current main lines per bookmaker.
 
         ``captured_at`` defaults to now; backfills pass the original capture time.
+        ``minutes_until_start`` is the key moment that triggered the /odds request.
         Historical reference rows are kept; they have their own writer.
         """
         captured_at = captured_at or utc_now()
@@ -84,6 +88,7 @@ class OddspapiMainlineCacheRepository:
                 source_sport_id,
                 outcome,
                 captured_at=captured_at,
+                minutes_until_start=minutes_until_start,
             )
             if row is None:
                 continue
@@ -132,7 +137,9 @@ class OddspapiMainlineCacheRepository:
         """Replace the Historical Reference Line rows of each evaluated family.
 
         ``evaluated_families`` holds ``(bookmaker_slug, canonical_market_key)``
-        pairs; a family evaluated without a reference loses its old one.
+        pairs; a family evaluated without a reference loses its old one. Rows
+        take ``minutes_until_start`` from the bookmaker's /odds rows, because
+        recovery runs hours later and has no key moment of its own.
         """
         families = {(str(slug).strip().lower(), str(key)) for slug, key in evaluated_families or ()}
         if not families:
@@ -142,6 +149,7 @@ class OddspapiMainlineCacheRepository:
         for outcome in reference_outcomes or []:
             row = OddspapiMainlineCacheRepository._normalize_outcome_row(
                 event_id, fixture_id, source_sport_id, outcome, captured_at=captured_at,
+                minutes_until_start=None,
             )
             if row is not None and (row["bookmaker_slug"], row["canonical_market_key"]) in families:
                 rows.append({**row, "historical_reference": True})
@@ -154,7 +162,21 @@ class OddspapiMainlineCacheRepository:
                         OddspapiMainlineOutcomeCache.canonical_market_key == key,
                         OddspapiMainlineOutcomeCache.historical_reference.is_(True),
                     ).delete(synchronize_session=False)
-                session.add_all([OddspapiMainlineOutcomeCache(**row) for row in rows])
+                moments = dict(
+                    session.query(
+                        OddspapiMainlineOutcomeCache.bookmaker_slug,
+                        OddspapiMainlineOutcomeCache.minutes_until_start,
+                    ).filter(
+                        OddspapiMainlineOutcomeCache.event_id == int(event_id),
+                        OddspapiMainlineOutcomeCache.historical_reference.is_(False),
+                    ).distinct().all()
+                )
+                session.add_all([
+                    OddspapiMainlineOutcomeCache(
+                        **{**row, "minutes_until_start": moments.get(row["bookmaker_slug"])}
+                    )
+                    for row in rows
+                ])
             return len(rows)
         except Exception as exc:
             logger.error(

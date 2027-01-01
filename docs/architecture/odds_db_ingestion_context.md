@@ -254,6 +254,7 @@ Cache auxiliar usado para enriquecer adquisiciones históricas/live con la selec
 | `is_exchange` | Si pertenece a exchange. |
 | `historical_reference` | `Boolean NOT NULL DEFAULT false` (`true` para fila de línea de referencia histórica; `false` para línea principal actual de `/odds`). Forma parte de `unique_oddspapi_mainline_outcome_cache` junto con `(event_id, bookmaker_slug, source_market_id, source_outcome_id)`. |
 | `captured_at` | Hora de actualización del cache. |
+| `minutes_until_start` | Momento clave (minutos antes del inicio) cuya petición a `/odds` llenó la fila. Las filas de referencia histórica heredan el de su bookmaker. Las anteriores a la migración `20270101_01` tienen `5` por convención. |
 
 Esta tabla no es un histórico de precios. Solo permite que una posterior respuesta de `/historical-odds` sepa qué outcomes/líneas deben conservarse como principales.
 

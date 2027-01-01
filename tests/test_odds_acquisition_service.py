@@ -191,13 +191,14 @@ class _FakeMainlineCache:
         }
 
     @staticmethod
-    def save_mainline_outcomes(event_id, fixture_id, source_sport_id, mainline_outcomes):
+    def save_mainline_outcomes(event_id, fixture_id, source_sport_id, mainline_outcomes, *, minutes_until_start=None):
         _FakeMainlineCache.saved.append(
             {
                 "event_id": event_id,
                 "fixture_id": fixture_id,
                 "source_sport_id": source_sport_id,
                 "mainline_outcomes": mainline_outcomes,
+                "minutes_until_start": minutes_until_start,
             }
         )
         return len(mainline_outcomes)
@@ -284,6 +285,7 @@ def test_forced_significant_change_routes_non_live_candidate_to_historical_lane(
     )
 
     assert [kind for kind, _ in calls] == ["classic", "historical"]
+    assert calls[0][1]["capture_moment"] == 5
     assert calls[1][1]["force_significant_changes"] is True
 
 
@@ -549,7 +551,7 @@ def test_pre_start_opening_moment_fetches_odds_and_historical(monkeypatch):
     assert endpoints.count(ODDSPAPI_HISTORICAL_ODDS_ENDPOINT) >= 2
     assert result.payload is not None
     assert result.mainline_outcomes_cached == 2
-    assert _FakeMainlineCache.saved
+    assert [saved["minutes_until_start"] for saved in _FakeMainlineCache.saved] == [120]
     player = (
         result.payload["bookmakerOdds"]["pinnacle"]["markets"]["101"]["outcomes"]["201"][
             "players"

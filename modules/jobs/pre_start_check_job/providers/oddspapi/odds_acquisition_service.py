@@ -743,6 +743,7 @@ class OddspapiPreStartOddsAcquisitionService:
         as_of_moments: list[int] | None,
         attach_as_of: bool,
         available_through_utc: datetime | None,
+        capture_moment: int | None,
     ) -> OddspapiOddsAcquisitionResult:
         """Prime the mainline cache, then run historical significant as-of."""
         logger.info(
@@ -782,6 +783,7 @@ class OddspapiPreStartOddsAcquisitionService:
             result=result,
             requested_bookmakers=requested_bookmakers,
             fetch_executor=fetch_executor,
+            capture_moment=capture_moment,
         )
         return self._acquire_live(
             fixture_id,
@@ -844,6 +846,7 @@ class OddspapiPreStartOddsAcquisitionService:
         fetch_executor: OddspapiExchangeHistoricalFetchExecutor | None = None,
         available_through_utc: datetime | None = None,
         starts_at: datetime | None = None,
+        capture_moment: int | None = None,
     ) -> OddspapiOddsAcquisitionResult:
         combined = self._unique_bookmakers(regular, exchange)
         current_payload: dict | None = None
@@ -896,6 +899,7 @@ class OddspapiPreStartOddsAcquisitionService:
                             else None
                         ),
                         mainline_outcomes,
+                        minutes_until_start=capture_moment,
                     )
                 )
 
@@ -1098,6 +1102,7 @@ class OddspapiPreStartOddsAcquisitionService:
                 as_of_moments=as_of_moments,
                 attach_as_of=attach_as_of,
                 available_through_utc=available_through_utc,
+                capture_moment=minutes_until_start,
             )
 
         if is_live:
@@ -1160,4 +1165,5 @@ class OddspapiPreStartOddsAcquisitionService:
             fetch_executor=exchange_fetch_executor,
             available_through_utc=available_through_utc,
             starts_at=starts_at,
+            capture_moment=minutes_until_start,
         )
