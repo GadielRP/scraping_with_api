@@ -1480,20 +1480,21 @@ def test_oddspapi_entry_splits_selected_candidate_by_competition(monkeypatch):
 
 
 def test_oddspapi_entry_skips_moments_outside_allowlist(monkeypatch, caplog):
-    # TEMPORARY: covers the settings.allowed_moments T-5-only gate.
+    # TEMPORARY: covers the settings.allowed_moments gate at the capture minute.
     seen = []
     opening = _event_info(101)
     opening["minutes_until_start"] = 120
     current = _event_info(102)
     current["minutes_until_start"] = 30
     live = _event_info(103)
-    live["minutes_until_start"] = 5
+    minute = oddspapi_odds_phase.RESTRICTED_CAPTURE_MINUTE
+    live["minutes_until_start"] = minute
     monkeypatch.setattr(
         oddspapi_odds_phase.Config,
         "ENABLE_ODDSPAPI_PRE_START_ODDS",
         True,
     )
-    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=(5,))
+    _use_oddspapi_settings(monkeypatch, oddspapi_odds_phase, allowed_moments=(minute,))
     monkeypatch.setattr(
         oddspapi_odds_phase,
         "select_oddspapi_pre_start_candidates",
@@ -1508,7 +1509,7 @@ def test_oddspapi_entry_skips_moments_outside_allowlist(monkeypatch, caplog):
 
     assert seen == [[live]]
     assert (
-        "Skipping 2 Oddspapi odds extraction outside allowed moments [5]"
+        f"Skipping 2 Oddspapi odds extraction outside allowed moments [{minute}]"
         in caplog.text
     )
 

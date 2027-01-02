@@ -76,15 +76,16 @@ independientemente del toggle de cuotas SofaScore.
 ## Relojes y reconstrucción histórica
 
 Puedes probar la ingestión sola, sin configurar los pilares ni su frontera de
-IDs. Este comando prueba el flujo de OddsPapi en T−5. Con
-`ENABLE_ODDSPAPI_PRE_START_HISTORICAL=false` y `5` permitido realiza una captura
+IDs. Este comando prueba el flujo de OddsPapi en T−10
+(temporal; lo normal es T−5). Con
+`ENABLE_ODDSPAPI_PRE_START_HISTORICAL=false` y `10` permitido realiza una captura
 real de `/v4/odds` y alimenta la caché, según la
 [configuración del proveedor](../providers/pre_start_odds_ingestion.md).
 Para probar la reconstrucción de fixtures con resultado, usa el
 [comando de recuperación](results-collection.md#oddspapi-prematch-odds-recovery).
 
 ```powershell
-python -m scripts.development.canonical.simulate_pre_start_check 303597 -m 5 --odds-ingestion --oddspapi --no-sofascore --no-oddsportal --no-alerts --no-pillars --market-report
+python -m scripts.development.canonical.simulate_pre_start_check 303597 -m 10 --odds-ingestion --oddspapi --no-sofascore --no-oddsportal --no-alerts --no-pillars --market-report
 ```
 
 Después puede evaluarse lo ya guardado:

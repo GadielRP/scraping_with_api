@@ -31,6 +31,9 @@ from modules.jobs.pre_start_check_job.oddsportal_worker import (
     OddsPortalScrapeContext,
     start_oddsportal_scrape_for_events,
 )
+from modules.jobs.pre_start_check_job.providers.oddspapi.constants import (
+    RESTRICTED_CAPTURE_MINUTE,
+)
 from modules.jobs.pre_start_check_job.providers.oddspapi.odds_phase import (
     run_oddspapi_pre_start_odds,
 )
@@ -384,6 +387,53 @@ def run_pre_start_odds_moments(
     return event_plan
 
 
+def _capture_oddspapi_outside_shared_moments(
+    runtime,
+    upcoming_events: list[dict],
+    timings: dict[int, int],
+    *,
+    debug_mode: bool = False,
+    tracked_ids: set[int] | None = None,
+) -> None:
+    """TEMPORARY: run only OddsPapi when its capture minute is not a shared moment.
+
+    SofaScore odds, alerts, pillars and trajectory checkpoints keep the shared
+    moments. Inactive once RESTRICTED_CAPTURE_MINUTE is back to 5.
+    """
+    if (
+        not Config.ENABLE_ODDSPAPI_PRE_START_ODDS
+        or RESTRICTED_CAPTURE_MINUTE in Config.PRE_START_ODDS_MOMENTS
+    ):
+        return
+    events = [
+        event for event in upcoming_events
+        if timings.get(event["id"]) == RESTRICTED_CAPTURE_MINUTE
+    ]
+    if events and Config.ODDS_EXTRACTION_ODDSPAPI_TRACKED_COMPETITIONS_ONLY:
+        if tracked_ids is None:
+            tracked_ids = set(tracked_competition_ids())
+        events = [event for event in events if event.get("competition_id") in tracked_ids]
+    if not events:
+        return
+    try:
+        source_states = load_pre_start_odds_source_states(events)
+        event_plan = build_pre_start_event_candidates(
+            runtime,
+            events,
+            timings,
+            source_states,
+            key_moments=(RESTRICTED_CAPTURE_MINUTE,),
+            fetch_alert_metadata=False,
+        )
+        run_oddspapi_pre_start_odds(
+            event_plan.candidates, source_states, debug_mode=debug_mode
+        )
+    except WorkDeferred:
+        raise
+    except Exception:
+        logger.exception("Oddspapi capture at T-%s failed", RESTRICTED_CAPTURE_MINUTE)
+
+
 @view_refresh_exclusion.pre_start()
 def run_pre_start_check_job(runtime, global_debug_mode: bool = False, scheduled_at=None) -> None:
     """Capture upcoming events first; spend only remaining budget on intraday work.
@@ -446,6 +496,15 @@ def run_pre_start_check_job(runtime, global_debug_mode: bool = False, scheduled_
             key_moments,
         )
 
+        tracked_ids = set(tracked_competition_ids) if tracked_competition_ids is not None else None
+        # Before the shared moments: waiting for them could miss the provider's window.
+        _capture_oddspapi_outside_shared_moments(
+            runtime,
+            upcoming_events,
+            timings,
+            debug_mode=global_debug_mode,
+            tracked_ids=tracked_ids,
+        )
         run_pre_start_odds_moments(
             runtime,
             upcoming_events,
@@ -453,7 +512,7 @@ def run_pre_start_check_job(runtime, global_debug_mode: bool = False, scheduled_
             key_moments=key_moments,
             oddsportal_context=oddsportal_context,
             debug_mode=global_debug_mode,
-            tracked_ids=set(tracked_competition_ids) if tracked_competition_ids is not None else None,
+            tracked_ids=tracked_ids,
         )
         del upcoming_events, timings, oddsportal_context
         check_execution_budget()

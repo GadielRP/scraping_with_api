@@ -291,8 +291,8 @@ Refer to the command table above for the full list of options.
 
 ### OddsPapi odds capture and recovery
 
-Pre-start captures current quotes and main-line cache at T−5 in the restricted
-mode. After scheduled Midnight Sync, a separate maintenance job uses that cache
+Pre-start captures current quotes and main-line cache at T−5 (temporarily T−10)
+in the restricted mode. After scheduled Midnight Sync, a separate maintenance job uses that cache
 to recover openings and historical observations for fixtures with results. The
 [ingestion guide](docs/providers/pre_start_odds_ingestion.md) covers both modes,
 bookmaker precedence, environment switches and the versioned thresholds.
@@ -304,7 +304,7 @@ python main.py oddspapi-prematch-odds-recovery --date 2026-11-25
 The recovery command writes to the configured database. Use the
 [job guide](docs/jobs/results-collection.md#oddspapi-prematch-odds-recovery) for
 date selection and logs, and the
-[pre-start simulator](docs/jobs/pre-start-simulator.md) to test T−5 capture.
+[pre-start simulator](docs/jobs/pre-start-simulator.md) to test the capture.
 
 ### Oddspapi Fixture Discovery
 

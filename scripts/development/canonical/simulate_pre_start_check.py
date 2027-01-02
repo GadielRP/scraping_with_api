@@ -59,6 +59,7 @@ from modules.jobs.pre_start_check_job.oddsportal_worker import (
     start_oddsportal_scrape_for_events,
 )
 from modules.jobs.pre_start_check_job.runtime import PreStartRuntime
+from modules.jobs.pre_start_check_job.providers.oddspapi.constants import RESTRICTED_CAPTURE_MINUTE
 from modules.jobs.pre_start_check_job.providers.oddspapi.settings import ODDSPAPI_PRE_START_SETTINGS
 from modules.sports.catalog import is_supported_sport_name
 from modules.oddspapi.historical_odds_as_of import OddspapiHistoricalOddsAsOf
@@ -613,7 +614,7 @@ def _run_pre_start_check_simulation(
             odds_outcome = run_production_odds_phase(
                 target_for_phase,
                 simulated_minutes,
-                key_moments,
+                {*key_moments, RESTRICTED_CAPTURE_MINUTE},
                 debug_mode=debug_mode,
                 runtime=runtime,
                 enable_sofascore=ENABLE_SOFASCORE_ODDS_SIMULATION,

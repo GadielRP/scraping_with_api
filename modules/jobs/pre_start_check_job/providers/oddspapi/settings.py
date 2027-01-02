@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Sequence
 
+from .constants import RESTRICTED_CAPTURE_MINUTE
+
 
 @dataclass(frozen=True)
 class OddspapiPreStartSettings:
@@ -37,8 +39,9 @@ class OddspapiPreStartSettings:
 
     # TEMPORAL: momentos (minutos antes del kickoff) en los que se piden cuotas
     # a OddsPapi. Solo afecta a OddsPapi; PRE_START_ODDS_MOMENTS sigue siendo la
-    # lista compartida. Vacío = sin restricción.
-    allowed_moments: tuple[int, ...] = (5,)
+    # lista compartida. Vacío = sin restricción. El minuto (ahora T-10 en lugar de
+    # T-5) se cambia en RESTRICTED_CAPTURE_MINUTE.
+    allowed_moments: tuple[int, ...] = (RESTRICTED_CAPTURE_MINUTE,)
 
     # True: /odds solo en el minuto de cierre (T-1); los momentos anteriores se
     # saltan salvo que estén en significant_change_forced_moments.
@@ -51,7 +54,7 @@ class OddspapiPreStartSettings:
 
     # Momentos no live que usan la estrategia de cambios significativos
     # (/odds para la caché + /historical-odds en la misma llamada).
-    significant_change_forced_moments: tuple[int, ...] = (5,)
+    significant_change_forced_moments: tuple[int, ...] = (RESTRICTED_CAPTURE_MINUTE,)
 
     # ------------------------------------------------------------------
     # 2. Selección de mercados y líneas

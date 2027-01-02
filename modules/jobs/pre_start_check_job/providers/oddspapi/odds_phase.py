@@ -155,7 +155,7 @@ def run_oddspapi_pre_start_odds(
         provider="Oddspapi",
     )
     # TEMPORARY: skip Oddspapi fetches outside settings.allowed_moments
-    # (currently T-5). Local to this phase so the shared pre-start plan is unchanged.
+    # (RESTRICTED_CAPTURE_MINUTE). Local to this phase so the shared pre-start plan is unchanged.
     allowed_moments = list(ODDSPAPI_PRE_START_SETTINGS.allowed_moments)
     historical_enabled = Config.ENABLE_ODDSPAPI_PRE_START_HISTORICAL
     if not historical_enabled:

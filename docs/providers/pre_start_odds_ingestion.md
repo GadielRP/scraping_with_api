@@ -38,6 +38,10 @@ OddsPapi uses the existing `event_source_mappings` row to request odds by `fixtu
 
 ## OddsPapi request modes
 
+> **Temporary since 2027-01-01: OddsPapi is captured at T−10, not T−5.** The provider marks fixtures as live before kickoff and rejects `/odds` at T−5 with `403 RESTRICTED_ACCESS`. Wherever this guide says T−5 for an OddsPapi capture, read T−10.
+>
+> The minute is `RESTRICTED_CAPTURE_MINUTE` in the [provider constants](../../modules/jobs/pre_start_check_job/providers/oddspapi/constants.py). While it is not in `PRE_START_ODDS_MOMENTS`, the pre-start job runs OddsPapi on its own at that minute, before the shared moments. SofaScore, pillars and trajectory checkpoints keep their moments, and the T−5 evaluation uses the prices captured at T−10. To revert, set the constant back to 5.
+
 | Mode | Requests |
 |---|---|
 | Restricted pre-start, `ENABLE_ODDSPAPI_PRE_START_HISTORICAL=false` | At T−5, if 5 is explicitly allowed and passes the shared gates, one logical `/v4/odds` request includes the configured regular and exchange groups. It persists quotes and populates the main-line outcome cache. T−5 is eligible even with closing-only enabled. Other moments are skipped. |
@@ -98,7 +102,7 @@ The environment ([Config](../../infrastructure/settings/config.py)) holds only c
 
 | Provider setting | Value | Effect |
 |---|---|---|
-| `allowed_moments` | `(5,)` | Temporary OddsPapi request gate. Restricted capture requires 5 explicitly. With historical access enabled, `()` lifts this extra gate and 0 must be in the shared moments to admit the kickoff lane. |
+| `allowed_moments` | `(RESTRICTED_CAPTURE_MINUTE,)`, now `(10,)` | Temporary OddsPapi request gate. Restricted capture requires that minute explicitly. With historical access enabled, `()` lifts this extra gate and 0 must be in the shared moments to admit the kickoff lane. |
 | `closing_only` | `False` | Limits ordinary positive historical-enabled acquisition to the configured closing minute. Forced hybrid and live historical lanes retain their routes. |
 | `persist_main_line_only` | `True` | Restricts normal ingestion to main lines. Recovery always uses cached main lines. |
 | `require_active_quotes` | `False` | One switch for quote `active` and market `marketActive`. `False` admits suspended observations, because bet365 flags active markets as `marketActive=false`. Line selection still ranks active lines first. |

@@ -15,7 +15,8 @@ Deleted snapshots cannot be restored: take a backup first
 With --cache-from-debug, each selected event that has a saved T-5 /odds debug
 response (<event_id>_<fixture>_t_5_odds_*.json) first gets its mainline cache
 rebuilt from it with the current line selection, as the T-5 job would have
-built it. Events given with --event-id need no cache beforehand when it is rebuilt from debug
+built it. The capture is temporarily at T-10, so a saved T-10 response is used first.
+Events given with --event-id need no cache beforehand when it is rebuilt from debug
 responses or from a cache file. With --include-t1, a saved T-1 response (..._t_1_odds_*.json) is used
 exactly the same way (captured one minute before kickoff) for events without a
 T-5 one. Quotes of newly cached lines are created and become the main line;
@@ -72,6 +73,9 @@ from modules.jobs.oddspapi.prematch_odds_recovery import recover_prematch_odds  
 from modules.jobs.pre_start_check_job.providers.oddspapi.mainline_outcome_extractor import (  # noqa: E402
     OddspapiMainlineOutcomeExtractor,
 )
+from modules.jobs.pre_start_check_job.providers.oddspapi.constants import (  # noqa: E402
+    RESTRICTED_CAPTURE_MINUTE,
+)
 from modules.jobs.pre_start_check_job.providers.oddspapi.settings import (  # noqa: E402
     ODDSPAPI_PRE_START_SETTINGS,
 )
@@ -80,6 +84,8 @@ from shared.temporal import local_day_bounds_utc, utc_now  # noqa: E402
 REPORT_DIRECTORY = REPOSITORY_ROOT / "data" / "backfills" / "oddspapi_prematch_odds"
 DEBUG_ODDS_DIRECTORY = REPOSITORY_ROOT / "debug" / "oddspapi" / "odds_responses"
 CACHE_CAPTURE_MINUTES = 5
+# The current capture minute (temporarily T-10) goes first, then the T-5 of older responses.
+DEBUG_CAPTURE_MINUTES = tuple(dict.fromkeys((RESTRICTED_CAPTURE_MINUTE, CACHE_CAPTURE_MINUTES)))
 T1_CAPTURE_MINUTES = 1
 
 
@@ -110,7 +116,7 @@ def select_cached_rows(*, from_date=None, to_date=None, event_ids=(), limit=None
     return rows
 
 
-def debug_odds_payloads(fixtures, root, minutes=(CACHE_CAPTURE_MINUTES,)):
+def debug_odds_payloads(fixtures, root, minutes=DEBUG_CAPTURE_MINUTES):
     """Map (event_id, fixture_id) to (response, capture minutes before kickoff) of its saved /odds
     response, trying each of `minutes` in order."""
     payloads = {}
@@ -258,7 +264,7 @@ def main(argv=None):
     print(f"{len(fixtures)} fixture(s) selected")
     caches = []
     if args.cache_from_debug:
-        minutes = (CACHE_CAPTURE_MINUTES, T1_CAPTURE_MINUTES) if args.include_t1 else (CACHE_CAPTURE_MINUTES,)
+        minutes = (*DEBUG_CAPTURE_MINUTES, T1_CAPTURE_MINUTES) if args.include_t1 else DEBUG_CAPTURE_MINUTES
         caches = caches_from_debug(fixtures, debug_odds_payloads(fixtures, args.cache_from_debug, minutes))
         print(f"{len(caches)} fixture(s) with a cache from a {'/'.join(f'T-{m}' for m in minutes)} debug /odds response; "
               f"{len(fixtures) - len(caches)} keep their current cache")

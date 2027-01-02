@@ -238,3 +238,42 @@ def test_late_pre_start_run_measures_key_moments_from_its_slot(monkeypatch):
     job.run_pre_start_check_job(SimpleNamespace(recently_rescheduled=Rescheduled()), scheduled_at=slot)
 
     assert captured == {1: 5}
+
+
+@pytest.mark.parametrize("shared_moments, captured_ids", [([30, 5, 0], [1]), ([30, 10, 5, 0], [])])
+def test_oddspapi_capture_minute_runs_only_oddspapi(monkeypatch, shared_moments, captured_ids):
+    """T-10 tracked events reach OddsPapi alone; a shared capture minute needs no extra run."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    from modules.jobs.pre_start_check_job import run_pre_start_check_job as job
+
+    now = datetime(2027, 1, 1, 18, 0, tzinfo=timezone.utc)
+    events = [
+        {"id": event_id, "competition_id": competition_id, "starts_at": now + timedelta(minutes=minutes)}
+        for event_id, competition_id, minutes in ((1, 176, 10), (2, 999, 10), (3, 176, 5))
+    ]
+    seen = []
+    monkeypatch.setattr(job, "RESTRICTED_CAPTURE_MINUTE", 10)
+    monkeypatch.setattr(job.Config, "PRE_START_ODDS_MOMENTS", shared_moments)
+    monkeypatch.setattr(job.Config, "ENABLE_ODDSPAPI_PRE_START_ODDS", True)
+    monkeypatch.setattr(job.Config, "ODDS_EXTRACTION_ODDSPAPI_TRACKED_COMPETITIONS_ONLY", True)
+    monkeypatch.setattr(job.Config, "ENABLE_ODDS_EXTRACTION", True)
+    monkeypatch.setattr(job.Config, "ENABLE_TIMESTAMP_CORRECTION", False)
+    monkeypatch.setattr(
+        job,
+        "load_pre_start_odds_source_states",
+        lambda rows: {row["id"]: {"sofascore": SimpleNamespace(source_event_id="9", has_odds=True)} for row in rows},
+    )
+    monkeypatch.setattr(job, "run_sofascore_pre_start_odds", lambda *_, **__: pytest.fail("SofaScore must not run"))
+    monkeypatch.setattr(
+        job,
+        "run_oddspapi_pre_start_odds",
+        lambda candidates, *_, **__: seen.extend(c["event_id"] for c in candidates if c["should_extract_odds"]),
+    )
+
+    job._capture_oddspapi_outside_shared_moments(
+        SimpleNamespace(), events, {1: 10, 2: 10, 3: 5}, tracked_ids={176}
+    )
+
+    assert seen == captured_ids
